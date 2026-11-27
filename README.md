@@ -38,7 +38,7 @@ kalmasını istersen:
 
 ```powershell
 $env:SW_DATA_DIR = "$PWD\veri"
-.\StockWidget-1.1.1.exe
+.\StockWidget-1.3.1.exe
 ```
 
 ## Özellikler
@@ -47,7 +47,10 @@ $env:SW_DATA_DIR = "$PWD\veri"
   grafikle aynı fiyatı gösterir ve değişimi son normal seans kapanışına göre
   hesaplar; açılışta son fiyatlar önbellekten anında gelir.
 - **Detay paneli:** **1G / 1H / 1A / 1Y**, çizgi/mum, hacim ve sağ fiyat ekseni,
-  temettü/bölünme işaretleri, hedef/maliyet çizgileri; **Esc** ya da **✕** kapatır.
+  temettü/bölünme işaretleri, hedef/maliyet çizgileri; **sürükleyerek
+  yakınlaştırma**, çift tıkla sıfırlama; sağ tık menüsünde **log ölçek, SMA20 ve
+  endeks karşılaştırması** (ABD: SPY, BIST: XU100.IS); **Esc** ya da **✕**
+  kapatır. Pencere yalnız başlıktan taşınır.
 - **Portföy:** değer, günlük değişim ve pozisyon K/Z; hedef fiyat, not, maliyet,
   para birimi başına toplam, **CSV** ve yerel portföy geçmişi grafiği. PÖ/PS
   açıkken değer, günlük değişim ve K/Z seans dışı fiyatı izler. Karttaki
@@ -55,8 +58,9 @@ $env:SW_DATA_DIR = "$PWD\veri"
 - **Alarm ve düzen:** fiyat, günlük değişim ve maliyete göre kâr/zarar alarmı;
   detay grafiğinde sağ tıkla seviyeden veya **fiyat girerek** alarm (grafik
   aralığı dışındaki seviyeler okla gösterilir); sessiz saat, erteleme, alarm
-  geçmişi; sıralama, gruplar ve odak modu. Sağ tıkta taşıma, kopyalama ve
-  Yahoo Finance.
+  geçmişi; sıralama, gruplar ve odak modu; satırı sürükleyerek manuel sıralama
+  (satır olduğu gibi kalkar, bırakınca yumuşak kayma); **Ctrl+F** ile anında
+  sembol/şirket araması. Sağ tıkta taşıma, kopyalama ve Yahoo Finance.
 - **Piyasalar:** ABD, BIST ve 7/24 kripto profilleri; BIST tatilleri, ₺ biçimi ve
   çoklu piyasa durumu. PÖ/PS yalnızca ABD borsalarında gösterilir.
 - **Görünüm ve tepsi:** Gece / Slate / Grafit / Açık, %60–100 opaklık,

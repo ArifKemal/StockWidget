@@ -1,0 +1,3 @@
+# Metin dosyalarında depo ve çalışma ağacı satır sonlarını LF tut.
+# Windows araçları (Python, PowerShell 7, Inno Setup, PyInstaller) LF okuyabilir.
+* text=auto eol=lf

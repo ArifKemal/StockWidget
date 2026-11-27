@@ -40,8 +40,11 @@ def reset(name):
 
 
 def seed(data):
+    # Gece duraklatması/kapalı duraklatma duman testinde ağ isteğini
+    # engellememeli: piyasa saatinden bağımsız çalışsın.
     with open(os.path.join(data, "config.json"), "w", encoding="utf-8") as f:
-        json.dump({"symbols": ["AAPL"], "x": 220, "y": 220}, f)
+        json.dump({"symbols": ["AAPL"], "x": 220, "y": 220,
+                   "night_pause": False, "pause_when_closed": False}, f)
 
 
 def make_env(run, data, smoke=False):

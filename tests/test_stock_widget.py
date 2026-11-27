@@ -4,6 +4,7 @@ import datetime
 import email.utils
 import json
 import logging
+import math
 import os
 import queue
 import shutil
@@ -13,7 +14,10 @@ import time
 import unittest
 from unittest import mock
 
+import chart_math
+import data_parse
 import stock_widget as sw
+import symbol_list
 
 
 class _StubFont:
@@ -1234,10 +1238,10 @@ class UpdateCheckTest(unittest.TestCase):
 
     def test_newer_release(self):
         app = sw.StockWidget.__new__(sw.StockWidget)
-        self.assertTrue(app._newer_release({"version": "1.2.0"}))
-        self.assertTrue(app._newer_release({"version": "1.10.0"}))
-        self.assertFalse(app._newer_release({"version": "1.1.0"}))
-        self.assertFalse(app._newer_release({"version": "1.0.9"}))
+        major = sw.parse_version(sw.APP_VERSION)[0]
+        self.assertTrue(app._newer_release({"version": "%d.0.0" % (major + 1)}))
+        self.assertFalse(app._newer_release({"version": "0.0.1"}))
+        self.assertFalse(app._newer_release({"version": sw.APP_VERSION}))
         self.assertFalse(app._newer_release({"version": "bozuk"}))
         self.assertFalse(app._newer_release({}))
         self.assertFalse(app._newer_release(None))
@@ -2109,6 +2113,348 @@ class SeriesDiskCacheTest(unittest.TestCase):
                                side_effect=AssertionError("ağa çıkmamalı")):
             again = sw.fetch_series("TEST", "1A")
         self.assertEqual(again["closes"], [1.0, 2.0])
+
+
+class SearchReorderTest(unittest.TestCase):
+    def test_filter_symbols_by_symbol_and_name(self):
+        quotes = {"AAPL": {"name": "Apple Inc."},
+                  "MSFT": {"name": "Microsoft Corporation"}}
+        symbols = ["AAPL", "MSFT", "NVDA"]
+        self.assertEqual(sw.filter_symbols(symbols, quotes, "app"), ["AAPL"])
+        self.assertEqual(sw.filter_symbols(symbols, quotes, "MICRO"), ["MSFT"])
+        self.assertEqual(sw.filter_symbols(symbols, quotes, "nv"), ["NVDA"])
+        self.assertEqual(sw.filter_symbols(symbols, quotes, "  "), symbols)
+        self.assertEqual(sw.filter_symbols(symbols, quotes, "zzz"), [])
+
+    def test_reorder_symbols_before_target(self):
+        # Aşağı sürükleme hedefin sonrasına, yukarı sürükleme öncesine geçer.
+        self.assertEqual(sw.reorder_symbols(["A", "B", "C"], "A", "C"),
+                         (["B", "C", "A"], True))
+        self.assertEqual(sw.reorder_symbols(["A", "B", "C"], "C", "A"),
+                         (["C", "A", "B"], True))
+        self.assertEqual(sw.reorder_symbols(["A", "B"], "A", "A"),
+                         (["A", "B"], False))
+        self.assertEqual(sw.reorder_symbols(["A"], "X", "A"), (["A"], False))
+
+    def test_reorder_symbols_to_end(self):
+        self.assertEqual(sw.reorder_symbols(["A", "B", "C"], "A", None),
+                         (["B", "C", "A"], True))
+        self.assertEqual(sw.reorder_symbols(["A", "B", "C"], "C", None),
+                         (["A", "B", "C"], False))
+
+
+class ChartInteractionTest(unittest.TestCase):
+    def test_zoom_bounds(self):
+        self.assertEqual(sw.zoom_bounds(101, 0.10, 0.50), (10, 50))
+        self.assertEqual(sw.zoom_bounds(101, 0.50, 0.10), (10, 50))
+        self.assertIsNone(sw.zoom_bounds(3, 0.0, 1.0))
+        self.assertIsNone(sw.zoom_bounds(101, 0.10, 0.11))
+        self.assertEqual(sw.zoom_bounds(101, -1.0, 2.0), (0, 100))
+
+    def test_sma(self):
+        values = [1, 2, 3, 4, 5]
+        result = sw.sma(values, 3)
+        self.assertEqual(result[:2], [None, None])
+        self.assertEqual(result[2], 2.0)
+        self.assertEqual(result[4], 4.0)
+        self.assertEqual(len(result), len(values))
+
+    def test_benchmark_symbol(self):
+        self.assertEqual(sw.benchmark_symbol("us"), "SPY")
+        self.assertEqual(sw.benchmark_symbol("tr"), "XU100.IS")
+        self.assertEqual(sw.benchmark_symbol("crypto"), "BTC-USD")
+        self.assertEqual(sw.benchmark_symbol("generic"), "SPY")
+
+    def test_chart_price_at_log(self):
+        self.assertAlmostEqual(sw.chart_price_at(0, 0, 100, 10, 1000, log=True), 1000)
+        self.assertAlmostEqual(sw.chart_price_at(100, 0, 100, 10, 1000, log=True), 10)
+        self.assertAlmostEqual(sw.chart_price_at(50, 0, 100, 10, 1000, log=True), 100)
+
+
+class DetailPanelInteractionTest(unittest.TestCase):
+    """Grafik paneli sürükleme/zoom davranışının kalıcı regresyon testleri."""
+
+    def _panel(self):
+        panel = sw.DetailPanel.__new__(sw.DetailPanel)
+        panel.s = lambda value: int(round(value))
+        panel._closed = False
+        panel._plot = {"x1": 10, "x2": 100, "y1": 140, "y2": 200, "n": 101}
+        panel.win = mock.Mock()
+        panel.win.winfo_pointerx.return_value = 500
+        panel.win.winfo_pointery.return_value = 300
+        panel.win.winfo_rootx.return_value = 100
+        panel.win.winfo_rooty.return_value = 50
+        panel.canvas = _FakeCanvas()
+        panel.app = mock.Mock()
+        panel.app.S = 1.0
+        panel.tf = "1A"
+        panel.zoom = {}
+        panel._hover_idx = 2
+        panel.render = mock.Mock()
+        return panel
+
+    def test_only_header_drags_window(self):
+        panel = self._panel()
+        panel._press(mock.Mock(x=20, y=50))
+        self.assertEqual(panel._drag_mode, "window")
+        self.assertEqual((panel._dx, panel._dy), (400, 250))
+        panel._drag(mock.Mock(x_root=510, y_root=310))
+        panel.win.geometry.assert_called_once_with("+100+50")
+
+    def test_chart_press_starts_zoom_not_window_drag(self):
+        panel = self._panel()
+        panel._press(mock.Mock(x=20, y=150))
+        self.assertEqual(panel._drag_mode, "zoom")
+        self.assertEqual(panel._zoom_sel, (20, 20))
+        panel.win.geometry.assert_not_called()
+
+    def test_press_outside_chart_is_ignored(self):
+        panel = self._panel()
+        panel._press(mock.Mock(x=200, y=150))
+        self.assertIsNone(panel._drag_mode)
+        self.assertIsNone(panel._zoom_sel)
+
+    def test_zoom_selection_and_release(self):
+        panel = self._panel()
+        panel._press(mock.Mock(x=10, y=150))
+        panel._drag(mock.Mock(x=90, y=150))
+        self.assertEqual(panel._zoom_sel, (10, 90))
+        self.assertTrue(any(item["tags"] == ("zoomsel",)
+                            for item in panel.canvas.items))
+        panel._release(mock.Mock(x=90, y=150))
+        self.assertIn("1A", panel.zoom)
+        self.assertAlmostEqual(panel.zoom["1A"][0], 0.0)
+        self.assertAlmostEqual(panel.zoom["1A"][1], 0.89)
+        panel.render.assert_called_once()
+
+    def test_tiny_zoom_selection_is_ignored(self):
+        panel = self._panel()
+        panel._press(mock.Mock(x=10, y=150))
+        panel._drag(mock.Mock(x=14, y=150))
+        panel._release(mock.Mock(x=14, y=150))
+        self.assertEqual(panel.zoom, {})
+        panel.render.assert_not_called()
+
+    def test_double_click_resets_only_inside_chart(self):
+        panel = self._panel()
+        with mock.patch.object(panel, "_reset_zoom") as reset:
+            self.assertEqual(panel._on_double_click(mock.Mock(x=200, y=150)),
+                             None)
+            reset.assert_not_called()
+            self.assertEqual(panel._on_double_click(mock.Mock(x=50, y=150)),
+                             "break")
+            reset.assert_called_once()
+
+    def test_chart_y_log_and_linear(self):
+        panel = self._panel()
+        panel._plot = {"log": True, "lo": math.log10(10),
+                       "rng": math.log10(1000) - math.log10(10),
+                       "y1": 0, "y2": 100,
+                       "raw_lo": 10, "raw_hi": 1000}
+        self.assertAlmostEqual(panel._chart_y(10), 100.0)
+        self.assertAlmostEqual(panel._chart_y(1000), 0.0)
+        self.assertAlmostEqual(panel._chart_y(100), 50.0)
+        panel._plot = {"log": False, "rng": 10.0, "y1": 0, "y2": 100,
+                       "raw_lo": 10, "raw_hi": 20}
+        self.assertAlmostEqual(panel._chart_y(15), 50.0)
+
+    def test_benchmark_is_scaled_percent(self):
+        panel = self._panel()
+        panel._plot = {"y1": 0, "y2": 100}
+        panel.bench = {"1A": {"closes": [100.0, 110.0, 105.0]}}
+        panel._benchmark_symbol = lambda: "SPY"
+        panel._draw_benchmark(0, 100, 0, 100)
+        lines = [item for item in panel.canvas.items if item["kind"] == "line"]
+        texts = [item for item in panel.canvas.items if item["kind"] == "text"]
+        self.assertTrue(lines)
+        self.assertEqual(lines[0]["opts"]["fill"], sw.AMBER)
+        self.assertEqual(texts[0]["opts"]["text"], "SPY +5.00%")
+
+
+class StockWidgetInteractionTest(unittest.TestCase):
+    """Sürükleme bırakma ve Ctrl+F akışının kalıcı regresyon testleri."""
+
+    def _app(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.PAD = 10
+        app.W = 300
+        app.HEADER_H = 34
+        app.ROW_H = 40
+        app._view_symbols = ["A", "B", "C"]
+        app._drag_state = None
+        app._row_drag = None
+        app._moved = False
+        app.canvas = _FakeCanvas()
+        app.s = lambda value: int(round(value))
+        app._row_y = lambda index: app.HEADER_H + index * app.ROW_H
+        app._end_row_ghost = mock.Mock()
+        app.build_ui = mock.Mock()
+        app._restore_position = mock.Mock()
+        app._slide_row = mock.Mock()
+        app.open_detail = mock.Mock()
+        app.cfg = {"symbols": ["A", "B", "C"], "sort_mode": "manual"}
+        app.last = {"A": {"name": "Alpha"}, "B": {"name": "Beta"}}
+        app._search_query = ""
+        app._search_var = mock.Mock()
+        app._search_entry = None
+        app._update_status = mock.Mock()
+        app.sort_var = mock.Mock()
+        return app
+
+    def test_drop_index_clamps_to_view(self):
+        app = self._app()
+        self.assertEqual(app._drop_index(app.HEADER_H), 0)
+        self.assertEqual(app._drop_index(app.HEADER_H + 40), 1)
+        self.assertEqual(app._drop_index(app.HEADER_H + 3 * 40), 3)
+        self.assertEqual(app._drop_index(-500), 0)
+        self.assertEqual(app._drop_index(10_000), 3)
+
+    def test_release_reorders_using_release_position(self):
+        app = self._app()
+        app._move_symbol_to_view = mock.Mock(return_value=True)
+        app._drag_state = {"symbol": "A", "index": 0, "last_y": 34,
+                           "drop": 0, "ghost": True, "offset": 0.0}
+        app._moved = True
+        app._release(mock.Mock(y=app.HEADER_H + 3 * app.ROW_H))
+        app._move_symbol_to_view.assert_called_once_with("A", None)
+        app.build_ui.assert_called_once()
+        app._restore_position.assert_called_once()
+        app._slide_row.assert_called_once_with("A", 34)
+        self.assertIsNone(app._drag_state)
+
+    def test_release_before_row_uses_that_row(self):
+        app = self._app()
+        app._move_symbol_to_view = mock.Mock(return_value=True)
+        app._drag_state = {"symbol": "A", "index": 0, "last_y": 34,
+                           "drop": 0, "ghost": True, "offset": 0.0}
+        app._moved = True
+        app._release(mock.Mock(y=app.HEADER_H + app.ROW_H))
+        app._move_symbol_to_view.assert_called_once_with("A", "B")
+        app._slide_row.assert_called_once_with("A", 34)
+
+    def test_click_without_move_opens_detail(self):
+        app = self._app()
+        app._move_symbol_to_view = mock.Mock(return_value=True)
+        app._drag_state = {"symbol": "A", "index": 0, "last_y": 34,
+                           "drop": 0, "ghost": False, "offset": 0.0}
+        app._moved = False
+        app._row_index_at = lambda y: 1
+        app._release(mock.Mock(y=app.HEADER_H + app.ROW_H))
+        app.open_detail.assert_called_once_with("B")
+        app._move_symbol_to_view.assert_not_called()
+        self.assertIsNone(app._drag_state)
+
+    def test_drag_threshold_starts_once(self):
+        app = self._app()
+        app._drag_state = {"symbol": "A", "index": 0, "last_y": 34,
+                           "drop": 0, "ghost": False, "offset": 0.0}
+        app._px = 100
+        app._py = 100
+        app._ensure_row_ghost = mock.Mock()
+        app._move_row_ghost = mock.Mock()
+        app._update_drop_line = mock.Mock()
+        app._drag(mock.Mock(x_root=101, y_root=101))
+        app._ensure_row_ghost.assert_not_called()
+        app._drag(mock.Mock(x_root=110, y_root=100))
+        app._ensure_row_ghost.assert_called_once()
+        app._move_row_ghost.assert_called_once()
+        app._update_drop_line.assert_called_once()
+
+    def test_search_filters_and_skips_duplicate_rebuilds(self):
+        app = self._app()
+        app._search_var.get.return_value = "  bet  "
+        app._on_search_key()
+        self.assertEqual(app._search_query, "bet")
+        app.build_ui.assert_called_once()
+        app._restore_position.assert_called_once()
+        app._update_status.assert_called_once()
+        app._on_search_key()
+        app.build_ui.assert_called_once()
+
+    def test_search_enter_opens_first_match(self):
+        app = self._app()
+        app._view_symbols = ["B"]
+        app._close_search = mock.Mock()
+        result = app._on_search_enter()
+        self.assertEqual(result, "break")
+        app._close_search.assert_called_once()
+        app.open_detail.assert_called_once_with("B")
+
+    def test_close_search_clears_query_and_rebuilds(self):
+        app = self._app()
+        entry = mock.Mock()
+        app._search_entry = entry
+        app._search_query = "bet"
+        app._close_search()
+        entry.destroy.assert_called_once()
+        self.assertIsNone(app._search_entry)
+        app._search_var.set.assert_called_once_with("")
+        self.assertEqual(app._search_query, "")
+        app.build_ui.assert_called_once()
+        app._restore_position.assert_called_once()
+        app._update_status.assert_called_once()
+
+    def test_escape_closes_search_before_detail(self):
+        app = self._app()
+        app._search_entry = mock.Mock()
+        app._close_search = mock.Mock()
+        self.assertEqual(app._on_escape(), "break")
+        app._close_search.assert_called_once()
+        app._search_entry = None
+        self.assertIsNone(app._on_escape())
+
+    def test_move_to_view_switches_sort_to_manual(self):
+        app = self._app()
+        app.cfg["sort_mode"] = "change"
+        with mock.patch.object(sw, "save_config") as save:
+            changed = app._move_symbol_to_view("A", None)
+        self.assertTrue(changed)
+        self.assertEqual(app.cfg["symbols"], ["B", "C", "A"])
+        self.assertEqual(app.cfg["sort_mode"], "manual")
+        app.sort_var.set.assert_called_once_with("manual")
+        save.assert_called_once()
+
+    def test_move_to_view_noop_does_not_save(self):
+        app = self._app()
+        with mock.patch.object(sw, "save_config") as save:
+            changed = app._move_symbol_to_view("C", None)
+        self.assertFalse(changed)
+        self.assertEqual(app.cfg["symbols"], ["A", "B", "C"])
+        save.assert_not_called()
+
+
+class ModuleBoundaryTest(unittest.TestCase):
+    def test_moved_functions_live_in_pure_modules(self):
+        self.assertIs(sw.chart_price_at, chart_math.chart_price_at)
+        self.assertIs(sw.zoom_bounds, chart_math.zoom_bounds)
+        self.assertIs(sw.sma, chart_math.sma)
+        self.assertIs(sw.benchmark_symbol, chart_math.benchmark_symbol)
+        self.assertIs(sw.downsample_ohlc, chart_math.downsample_ohlc)
+        self.assertIs(sw.filter_symbols, symbol_list.filter_symbols)
+        self.assertIs(sw.reorder_symbols, symbol_list.reorder_symbols)
+        self.assertIs(sw._to_float, data_parse._to_float)
+        self.assertIs(sw.parse_dividends, data_parse.parse_dividends)
+        self.assertIs(sw.parse_splits, data_parse.parse_splits)
+        self.assertIs(sw._series_data_clean, data_parse.series_data_clean)
+
+    def test_public_api_still_works_through_package_alias(self):
+        self.assertEqual(sw._to_float("1.5"), 1.5)
+        self.assertIsNone(sw._to_float("n/a"))
+        self.assertEqual(sw.sma([1, 2, 3, 4], 2), [None, 1.5, 2.5, 3.5])
+        self.assertEqual(sw.filter_symbols(
+            ["AAPL", "MSFT"], {"AAPL": {"name": "Apple"}}, "app"),
+            ["AAPL"])
+        self.assertEqual(sw.downsample_ohlc([(i, i + 1, i - 1, i + 0.5)
+                                             for i in range(10)], 5)[0],
+                         (0, 2, -1, 1.5))
+
+    def test_data_parse_snapshot_limits(self):
+        self.assertEqual(data_parse.SNAPSHOT_MAX_POINTS, 500)
+        self.assertEqual(data_parse._num_list([1, "2", None, "x", 4]),
+                         [1.0, 2.0, 4.0])
+        self.assertEqual(data_parse._ohlc_list([[1, 2, 0.5, 1.5],
+                                                [1, None, 0, 1]]),
+                         [(1.0, 2.0, 0.5, 1.5)])
 
 
 if __name__ == "__main__":

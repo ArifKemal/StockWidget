@@ -33,6 +33,14 @@ from market_calendar import (  # noqa: F401  (takvim fonksiyonları dışa aktar
     PROFILE_LABEL, crypto_phase, exchange_profile, market_state_phase,
     phase_label, tr_half_days, tr_holidays, tr_phase)
 
+from chart_math import (  # noqa: F401  (eski genel API korunur)
+    benchmark_symbol, chart_price_at, downsample_ohlc, sma, zoom_bounds)
+from data_parse import (  # noqa: F401  (eski genel API korunur)
+    SNAPSHOT_MAX_POINTS, _dividend_list, _num_list, _ohlc_list, _split_list,
+    _to_float, parse_dividends, parse_splits,
+    series_data_clean as _series_data_clean)
+from symbol_list import filter_symbols, reorder_symbols  # noqa: F401
+
 try:
     import pystray
     TRAY_AVAILABLE = True
@@ -53,7 +61,7 @@ except ImportError:
 i18n.install_tk_translation()
 
 APP_NAME = "StockWidget"
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.3.1"
 FROZEN = bool(getattr(sys, "frozen", False))
 
 UPDATE_URL = ("https://api.github.com/repos/ArifKemal/StockWidget/"
@@ -624,17 +632,6 @@ def _cfg_bool(cfg, key, default):
     return default
 
 
-def _to_float(value):
-    """Gevşek sayı -> float; geçersiz/sonsuz değerde None."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
 def _to_int(value, default=None):
     """Gevşek sayı -> int; geçersiz değerde `default`."""
     if isinstance(value, bool):
@@ -1170,68 +1167,6 @@ def diagnostics_info(cfg, last, history, version=APP_VERSION, now=None):
     return "\n".join(lines) + "\n"
 
 
-def parse_dividends(events):
-    """Yahoo chart `events.dividends` -> [(ts, amount)] (eskiden yeniye)."""
-    block = (events or {}).get("dividends") or {}
-    out = []
-    if isinstance(block, dict):
-        for key, item in block.items():
-            if not isinstance(item, dict):
-                continue
-            ts = _to_float(item.get("date")) or _to_float(key)
-            amount = _to_float(item.get("amount"))
-            if ts is None or amount is None or amount <= 0:
-                continue
-            out.append((ts, amount))
-    out.sort()
-    return out[-50:]
-
-
-def parse_splits(events):
-    """Yahoo chart `events.splits` -> [(ts, numerator, denominator)]."""
-    block = (events or {}).get("splits") or {}
-    out = []
-    if isinstance(block, dict):
-        for key, item in block.items():
-            if not isinstance(item, dict):
-                continue
-            ts = _to_float(item.get("date")) or _to_float(key)
-            num = _to_float(item.get("numerator"))
-            den = _to_float(item.get("denominator"))
-            if ts is None or not num or not den or num <= 0 or den <= 0:
-                continue
-            out.append((ts, num, den))
-    out.sort()
-    return out[-20:]
-
-
-def _dividend_list(value):
-    if not isinstance(value, list):
-        return []
-    out = []
-    for item in value[:50]:
-        if not isinstance(item, (list, tuple)) or len(item) < 2:
-            continue
-        ts, amount = _to_float(item[0]), _to_float(item[1])
-        if ts is not None and amount is not None and amount > 0:
-            out.append((ts, amount))
-    return out
-
-
-def _split_list(value):
-    if not isinstance(value, list):
-        return []
-    out = []
-    for item in value[:20]:
-        if not isinstance(item, (list, tuple)) or len(item) < 3:
-            continue
-        ts, num, den = (_to_float(item[0]), _to_float(item[1]),
-                        _to_float(item[2]))
-        if ts is not None and num and den and num > 0 and den > 0:
-            out.append((ts, num, den))
-    return out
-
-
 def _read_config_file():
     """config.json'ı okur; bozuksa `.bak` yedeğine düşer."""
     global _CONFIG_FROM_BACKUP
@@ -1342,34 +1277,6 @@ SNAPSHOT_NUM_FIELDS = (
     "quote_ts", "bar_ts",
 )
 SNAPSHOT_LIST_FIELDS = ("spark", "spark_times", "spark_volumes")
-SNAPSHOT_MAX_POINTS = 500
-
-
-def _num_list(value):
-    """JSON listesini sonlu sayılara indirger; bozuk öğeleri atar."""
-    if not isinstance(value, list):
-        return []
-    out = []
-    for item in value[:SNAPSHOT_MAX_POINTS]:
-        num = _to_float(item)
-        if num is not None:
-            out.append(num)
-    return out
-
-
-def _ohlc_list(value):
-    """[[o, h, l, c], ...] -> geçerli (float, float, float, float) listesi."""
-    if not isinstance(value, list):
-        return []
-    out = []
-    for row in value[:SNAPSHOT_MAX_POINTS]:
-        if not isinstance(row, (list, tuple)) or len(row) < 4:
-            continue
-        nums = [_to_float(x) for x in row[:4]]
-        if any(x is None for x in nums):
-            continue
-        out.append(tuple(nums))
-    return out
 
 
 def load_snapshot(symbols):
@@ -2092,23 +1999,6 @@ def render_spark(values, w, h, color, fill=None, ref=None, grid=None,
     return img.resize((w, h), RESAMPLE_LANCZOS)
 
 
-def downsample_ohlc(ohlc, max_n=70):
-    """Mum grafiği için OHLC listesini max_n kovaya indirger."""
-    n = len(ohlc)
-    if n <= max_n:
-        return list(ohlc)
-    out = []
-    for k in range(max_n):
-        a = int(k * n / float(max_n))
-        b = int((k + 1) * n / float(max_n))
-        chunk = ohlc[a:b]
-        if not chunk:
-            continue
-        out.append((chunk[0][0], max(x[1] for x in chunk),
-                    min(x[2] for x in chunk), chunk[-1][3]))
-    return out
-
-
 def render_candles(ohlc, w, h, up_color, down_color, grid=None, grid_lines=0,
                    ss=4):
     """PIL ile anti-aliased mum (candlestick) grafiği."""
@@ -2154,29 +2044,14 @@ def render_candles(ohlc, w, h, up_color, down_color, grid=None, grid_lines=0,
 SERIES_URL = ("https://query1.finance.yahoo.com/v8/finance/chart/"
               "{s}?range={r}&interval={i}&events=div%2Csplits")
 
-TF_RANGE = {"1H": ("5d", "15m"), "1A": ("1mo", "1d"), "1Y": ("1y", "1d")}
-TF_TTL = {"1H": 15 * 60, "1A": 60 * 60, "1Y": 60 * 60}
+TF_RANGE = {"1D": ("1d", "5m"), "1H": ("5d", "15m"), "1A": ("1mo", "1d"), "1Y": ("1y", "1d")}
+TF_TTL = {"1D": 5 * 60, "1H": 15 * 60, "1A": 60 * 60, "1Y": 60 * 60}
 TF_LABEL = {"1D": "1G", "1H": "1H", "1A": "1A", "1Y": "1Y"}
 TF_TABS = ("1D", "1H", "1A", "1Y")
 
 _SERIES_CACHE = {}
 SERIES_CACHE_MAX = 32
 _SERIES_DISK_LOADED = False
-
-
-def _series_data_clean(data):
-    """Diskten/memory'den gelen seriyi çizim için güvenli hale getirir."""
-    if not isinstance(data, dict):
-        return None
-    clean = {
-        "closes": _num_list(data.get("closes")),
-        "times": _num_list(data.get("times")),
-        "volumes": _num_list(data.get("volumes")),
-        "ohlc": _ohlc_list(data.get("ohlc")),
-        "dividends": _dividend_list(data.get("dividends")),
-        "splits": _split_list(data.get("splits")),
-    }
-    return clean if len(clean["closes"]) >= 2 else None
 
 
 def load_series_disk(now=None):
@@ -2308,14 +2183,6 @@ def _retry_after(response, default=THROTTLE_429):
         return default
 
 
-def chart_price_at(y, y1, y2, lo, hi):
-    """Grafikteki Y koordinatını fiyata çevirir; aralık dışında None."""
-    if y2 <= y1 or hi <= lo or y < y1 or y > y2:
-        return None
-    ratio = (y - y1) / float(y2 - y1)
-    return hi - ratio * (hi - lo)
-
-
 def round_chart_price(price):
     """Grafik tıklamasını makul fiyat ondalığına yuvarlar."""
     value = _to_float(price)
@@ -2408,6 +2275,8 @@ class DetailPanel:
             lambda e: self.win.after(0, self.toggle_mode))
         self.canvas.bind("<Button-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)
+        self.canvas.bind("<ButtonRelease-1>", self._release)
+        self.canvas.bind("<Double-Button-1>", self._on_double_click)
         self.canvas.bind("<Button-3>", self._on_chart_right_click)
         self.canvas.bind("<Motion>", self._on_motion)
         self.canvas.bind("<Leave>", self._on_leave)
@@ -2422,6 +2291,16 @@ class DetailPanel:
         self._hover_idx = None
         self._tab_geo = []
         self._tab_y = (0, 0)
+        self.zoom = {}
+        self._drag_mode = None
+        self._zoom_sel = None
+        self.compare_var = tk.BooleanVar(value=False)
+        self.log_var = tk.BooleanVar(value=False)
+        self.sma_var = tk.BooleanVar(value=False)
+        self.bench = {}
+        self.bench_ts = {}
+        self.bench_loading = None
+        self._slide_gen = 0
         self._target_alpha = getattr(app, "alpha", 0.97)
         self._base_xy = None
         self._closing = False
@@ -2523,6 +2402,16 @@ class DetailPanel:
         try:
             while True:
                 tf, data = self._res.get_nowait()
+                if isinstance(tf, str) and tf.startswith("bench:"):
+                    key = tf.split(":", 1)[1]
+                    if self.bench_loading == key:
+                        self.bench_loading = None
+                    if data:
+                        self.bench[key] = data
+                        self.bench_ts[key] = time.time()
+                    if self.tf == key:
+                        self.render()
+                    continue
                 if self.loading == tf:
                     self.loading = None
                 if data is None:
@@ -2623,7 +2512,9 @@ class DetailPanel:
         c.itemconfig("axislbl", state="hidden")
         x1, x2, y1, y2 = p["x1"], p["x2"], p["y1"], p["y2"]
         px = x1 + (x2 - x1) * idx / float(n - 1)
-        py = y2 - (spark[idx] - p["lo"]) / p["rng"] * (y2 - y1)
+        py = self._chart_y(spark[idx], p)
+        if py is None:
+            return
 
         # seviye çizgisi + dikey imleç + belirgin nokta
         c.create_line(x1, py, x2, py, fill=DIM, dash=(2, 4), tags=("chov",))
@@ -2668,13 +2559,73 @@ class DetailPanel:
     # ---------- geometry ----------
 
     def _press(self, event):
-        self._dx = self.win.winfo_pointerx() - self.win.winfo_rootx()
-        self._dy = self.win.winfo_pointery() - self.win.winfo_rooty()
+        self._drag_mode = None
+        self._zoom_sel = None
+        if event.y < self.s(104):
+            self._drag_mode = "window"
+            self._dx = self.win.winfo_pointerx() - self.win.winfo_rootx()
+            self._dy = self.win.winfo_pointery() - self.win.winfo_rooty()
+            return
+        p = self._plot
+        if (p and p["x1"] - self.s(2) <= event.x <= p["x2"] + self.s(2)
+                and p["y1"] - self.s(2) <= event.y <= p["y2"] + self.s(2)):
+            self._drag_mode = "zoom"
+            self._zoom_sel = (event.x, event.x)
 
     def _drag(self, event):
-        x = self.win.winfo_pointerx() - self._dx
-        y = self.win.winfo_pointery() - self._dy
-        self.win.geometry("+%d+%d" % (x, y))
+        if self._drag_mode == "window":
+            x = self.win.winfo_pointerx() - self._dx
+            y = self.win.winfo_pointery() - self._dy
+            self.win.geometry("+%d+%d" % (x, y))
+            return
+        if self._drag_mode != "zoom" or self._zoom_sel is None:
+            return
+        p = self._plot
+        if not p:
+            return
+        x = max(p["x1"], min(p["x2"], event.x))
+        start = self._zoom_sel[0]
+        self._zoom_sel = (start, x)
+        self.canvas.delete("zoomsel")
+        if abs(x - start) >= self.s(2):
+            self.canvas.create_rectangle(
+                min(start, x), p["y1"], max(start, x), p["y2"],
+                outline=ACCENT, dash=(3, 2), fill=ACCENT,
+                stipple="gray12", tags=("zoomsel",))
+
+    def _release(self, event):
+        if self._drag_mode == "zoom" and self._zoom_sel:
+            p = self._plot
+            start, end = self._zoom_sel
+            self.canvas.delete("zoomsel")
+            self._drag_mode = None
+            self._zoom_sel = None
+            if p and abs(end - start) >= self.s(6):
+                n = p["n"]
+                width = float(p["x2"] - p["x1"]) or 1.0
+                bounds = zoom_bounds(n, (start - p["x1"]) / width,
+                                     (end - p["x1"]) / width)
+                if bounds:
+                    self.zoom[self.tf] = (bounds[0] / float(n - 1),
+                                          bounds[1] / float(n - 1))
+                    self._hover_idx = None
+                    self.render()
+            return
+        self._drag_mode = None
+
+    def _on_double_click(self, event):
+        p = self._plot
+        if (p and p["x1"] <= event.x <= p["x2"]
+                and p["y1"] <= event.y <= p["y2"]):
+            self._reset_zoom()
+            return "break"
+        return None
+
+    def _reset_zoom(self):
+        if self.tf in self.zoom:
+            self.zoom.pop(self.tf, None)
+            self._hover_idx = None
+            self.render()
 
     def reposition(self):
         if self._closed:
@@ -2782,6 +2733,17 @@ class DetailPanel:
                           font=("Segoe UI", 8, "bold" if active else "normal"),
                           tags=("tf_" + tf,))
 
+    def _chart_y(self, value, plot=None):
+        """Fiyatı mevcut grafik ölçeğine (log olabilir) çevirir."""
+        p = plot if plot is not None else getattr(self, "_plot", None)
+        if not p or value is None:
+            return None
+        if p.get("log") and value > 0:
+            ratio = (math.log10(value) - p["lo"]) / (p["rng"] or 1.0)
+        else:
+            ratio = (value - p["raw_lo"]) / (p["rng"] or 1.0)
+        return p["y2"] - ratio * (p["y2"] - p["y1"])
+
     def _draw_chart(self, pad, x2, y1, y2, info, col):
         c, s = self.canvas, self.s
         data = self._chart_data()
@@ -2797,22 +2759,46 @@ class DetailPanel:
             c.create_text((pad + x2) / 2.0, (y1 + y2) / 2.0,
                           text=msg, fill=DIM, font=("Segoe UI", 8))
             return
+        zoom = self.zoom.get(self.tf)
+        if zoom and len(spark) > 3:
+            bounds = zoom_bounds(len(spark), zoom[0], zoom[1])
+            if bounds:
+                first, last = bounds
+                spark = spark[first:last + 1]
+                stamps = stamps[first:last + 1] if stamps else stamps
+                vols = vols[first:last + 1] if vols else vols
+                ohlc = ohlc[first:last + 1] if ohlc else ohlc
         prev = reference_close(info, self.app.cfg.get("extended_hours", True))
         candle = (self.mode == "candle" and len(ohlc) > 1)
+        log = bool(self.log_var.get()) and spark and all(v and v > 0 for v in spark)
         if candle:
             candles = downsample_ohlc(ohlc, 70)
             plot_spark = [x[3] for x in candles]
             plot_stamps = []
-            lo = min(x[2] for x in candles)
-            hi = max(x[1] for x in candles)
+            raw_lo = min(x[2] for x in candles)
+            raw_hi = max(x[1] for x in candles)
         else:
             candles = None
             plot_spark, plot_stamps = spark, stamps
             values = list(spark) + ([prev] if self.tf == "1D" and prev else [])
-            lo, hi = min(values), max(values)
-        rng = (hi - lo) or 1.0
+            if log:
+                values = [v for v in values if v and v > 0]
+            raw_lo = min(values) if values else 0.0
+            raw_hi = max(values) if values else 1.0
+        if log:
+            lo_t = math.log10(raw_lo)
+            hi_t = math.log10(raw_hi)
+
+            def ymap(value):
+                return y2 - (math.log10(value) - lo_t) / ((hi_t - lo_t) or 1.0) * (y2 - y1)
+        else:
+            lo_t, hi_t = raw_lo, raw_hi
+
+            def ymap(value):
+                return y2 - (value - raw_lo) / ((raw_hi - raw_lo) or 1.0) * (y2 - y1)
+        rng = (hi_t - lo_t) or 1.0
         n = len(plot_spark)
-        if PIL_AVAILABLE:
+        if PIL_AVAILABLE and not log:
             if candle:
                 img = render_candles(candles, x2 - pad, y2 - y1, GREEN, RED,
                                      grid=DIVIDER, grid_lines=2)
@@ -2824,28 +2810,98 @@ class DetailPanel:
             self._chart_photo = photo
             c.create_image(pad, y1, image=photo, anchor="nw")
         else:
-            pts = []
-            for i, v in enumerate(plot_spark):
-                pts.extend((pad + (x2 - pad) * i / float(n - 1),
-                            y2 - (v - lo) / rng * (y2 - y1)))
-            if self.tf == "1D" and prev and not candle:
-                pl = y2 - (prev - lo) / rng * (y2 - y1)
-                c.create_line(pad, pl, x2, pl, fill=DIM, dash=(2, 3))
-            c.create_line(*pts, fill=col,
-                          width=max(1, int(round(1.6 * self.app.S))))
-            c.create_oval(pts[-2] - s(2), pts[-1] - s(2),
-                          pts[-2] + s(2), pts[-1] + s(2), fill=col,
-                          outline="")
+            if candle:
+                step = (x2 - pad) / float(max(1, n - 1))
+                half = max(1.0, step * 0.3)
+                for index, (open_, high, low, close) in enumerate(candles):
+                    x = pad + step * index
+                    color = GREEN if close >= open_ else RED
+                    c.create_line(x, ymap(high), x, ymap(low), fill=color)
+                    top = min(ymap(open_), ymap(close))
+                    bottom = max(ymap(open_), ymap(close))
+                    c.create_rectangle(x - half, top, x + half,
+                                       max(top + 1, bottom), fill=color,
+                                       outline="")
+            else:
+                pts = []
+                for index, value in enumerate(plot_spark):
+                    pts.extend((pad + (x2 - pad) * index / float(n - 1),
+                                ymap(value)))
+                if self.tf == "1D" and prev and not candle and (not log or prev > 0):
+                    pl = ymap(prev)
+                    c.create_line(pad, pl, x2, pl, fill=DIM, dash=(2, 3))
+                c.create_line(*pts, fill=col,
+                              width=max(1, int(round(1.6 * self.app.S))))
+                c.create_oval(pts[-2] - s(2), pts[-1] - s(2),
+                              pts[-2] + s(2), pts[-1] + s(2), fill=col,
+                              outline="")
         self._plot = {
             "x1": pad, "x2": x2, "y1": y1, "y2": y2,
             "spark": plot_spark, "stamps": plot_stamps or [],
-            "lo": lo, "hi": hi, "rng": rng, "n": n,
+            "lo": lo_t, "hi": hi_t, "rng": rng, "n": n,
+            "raw_lo": raw_lo, "raw_hi": raw_hi, "log": log,
             "prev": prev, "col": col, "candle": candle,
             "cur": info.get("currency") or "USD",
         }
+        if self.sma_var.get() and not candle:
+            self._draw_sma(pad, x2, y1, y2)
+        if self.compare_var.get():
+            self._ensure_bench()
+            self._draw_benchmark(pad, x2, y1, y2)
         self._draw_event_markers(data, pad, x2, y1, y2)
-        self._draw_position_lines(info, lo, hi, rng, pad, x2, y1, y2)
-        self._draw_alarm_lines(info, lo, hi, rng, pad, x2, y1, y2)
+        self._draw_position_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
+        self._draw_alarm_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
+
+    def _draw_sma(self, pad, x2, y1, y2):
+        """SMA(20) çizgisi; log ölçekte de çalışır."""
+        p = self._plot
+        if not p or p["n"] < 20:
+            return
+        values = sma(p["spark"], 20)
+        points = []
+        step = (x2 - pad) / float(max(1, p["n"] - 1))
+        for index, value in enumerate(values):
+            if value is None:
+                continue
+            points.extend((pad + step * index, self._chart_y(value)))
+        if len(points) >= 4:
+            self.canvas.create_line(*points, fill=ACCENT_HOVER,
+                                    width=max(1, int(round(self.app.S))),
+                                    dash=(4, 2))
+            self.canvas.create_text(pad + self.s(2), y1 + self.s(4),
+                                    text="SMA20", anchor="w",
+                                    fill=ACCENT_HOVER,
+                                    font=("Segoe UI", 6, "bold"))
+
+    def _draw_benchmark(self, pad, x2, y1, y2):
+        """Karşılaştırma endeksini % değişim olarak ikincil ölçekte çiz."""
+        p = self._plot
+        data = self.bench.get(self.tf)
+        if not p or not data:
+            return
+        closes = list(data.get("closes") or [])
+        zoom = self.zoom.get(self.tf)
+        if zoom and len(closes) > 3:
+            bounds = zoom_bounds(len(closes), zoom[0], zoom[1])
+            if bounds:
+                closes = closes[bounds[0]:bounds[1] + 1]
+        if len(closes) < 2 or not closes[0]:
+            return
+        pct = [(value / closes[0] - 1.0) * 100.0 for value in closes]
+        low, high = min(pct), max(pct)
+        spread = (high - low) or 1.0
+        step = (x2 - pad) / float(len(pct) - 1)
+        points = []
+        for index, value in enumerate(pct):
+            points.extend((pad + step * index,
+                           y2 - (value - low) / spread * (y2 - y1)))
+        self.canvas.create_line(*points, fill=AMBER,
+                                width=max(1, int(round(self.app.S))),
+                                dash=(2, 3))
+        label = "%s %+.2f%%" % (self._benchmark_symbol(), pct[-1])
+        self.canvas.create_text(x2 - self.s(2), y1 + self.s(4), text=label,
+                                anchor="e", fill=AMBER,
+                                font=("Segoe UI", 6, "bold"))
 
     def _draw_event_markers(self, data, pad, x2, y1, y2):
         """Grafik aralığındaki temettü (T) ve bölünme (B) işaretleri."""
@@ -2889,7 +2945,10 @@ class DetailPanel:
         price = None
         if p:
             price = round_chart_price(
-                chart_price_at(event.y, p["y1"], p["y2"], p["lo"], p["hi"]))
+                chart_price_at(event.y, p["y1"], p["y2"],
+                               p.get("raw_lo", p["lo"]),
+                               p.get("raw_hi", p["hi"]),
+                               log=bool(p.get("log"))))
         info = self.app.last.get(self.symbol) or {}
         rules = (self.app.cfg.get("alarms") or {}).get(self.symbol) or {}
         try:
@@ -2921,6 +2980,15 @@ class DetailPanel:
                                  self.symbol))
             menu.add_command(label="Alarmları kaldır",
                              command=self._clear_chart_alarms)
+        menu.add_separator()
+        menu.add_checkbutton(label="Log ölçek", variable=self.log_var,
+                             command=self._toggle_log)
+        menu.add_checkbutton(label="SMA 20", variable=self.sma_var,
+                             command=self.render)
+        menu.add_checkbutton(
+            label="Endeksle karşılaştır (%s)" % self._benchmark_symbol(),
+            variable=self.compare_var, command=self._toggle_compare)
+        menu.add_command(label="Grafiği sıfırla", command=self._reset_zoom)
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -3027,24 +3095,29 @@ class DetailPanel:
         """Grafikte kayıtlı üst/alt alarm seviyelerini çiz."""
         rules = (self.app.cfg.get("alarms") or {}).get(self.symbol) or {}
         cur = info.get("currency") or "USD"
+        p = getattr(self, "_plot", None)
+        raw_lo = p.get("raw_lo", lo) if p else lo
+        raw_hi = p.get("raw_hi", hi) if p else hi
         for kind, label in (("above", "üst alarm"),
                             ("below", "alt alarm")):
             value = _to_float(rules.get(kind))
-            if value is None or hi <= lo:
+            if value is None or raw_hi <= raw_lo:
                 continue
-            if value > hi:
+            if value > raw_hi:
                 self.canvas.create_text(
                     pad + self.s(2), y1 + self.s(4),
                     text="↑ %s" % fmt_money(value, cur), anchor="w",
                     fill=AMBER, font=("Segoe UI", 6, "bold"))
                 continue
-            if value < lo:
+            if value < raw_lo:
                 self.canvas.create_text(
                     pad + self.s(2), y2 - self.s(4),
                     text="↓ %s" % fmt_money(value, cur), anchor="w",
                     fill=AMBER, font=("Segoe UI", 6, "bold"))
                 continue
-            y = y2 - (value - lo) / rng * (y2 - y1)
+            y = self._chart_y(value)
+            if y is None:
+                y = y2 - (value - raw_lo) / ((raw_hi - raw_lo) or 1.0) * (y2 - y1)
             self.canvas.create_line(pad, y, x2, y, fill=AMBER,
                                     dash=(2, 3))
             self.canvas.create_text(pad + self.s(2), y - self.s(4),
@@ -3054,12 +3127,17 @@ class DetailPanel:
     def _draw_position_lines(self, info, lo, hi, rng, pad, x2, y1, y2):
         """Portföyde hedef ve ortalama maliyet varsa grafikte çizgi göster."""
         rec = (self.app.cfg.get("positions") or {}).get(self.symbol) or {}
+        p = getattr(self, "_plot", None)
+        raw_lo = p.get("raw_lo", lo) if p else lo
+        raw_hi = p.get("raw_hi", hi) if p else hi
         for key, label, color in (("target", "hedef", ACCENT),
                                   ("avg", "maliyet", DIM)):
             value = _to_float(rec.get(key))
-            if value is None or not (lo <= value <= hi) or hi <= lo:
+            if value is None or not (raw_lo <= value <= raw_hi) or raw_hi <= raw_lo:
                 continue
-            y = y2 - (value - lo) / rng * (y2 - y1)
+            y = self._chart_y(value)
+            if y is None:
+                y = y2 - (value - raw_lo) / ((raw_hi - raw_lo) or 1.0) * (y2 - y1)
             self.canvas.create_line(pad, y, x2, y, fill=color, dash=(3, 4))
             self.canvas.create_text(pad + self.s(2), y - self.s(4),
                                     text=label, anchor="w", fill=color,
@@ -3078,11 +3156,60 @@ class DetailPanel:
         self.mode = "candle" if self.mode == "line" else "line"
         self.render()
 
+    def _benchmark_symbol(self):
+        """Profilin karşılaştırma sembolü (ABD: SPY, BIST: XU100.IS)."""
+        info = self.app.last.get(self.symbol) or {}
+        return benchmark_symbol(exchange_profile(info, self.symbol))
+
+    def _toggle_log(self):
+        if self._closed:
+            return
+        self._hover_idx = None
+        self.render()
+
+    def _toggle_compare(self):
+        if self._closed:
+            return
+        if self.compare_var.get():
+            self._ensure_bench()
+        self.render()
+
+    def _ensure_bench(self):
+        """Karşılaştırma serisini tembel ve önbellekli çeker."""
+        if not self.compare_var.get():
+            return
+        tf = self.tf
+        now = time.time()
+        if self.bench.get(tf) and now - self.bench_ts.get(tf, 0) < 300:
+            return
+        if self.bench_loading == tf:
+            return
+        self.bench_loading = tf
+        symbol = self._benchmark_symbol()
+
+        def work():
+            try:
+                data = fetch_series(symbol, tf)
+            except Exception:
+                data = None
+            try:
+                self._res.put(("bench:" + tf, data))
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _draw_axis(self, chart_x2, x2, y1, y2):
         if not self._plot:
             return
-        lo, hi = self._plot["lo"], self._plot["hi"]
-        for frac, val in ((0.0, hi), (0.5, (hi + lo) / 2.0), (1.0, lo)):
+        p = self._plot
+        raw_lo = p.get("raw_lo", p["lo"])
+        raw_hi = p.get("raw_hi", p["hi"])
+        if p.get("log") and raw_lo > 0:
+            mid = math.sqrt(raw_lo * raw_hi)
+        else:
+            mid = (raw_hi + raw_lo) / 2.0
+        for frac, val in ((0.0, raw_hi), (0.5, mid), (1.0, raw_lo)):
             y = y1 + (y2 - y1) * frac
             self.canvas.create_text(
                 x2, y, text="%.2f" % val, anchor="e", fill=DIM,
@@ -3163,7 +3290,7 @@ class DetailPanel:
         self._draw_axis(chart_x2, x2, sy1, sy2)
 
         # eksen etiketleri
-        stamps = data["times"]
+        stamps = (self._plot or {}).get("stamps") or data["times"]
         if self.tf == "1D":
             left_lbl = "gün içi"
             if stamps:
@@ -3327,6 +3454,11 @@ class StockWidget:
 
         self._dx = 0
         self._dy = 0
+        self._row_drag = None
+        self._drag_state = None
+        self._search_query = ""
+        self._search_var = tk.StringVar()
+        self._search_entry = None
         self.build_ui()
         self._restore_position()
         self._record_history()
@@ -3366,10 +3498,11 @@ class StockWidget:
                              lambda e: self._hide_market_tip())
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
         self.root.bind("<F5>", lambda e: self._header_refresh())
+        self.root.bind("<Control-f>", lambda e: self._toggle_search())
         self.root.bind("<Up>", lambda e: self._select_relative(-1))
         self.root.bind("<Down>", lambda e: self._select_relative(1))
         self.root.bind("<Return>", self._activate_selected)
-        self.root.bind("<Escape>", lambda e: self.close_detail())
+        self.root.bind("<Escape>", self._on_escape)
         self.root.bind("<Control-Right>",
                        lambda e: self._focus_step(1))
         self.root.bind("<Control-Left>",
@@ -3413,6 +3546,9 @@ class StockWidget:
             filtered = [s for s in symbols if groups.get(s) == group_filter]
             if filtered:
                 symbols = filtered
+        search = getattr(self, "_search_query", "")
+        if search:
+            symbols = filter_symbols(symbols, getattr(self, "last", {}) or {}, search)
         mode = self.cfg.get("sort_mode", "manual")
         if mode == "symbol":
             return sorted(symbols)
@@ -3522,6 +3658,19 @@ class StockWidget:
         save_config(self.cfg)
         self.build_ui()
 
+    def _move_symbol_to_view(self, symbol, before=None):
+        """Sürükle-bırak: `symbol`ü görünümde `before`un konumuna taşır."""
+        new_symbols, changed = reorder_symbols(
+            self.cfg.get("symbols") or [], symbol, before)
+        if not changed:
+            return False
+        self.cfg["symbols"] = new_symbols
+        if self.cfg.get("sort_mode") != "manual":
+            self.cfg["sort_mode"] = "manual"
+            self.sort_var.set("manual")
+        save_config(self.cfg)
+        return True
+
     def _select_relative(self, delta):
         symbols = self._view_symbols
         if not symbols:
@@ -3537,6 +3686,65 @@ class StockWidget:
     def _activate_selected(self, event=None):
         if 0 <= self._selected_idx < len(self._view_symbols):
             self.open_detail(self._view_symbols[self._selected_idx])
+
+    def _toggle_search(self):
+        """Ctrl+F: satır üstünde hızlı arama alanı aç/kapat."""
+        if self._search_entry is not None:
+            self._close_search()
+            return
+        entry = tk.Entry(
+            self.root,
+            textvariable=self._search_var,
+            bg=RAISED, fg=FG,
+            insertbackground=FG,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=DIVIDER,
+            highlightcolor=ACCENT,
+            font=self.f_title,
+        )
+        entry.place(x=self.PAD, y=self.s(6),
+                    width=self.W - 2 * self.PAD - self.s(70),
+                    height=self.s(20))
+        entry.bind("<KeyRelease>", self._on_search_key)
+        entry.bind("<Return>", self._on_search_enter)
+        entry.bind("<Escape>", lambda e: (self._close_search(), "break")[1])
+        entry.focus_set()
+        self._search_entry = entry
+
+    def _on_search_key(self, event=None):
+        query = self._search_var.get().strip()
+        if query == self._search_query:
+            return
+        self._search_query = query
+        self.build_ui()
+        self._restore_position()
+        self._update_status()
+
+    def _on_search_enter(self, event=None):
+        if self._view_symbols:
+            symbol = self._view_symbols[0]
+            self._close_search()
+            self.open_detail(symbol)
+        return "break"
+
+    def _close_search(self):
+        if self._search_entry is not None:
+            self._search_entry.destroy()
+            self._search_entry = None
+        self._search_var.set("")
+        if self._search_query:
+            self._search_query = ""
+            self.build_ui()
+            self._restore_position()
+            self._update_status()
+
+    def _on_escape(self, event=None):
+        if self._search_entry is not None:
+            self._close_search()
+            return "break"
+        # Detay paneli kendi Esc bağını kurar; burada durdurma.
+        return None
 
     def copy_text(self, text):
         """Panoya kopyala; boş değer için sessizce hiçbir şey yapma."""
@@ -3941,20 +4149,27 @@ class StockWidget:
         self.time_id = c.create_text(time_x, self.s(17), text="--:--",
                                      anchor="e", fill=MUTED,
                                      font=self.f_foot)
+        self._row_tags = []
+        self._row_sym_ids = {}
         for i, sym in enumerate(self._view_symbols):
             y = self._row_y(i)
+            row_tag = "row_%d" % i
+            self._row_tags.append(row_tag)
             if i:
-                c.create_line(self.PAD, y, W - self.PAD, y, fill=DIVIDER)
+                c.create_line(self.PAD, y, W - self.PAD, y, fill=DIVIDER,
+                              tags=(row_tag,))
             c.create_rectangle(self.s(6), y + self.ro(2),
                                W - self.s(6), y + self.ROW_H - self.ro(2),
-                               fill="", outline="", tags=("hover",))
-            c.create_text(self.PAD, y + self.ro(9), text=sym, anchor="nw",
-                          fill=FG, font=self.f_sym)
+                               fill="", outline="", tags=("hover", row_tag))
+            sym_id = c.create_text(self.PAD, y + self.ro(9), text=sym,
+                                   anchor="nw", fill=FG, font=self.f_sym,
+                                   tags=(row_tag,))
             price_id = c.create_text(W - self.PAD, y + self.ro(9), text="—",
                                      anchor="ne", fill=DIM,
-                                     font=self.f_price)
+                                     font=self.f_price, tags=(row_tag,))
+            self._row_sym_ids[sym] = sym_id
             self.items[sym] = {"price": price_id, "y": y,
-                               "tag": "dyn_%d" % i}
+                               "tag": "dyn_%d" % i, "row_tag": row_tag}
             self.row_bounds.append((y, y + self.ROW_H))
         fy = self._row_y(len(self._view_symbols))
         c.create_line(self.PAD, fy, W - self.PAD, fy, fill=DIVIDER)
@@ -3997,6 +4212,8 @@ class StockWidget:
         it = self.items.get(sym)
         if not it:
             return
+        row_tag = it.get("row_tag")
+        tags = (it["tag"], row_tag) if row_tag else (it["tag"],)
         spark = info.get("spark") or []
         flags = (getattr(self, "_alarm_state", {}).get(sym) or {})
         alarm_flags = tuple(sorted(k for k, v in flags.items() if v))
@@ -4050,14 +4267,14 @@ class StockWidget:
         x1 = x2 - pw
         y1 = y + self.ro(26)
         self._round_rect(x1, y1, x2, y1 + ph, ph // 2, fill=bg,
-                         tags=(it["tag"],))
+                         tags=tags)
         c.create_text((x1 + x2) / 2.0, y1 + ph / 2.0, text=txt, fill=col,
-                      font=self.f_pct, tags=(it["tag"],))
+                      font=self.f_pct, tags=tags)
         # Aktif alarm: renkten bağımsız küçük elmas işareti
         if alarm_flags:
             c.create_text(self.PAD + self.s(64), y + self.ro(12), text="◆",
                           fill=AMBER, font=("Segoe UI", 6),
-                          tags=(it["tag"],))
+                          tags=tags)
         # şirket adı ve (varsa) pozisyon K/Z yüzdesi
         name = info.get("name") or ""
         nx = self.PAD + self.s(78)
@@ -4077,11 +4294,11 @@ class StockWidget:
             if txtname:
                 c.create_text(nx, y1 + ph / 2.0, text=txtname, anchor="w",
                               fill=DIM, font=self.f_name,
-                              tags=(it["tag"],))
+                              tags=tags)
         if pl_txt:
             c.create_text(x1 - self.s(6), y1 + ph / 2.0, text=pl_txt,
                           anchor="e", fill=pl_col, font=self.f_name,
-                          tags=(it["tag"],))
+                          tags=tags)
         # sparkline (PIL ile anti-aliased; aynı seri için PhotoImage önbelleği)
         sw, sh = self.s(72), self.ro(16)
         if len(spark) > 1:
@@ -4101,7 +4318,7 @@ class StockWidget:
                     cache[cache_key] = photo
                 self._row_photos[sym] = photo
                 c.create_image(sx1, sy1, image=photo, anchor="nw",
-                               tags=(it["tag"],))
+                               tags=tags)
             else:
                 lo, hi = min(spark), max(spark)
                 rng = (hi - lo) or 1.0
@@ -4112,15 +4329,15 @@ class StockWidget:
                                 sy1 + sh - (v - lo) / rng * sh))
                 c.create_line(*pts, fill=spark_col,
                               width=max(1, int(round(1.4 * self.S))),
-                              tags=(it["tag"],))
+                              tags=tags)
                 c.create_oval(pts[-2] - self.s(2), pts[-1] - self.s(2),
                               pts[-2] + self.s(2), pts[-1] + self.s(2),
-                              fill=spark_col, outline="", tags=(it["tag"],))
+                              fill=spark_col, outline="", tags=tags)
         else:
             # veri gelene kadar iskelet çizgi
             c.create_line(self.PAD, y + self.ro(32), self.PAD + sw,
                           y + self.ro(32), fill=DIVIDER, width=1,
-                          tags=(it["tag"],))
+                          tags=tags)
 
     def _check_alarms(self):
         """Yeni fiyatlarla eşikleri denetle; bildirimleri tek özette topla."""
@@ -4226,6 +4443,9 @@ class StockWidget:
             if (getattr(self, "_alarm_until", 0) > time.time()
                     and self._alarm_msg):
                 status = "⚠ " + self._alarm_msg[:46]
+            elif getattr(self, "_search_query", ""):
+                total = len(self.cfg.get("symbols") or [])
+                status = "%d/%d" % (len(self._view_symbols), total)
             elif self.offline:
                 status = "çevrimdışı · deneniyor…"
             elif getattr(self, "stale", False):
@@ -4285,12 +4505,28 @@ class StockWidget:
         self._px = event.x_root
         self._py = event.y_root
         self._moved = False
+        self._row_drag = None
+        self._drag_state = None
+        idx = self._row_index_at(event.y)
+        if idx is not None and idx < len(self._view_symbols):
+            symbol = self._view_symbols[idx]
+            self._row_drag = symbol
+            self._drag_state = {"symbol": symbol, "index": idx,
+                          "last_y": event.y, "drop": idx, "ghost": False}
+            return
         self._dx = self.root.winfo_pointerx() - self.root.winfo_rootx()
         self._dy = self.root.winfo_pointery() - self.root.winfo_rooty()
 
     def _drag(self, event):
         if abs(event.x_root - self._px) > 3 or abs(event.y_root - self._py) > 3:
             self._moved = True
+        if self._drag_state is not None:
+            if not self._moved:
+                return
+            self._ensure_row_ghost()
+            self._move_row_ghost(event.y)
+            self._update_drop_line(event.y)
+            return
         x = self.root.winfo_pointerx() - self._dx
         y = self.root.winfo_pointery() - self._dy
         try:
@@ -4302,6 +4538,31 @@ class StockWidget:
             self._detail.reposition()
 
     def _release(self, event):
+        if self._drag_state is not None:
+            state = self._drag_state
+            moved = self._moved
+            sym = state["symbol"]
+            self._end_row_ghost()
+            self._drag_state = None
+            self._row_drag = None
+            if moved:
+                # Son B1-Motion kaçırılmış olabilir; hedefi bırakma noktasından hesapla.
+                drop = self._drop_index(event.y)
+                view = self._view_symbols
+                before = view[drop] if drop < len(view) else None
+                start_y = self._row_y(state["index"]) + state.get("offset", 0.0)
+                self._move_symbol_to_view(sym, before)
+                self.build_ui()
+                self._restore_position()
+                # Yalnız sürüklenen satır kayar; diğerleri anında yerleşir. Böylece
+                # satırlar birbirinin üstünden geçerken yazılar üst üste binmez.
+                self._slide_row(sym, start_y)
+            else:
+                idx = self._row_index_at(event.y)
+                if idx is not None and idx < len(self._view_symbols):
+                    self._selected_idx = idx
+                    self.open_detail(self._view_symbols[idx])
+            return
         self.cfg["x"] = self.root.winfo_x()
         self.cfg["y"] = self.root.winfo_y()
         save_config(self.cfg)
@@ -4310,6 +4571,113 @@ class StockWidget:
             if idx is not None:
                 self._selected_idx = idx
                 self.open_detail(self._view_symbols[idx])
+
+    def _ensure_row_ghost(self):
+        """Sürüklenen satırı olduğu gibi kaldır: gerçek satır öğeleri imleci izler."""
+        state = self._drag_state
+        if state is None or state["ghost"]:
+            return
+        state["ghost"] = True
+        state["offset"] = 0.0
+        self.canvas.config(cursor="fleur")
+        index = state["index"]
+        top = self._row_y(index)
+        self._round_rect(self.PAD - self.s(2), top + self.ro(1),
+                         self.W - self.PAD + self.s(2),
+                         top + self.ROW_H - self.ro(1), self.s(12),
+                         fill=CARD, outline=ACCENT, tags=("drag_bg",))
+        self.canvas.tag_raise("drag_bg")
+        self.canvas.tag_raise("row_%d" % index)
+        self.canvas.create_line(self.PAD, top, self.W - self.PAD, top,
+                                fill=ACCENT, width=2, tags=("drop_line",))
+        self.canvas.tag_raise("drop_line")
+
+    def _move_row_ghost(self, y):
+        state = self._drag_state
+        if state is None:
+            return
+        delta = y - state["last_y"]
+        if not delta:
+            return
+        # Satırı kart sınırları içinde tut: başlığın üstüne/alt bilgiye taşma.
+        count = len(self._view_symbols)
+        top = self._row_y(state["index"]) + state.get("offset", 0.0)
+        low = self.HEADER_H
+        high = self.HEADER_H + max(0, count - 1) * self.ROW_H
+        new_top = max(low, min(high, top + delta))
+        delta = new_top - top
+        if not delta:
+            state["last_y"] = y
+            return
+        tag = "row_%d" % state["index"]
+        self.canvas.move(tag, 0, delta)
+        self.canvas.move("drag_bg", 0, delta)
+        self.canvas.tag_raise("drag_bg")
+        self.canvas.tag_raise(tag)
+        self.canvas.tag_raise("drop_line")
+        state["last_y"] = y
+        state["offset"] = state.get("offset", 0.0) + delta
+
+    def _drop_index(self, y):
+        count = len(self._view_symbols)
+        rel = (y - self.HEADER_H) / float(self.ROW_H)
+        return max(0, min(count, int(round(rel))))
+
+    def _update_drop_line(self, y):
+        state = self._drag_state
+        if state is None:
+            return
+        drop = self._drop_index(y)
+        state["drop"] = drop
+        line_y = self.HEADER_H + drop * self.ROW_H
+        self.canvas.coords("drop_line", self.PAD, line_y,
+                           self.W - self.PAD, line_y)
+        self.canvas.tag_raise("drop_line")
+
+    def _end_row_ghost(self):
+        self.canvas.delete("drag_bg")
+        self.canvas.delete("drop_line")
+        self.canvas.config(cursor="hand2")
+
+    def _slide_row(self, sym, start_y, ms=None):
+        """Bırakılan satırı bırakma noktasından yeni yerine kaydır.
+
+        Satır, kart zeminiyle birlikte tek başına hareket eder; diğer satırlar
+        sabit olduğu için kayma sırasında metinler üst üste binmez.
+        """
+        if sym not in self._view_symbols:
+            return
+        index = self._view_symbols.index(sym)
+        final_y = self._row_y(index)
+        delta = start_y - final_y
+        if abs(delta) < 1:
+            return
+        self.canvas.delete("anim_bg")
+        self._slide_gen = getattr(self, "_slide_gen", 0) + 1
+        gen = self._slide_gen
+        tag = "row_%d" % index
+        self._round_rect(self.PAD - self.s(2), final_y + self.ro(1),
+                         self.W - self.PAD + self.s(2),
+                         final_y + self.ROW_H - self.ro(1), self.s(12),
+                         fill=CARD, outline=ACCENT, tags=("anim_bg",))
+        self.canvas.move(tag, 0, delta)
+        self.canvas.move("anim_bg", 0, delta)
+        self.canvas.tag_raise("anim_bg")
+        self.canvas.tag_raise(tag)
+        state = {"p": 0.0}
+
+        def apply(p):
+            step = p - state["p"]
+            state["p"] = p
+            self.canvas.move(tag, 0, -delta * step)
+            self.canvas.move("anim_bg", 0, -delta * step)
+
+        def done():
+            if gen == self._slide_gen:
+                self.canvas.delete("anim_bg")
+
+        run_anim(self.canvas, ms or (ANIM_HOVER_MS + 70), apply,
+                 done=done, alive=lambda: gen == self._slide_gen)
 
     def _row_index_at(self, y):
         for i, (y1, y2) in enumerate(self.row_bounds):
