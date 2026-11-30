@@ -61,7 +61,7 @@ except ImportError:
 i18n.install_tk_translation()
 
 APP_NAME = "StockWidget"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.2"
 FROZEN = bool(getattr(sys, "frozen", False))
 
 UPDATE_URL = ("https://api.github.com/repos/ArifKemal/StockWidget/"
@@ -174,6 +174,33 @@ def _http_get(url, **kwargs):
         return _HTTP.get(url, **kwargs)
 
 
+def fetch_error_kind(exc):
+    """Ağ istisnasını kısa ve tutarlı bir hata türüne indirger."""
+    if isinstance(exc, requests.exceptions.Timeout):
+        return "timeout"
+    if isinstance(exc, requests.exceptions.HTTPError):
+        response = getattr(exc, "response", None)
+        status = getattr(response, "status_code", 0)
+        return "HTTP %s" % status if status else "HTTP"
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        text = str(exc).lower()
+        if any(marker in text for marker in (
+                "name resolution", "getaddrinfo", "failed to resolve",
+                "nodename nor servname",
+                "temporary failure in name resolution")):
+            return "DNS"
+        return "bağlantı"
+    return "diğer"
+
+
+def fetch_error_summary(kinds):
+    """Hata türü sayaçlarını tek satırlık özete çevirir."""
+    order = {"DNS": 0, "timeout": 1, "bağlantı": 2, "HTTP 429": 3, "HTTP": 4}
+    keys = sorted((key for key, count in (kinds or {}).items() if count),
+                  key=lambda key: (order.get(key, 50), key))
+    return ", ".join("%s %d" % (key, kinds[key]) for key in keys)
+
+
 HOTKEY_ID = 1
 HOTKEY_MODS = 0x0001 | 0x0002   # ALT | CONTROL
 HOTKEY_NOREPEAT = 0x4000
@@ -183,7 +210,17 @@ WM_HOTKEY = 0x0312
 INTERVAL_OPEN = 15 * 60
 INTERVAL_CLOSED = 60 * 60
 INTERVAL_RETRY = 90
+RETRY_BACKOFF_MAX = 15 * 60
 THROTTLE_429 = 300
+
+
+def retry_delay(streak):
+    """Üst üste başarısız tur için üstel geri çekilme (saniye)."""
+    try:
+        n = max(1, int(streak))
+    except (TypeError, ValueError):
+        n = 1
+    return min(RETRY_BACKOFF_MAX, INTERVAL_RETRY * (2 ** (n - 1)))
 
 # Ayarlar penceresi: yenileme aralığı seçenekleri (dakika)
 REFRESH_OPEN_OPTIONS = (5, 15, 30)
@@ -459,10 +496,12 @@ def market_phase(et=None):
     t = et.hour * 60 + et.minute
     if 4 * 60 <= t < 9 * 60 + 30:          # 04:00–09:30 ET öncesi seans
         return "pre"
-    close = 13 * 60 if day in early_closes(day.year) else 16 * 60
+    early = day in early_closes(day.year)
+    close = 13 * 60 if early else 16 * 60
+    post_end = 17 * 60 if early else 20 * 60
     if 9 * 60 + 30 <= t < close:           # normal seans (erken kapanışta 13:00)
         return "regular"
-    if close <= t < 20 * 60:               # 16:00–20:00 ET sonrası seans
+    if close <= t < post_end:              # sonrası seans (erken kapanışta 17:00)
         return "post"
     return None
 
@@ -513,11 +552,24 @@ def data_age_text(age, phase=None):
     return "son güncelleme %s" % rel
 
 
+def offline_status_text(last_success, now=None):
+    """Çevrimdışıyken son başarılı güncellemeyi de gösterir."""
+    if not last_success:
+        return "çevrimdışı · deneniyor…"
+    try:
+        current = time.time() if now is None else float(now)
+        age = max(0.0, current - float(last_success))
+    except (TypeError, ValueError):
+        return "çevrimdışı · deneniyor…"
+    return "çevrimdışı · son başarılı %s" % _rel_seconds(age)
+
+
 def bar_session(ts):
     """Bir 5 dk barının ET saatine göre seansı: 'pre', 'post' ya da None.
 
     Tatil/hafta sonu ayrımı yapılmaz: amaç barın hangi seansa ait olduğunu
     bilmek. Hafta sonu son bar Cuma 19:55 ise veri hâlâ seans sonrasıdır.
+    Erken kapanış günlerinde normal seans 13:00'te, sonrası seans 17:00'de biter.
     """
     if ts is None:
         return None
@@ -525,9 +577,12 @@ def bar_session(ts):
     utc = utc.replace(tzinfo=None)
     et = utc + datetime.timedelta(hours=_et_offset_hours(utc.date()))
     t = et.hour * 60 + et.minute
+    early = et.date() in early_closes(et.year)
+    close = 13 * 60 if early else 16 * 60
+    post_end = 17 * 60 + 5 if early else 20 * 60 + 5
     if 4 * 60 <= t < 9 * 60 + 30:
         return "pre"
-    if 16 * 60 <= t < 20 * 60 + 5:
+    if close <= t < post_end:
         return "post"
     return None
 
@@ -566,14 +621,16 @@ def us_quiet_hours(et=None):
     """ABD'de yeni 5 dk barı beklenmeyen saatler.
 
     Hafta sonu/tatil ya da 20:05–04:00 ET: Yahoo chart'ta yeni veri olmaz.
-    Gece isteği duraklatma bu pencereyi kullanır; BIST/kripto açıkken
-    `_fetch_cycle` bu kapıya hiç girmez.
+    Erken kapanışta bu pencere 17:05'te başlar. Gece isteği duraklatma bu
+    pencereyi kullanır; BIST/kripto açıkken `_fetch_cycle` bu kapıya hiç girmez.
     """
     et = et or et_now()
     if et.weekday() >= 5 or is_market_holiday(et.date()):
         return True
     minutes = et.hour * 60 + et.minute
-    return minutes >= 20 * 60 + 5 or minutes < 4 * 60
+    quiet_at = (17 * 60 + 5 if et.date() in early_closes(et.year)
+                else 20 * 60 + 5)
+    return minutes >= quiet_at or minutes < 4 * 60
 
 
 def initial_stale(has_cache, cfg, et=None):
@@ -3438,6 +3495,9 @@ class StockWidget:
         self._row_photos = {}
         self._chart_photo = None
         self._data_ts = newest_quote_ts(self.last, self._snap_ts)
+        self._last_success_at = self._snap_ts
+        self._fetch_fail_streak = 0
+        self._fetch_error_kinds = {}
         self._force_refresh = False
         self._update_busy = False
         self._tray_ok = bool(TRAY_AVAILABLE and PIL_AVAILABLE)
@@ -4447,7 +4507,8 @@ class StockWidget:
                 total = len(self.cfg.get("symbols") or [])
                 status = "%d/%d" % (len(self._view_symbols), total)
             elif self.offline:
-                status = "çevrimdışı · deneniyor…"
+                status = offline_status_text(
+                    getattr(self, "_last_success_at", None))
             elif getattr(self, "stale", False):
                 status = "önbellek · %s" % self._rel_time()
             else:
@@ -6700,12 +6761,16 @@ class StockWidget:
                     self.queue.put(({}, True))
                 except Exception:
                     pass
-                delay = INTERVAL_RETRY
+                self._fetch_fail_streak = getattr(
+                    self, "_fetch_fail_streak", 0) + 1
+                delay = retry_delay(self._fetch_fail_streak)
             self.wake.wait(delay)
             self.wake.clear()
 
     def _fetch_cycle(self):
         """Bir tur veri çeker ve bir sonraki turun gecikmesini döndürür."""
+        if not hasattr(self, "_fetch_fail_streak"):
+            self._fetch_fail_streak = 0
         extended = self.cfg.get("extended_hours", True)
         is_open = self._market_active()
         night_stop = (self.cfg.get("night_pause", True)
@@ -6723,8 +6788,23 @@ class StockWidget:
             return self._refresh_minutes(False) * 60
         results, failures, attempted, backoff = self._fetch_symbols(
             symbols, extended)
-        if failures:
-            log.warning("fetch: %d/%d sembol başarısız", failures, attempted)
+        error_text = fetch_error_summary(
+            getattr(self, "_fetch_error_kinds", {}))
+        if results:
+            self._fetch_fail_streak = 0
+            self._last_success_at = time.time()
+            if error_text:
+                log.info("fetch: %d/%d başarılı (%s)",
+                         len(results), attempted, error_text)
+            else:
+                log.info("fetch: %d/%d başarılı", len(results), attempted)
+        elif attempted:
+            self._fetch_fail_streak = getattr(
+                self, "_fetch_fail_streak", 0) + 1
+            suffix = " (%s)" % error_text if error_text else ""
+            log.warning("fetch: %d/%d başarısız%s [üst üste %d]",
+                        failures, attempted, suffix,
+                        self._fetch_fail_streak)
         if backoff:
             # 429: kalan sembolleri de zorlamak durumu kötüleştirir.
             # Retry-After'ın üstüne küçük jitter: eşzamanlı istemciler
@@ -6735,7 +6815,7 @@ class StockWidget:
         interval = self._refresh_minutes(is_open) * 60
         offline = bool(attempted) and not results
         if offline:
-            interval = INTERVAL_RETRY
+            interval = retry_delay(self._fetch_fail_streak)
         self.queue.put((results, offline))
         return interval
 
@@ -6744,6 +6824,7 @@ class StockWidget:
         results = {}
         failures = attempted = 0
         backoff = None
+        kinds = self._fetch_error_kinds = {}
         for i, sym in enumerate(symbols):
             if self.stop_flag.is_set():
                 break
@@ -6756,6 +6837,8 @@ class StockWidget:
                 failures += 1
                 response = getattr(exc, "response", None)
                 status = getattr(response, "status_code", 0)
+                kind = fetch_error_kind(exc)
+                kinds[kind] = kinds.get(kind, 0) + 1
                 if status == 429:
                     backoff = _retry_after(response)
                     log.warning("429: kalan semboller atlandı (%s sn)", backoff)
@@ -6763,6 +6846,8 @@ class StockWidget:
                 log.warning("%s: HTTP %s", sym, status)
             except Exception as exc:
                 failures += 1
+                kind = fetch_error_kind(exc)
+                kinds[kind] = kinds.get(kind, 0) + 1
                 log.warning("%s: %s", sym, exc)
         return results, failures, attempted, backoff
 

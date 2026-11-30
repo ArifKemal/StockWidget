@@ -38,7 +38,7 @@ kalmasını istersen:
 
 ```powershell
 $env:SW_DATA_DIR = "$PWD\veri"
-.\StockWidget-1.3.1.exe
+.\StockWidget-1.3.2.exe
 ```
 
 ## Özellikler
@@ -62,11 +62,14 @@ $env:SW_DATA_DIR = "$PWD\veri"
   (satır olduğu gibi kalkar, bırakınca yumuşak kayma); **Ctrl+F** ile anında
   sembol/şirket araması. Sağ tıkta taşıma, kopyalama ve Yahoo Finance.
 - **Piyasalar:** ABD, BIST ve 7/24 kripto profilleri; BIST tatilleri, ₺ biçimi ve
-  çoklu piyasa durumu. PÖ/PS yalnızca ABD borsalarında gösterilir.
+  çoklu piyasa durumu. PÖ/PS yalnızca ABD borsalarında gösterilir; erken
+  kapanış günlerinde seans sınırları 13:00/17:00 ET'ye göre hesaplanır.
 - **Görünüm ve tepsi:** Gece / Slate / Grafit / Açık, %60–100 opaklık,
   normal/kompakt, kısa geçişler; **Türkçe/English**, tepsi ve otomatik başlatma.
-- **Dayanıklılık:** açıkken 15 dk, kapalıyken 60 dk yenileme; 429’da
-  `Retry-After`; tek kopya; günde en fazla bir güncelleme denetimi.
+- **Dayanıklılık:** açıkken 15 dk, kapalıyken 60 dk yenileme; başarısız turlarda
+  90 s'den başlayıp 15 dk'ya kadar üstel geri çekilme; 429’da `Retry-After`;
+  durum satırında son başarılı güncelleme; logda DNS/timeout/HTTP ayrımı;
+  tek kopya; günde en fazla bir güncelleme denetimi.
 - **Hız:** değişmeyen satır ve mini grafik yeniden çizilmez; disk grafik önbelleği,
   son fiyat önbelleği ve yeniden kullanılan Yahoo bağlantısı.
 

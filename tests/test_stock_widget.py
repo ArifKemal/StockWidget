@@ -195,6 +195,21 @@ class HelpersTest(unittest.TestCase):
         # Hafta sonu: son bar Cuma 19:55 -> veri hâlâ seans sonrası
         self.assertEqual(sw.bar_session(et_epoch(21, 19, 55)), "post")
 
+    def test_bar_session_early_close(self):
+        import calendar
+
+        def et_epoch(day, hour, minute=0):
+            utc = datetime.datetime(2026, 11, day, hour, minute)
+            utc += datetime.timedelta(hours=5)
+            return calendar.timegm(utc.timetuple())
+
+        # 27 Kasım 2026 Şükran sonrası erken kapanış: 13:00 ET
+        self.assertIsNone(sw.bar_session(et_epoch(27, 12, 59)))
+        self.assertEqual(sw.bar_session(et_epoch(27, 13, 0)), "post")
+        self.assertEqual(sw.bar_session(et_epoch(27, 14, 45)), "post")
+        self.assertEqual(sw.bar_session(et_epoch(27, 17, 0)), "post")
+        self.assertIsNone(sw.bar_session(et_epoch(27, 17, 5)))
+
     def test_quote_url(self):
         url = sw.quote_url("AAPL")
         self.assertIn("includePrePost=true", url)
@@ -625,6 +640,11 @@ class HolidayCalendarTest(unittest.TestCase):
                          "post")
         self.assertEqual(sw.market_phase(datetime.datetime(2026, 11, 27, 12, 59)),
                          "regular")
+        # Erken kapanışta sonrası seans 17:00'de biter.
+        self.assertEqual(sw.market_phase(datetime.datetime(2026, 11, 27, 16, 59)),
+                         "post")
+        self.assertIsNone(sw.market_phase(
+            datetime.datetime(2026, 11, 27, 17, 0)))
 
     def test_holiday_properties(self):
         for year in range(2000, 2101):
@@ -826,6 +846,16 @@ class QuoteParsingTest(unittest.TestCase):
         self.assertAlmostEqual(info["ext_change_pct"], 7.7128, places=3)
         self.assertAlmostEqual(info["ext_change_abs"], 0.29, places=6)
 
+    def test_extended_bar_on_early_close_is_post(self):
+        # 27 Kasım 2026 erken kapanış: 14:45 ET = 19:45 UTC
+        ts = calendar.timegm(
+            datetime.datetime(2026, 11, 27, 19, 45).timetuple())
+        payload = _chart_payload([2.0], [ts], 2.0, 1.9)
+        info = self._fetch(payload, include_prepost=True)
+        self.assertEqual(info["ext_session"], "post")
+        self.assertEqual(info["ext_price"], 2.0)
+        self.assertEqual(info["bar_ts"], float(ts))
+
 
 class FreshnessTextTest(unittest.TestCase):
     """Durum satırı istek zamanını değil verinin yaşını göstermeli."""
@@ -846,6 +876,17 @@ class FreshnessTextTest(unittest.TestCase):
 
     def test_unknown_age(self):
         self.assertEqual(sw.data_age_text(None), "güncelleniyor…")
+
+    def test_offline_status_text(self):
+        now = 1_000_000
+        self.assertEqual(sw.offline_status_text(None),
+                         "çevrimdışı · deneniyor…")
+        self.assertEqual(sw.offline_status_text(now - 30, now),
+                         "çevrimdışı · son başarılı az önce")
+        self.assertEqual(sw.offline_status_text(now - 300, now),
+                         "çevrimdışı · son başarılı 5 dk önce")
+        self.assertEqual(sw.offline_status_text(now - 7200, now),
+                         "çevrimdışı · son başarılı 2 sa önce")
 
     def test_newest_quote_ts_prefers_latest_bar(self):
         quotes = {"A": {"bar_ts": 100, "quote_ts": 50},
@@ -943,6 +984,78 @@ class FetchLoopTest(unittest.TestCase):
         self.assertEqual(sorted(results), ["A", "C"])
         self.assertEqual((failures, attempted, backoff), (1, 3, None))
 
+    def test_fetch_error_kind_and_summary(self):
+        self.assertEqual(sw.fetch_error_kind(
+            sw.requests.exceptions.Timeout("timed out")), "timeout")
+        self.assertEqual(sw.fetch_error_kind(
+            sw.requests.exceptions.ConnectionError(
+                "NameResolutionError: getaddrinfo failed")), "DNS")
+        self.assertEqual(sw.fetch_error_kind(
+            sw.requests.exceptions.HTTPError(
+                "HTTP 404", response=_Resp(status=404))), "HTTP 404")
+        self.assertEqual(sw.fetch_error_summary({}), "")
+        self.assertEqual(sw.fetch_error_summary({"timeout": 1, "DNS": 2}),
+                         "DNS 2, timeout 1")
+
+    def test_fetch_symbols_records_error_kinds(self):
+        app = self._app()
+
+        def fake(sym, extended=True):
+            if sym == "A":
+                raise sw.requests.exceptions.ConnectionError(
+                    "NameResolutionError: getaddrinfo failed")
+            if sym == "B":
+                raise sw.requests.exceptions.Timeout("timed out")
+            return {"symbol": sym}
+
+        with mock.patch.object(sw, "fetch_quote", side_effect=fake):
+            results, failures, attempted, backoff = app._fetch_symbols(
+                ["A", "B", "C"], True)
+        self.assertEqual(sorted(results), ["C"])
+        self.assertEqual((failures, attempted, backoff), (2, 3, None))
+        self.assertEqual(app._fetch_error_kinds, {"DNS": 1, "timeout": 1})
+
+    def test_retry_delay_grows_and_caps(self):
+        self.assertEqual([sw.retry_delay(n) for n in (1, 2, 3, 8)],
+                         [90, 180, 360, 900])
+
+    def test_all_failed_cycles_back_off(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"symbols": ["A"], "night_pause": False,
+                   "pause_when_closed": False, "extended_hours": True,
+                   "refresh_open": 15, "refresh_closed": 60}
+        app.queue = queue.Queue()
+        app._force_refresh = False
+        app._market_active = lambda: True
+        app._fetch_fail_streak = 0
+        app._fetch_error_kinds = {}
+        app._fetch_symbols = lambda *a, **k: ({}, 1, 1, None)
+        delays, offline_flags = [], []
+        for _ in range(3):
+            delays.append(app._fetch_cycle())
+            _, offline = app.queue.get_nowait()
+            offline_flags.append(offline)
+        self.assertEqual(delays, [90, 180, 360])
+        self.assertEqual(offline_flags, [True, True, True])
+
+    def test_success_resets_failure_streak(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"symbols": ["A"], "night_pause": False,
+                   "pause_when_closed": False, "extended_hours": True,
+                   "refresh_open": 15, "refresh_closed": 60}
+        app.queue = queue.Queue()
+        app._force_refresh = False
+        app._market_active = lambda: True
+        app._fetch_fail_streak = 4
+        app._fetch_error_kinds = {}
+        app._last_success_at = 0
+        app._fetch_symbols = lambda *a, **k: ({"A": {"price": 1.0}}, 0, 1, None)
+        app._fetch_cycle()
+        _, offline = app.queue.get_nowait()
+        self.assertEqual(app._fetch_fail_streak, 0)
+        self.assertGreater(app._last_success_at, 0)
+        self.assertFalse(offline)
+
 
 class QuietHoursTest(unittest.TestCase):
     """Gece penceresi: hafta sonu/tatil ve 20:05–04:00 ET."""
@@ -961,6 +1074,10 @@ class QuietHoursTest(unittest.TestCase):
     def test_weekend_and_holiday_are_quiet(self):
         self.assertTrue(sw.us_quiet_hours(self._et(2026, 11, 21, 12, 0)))
         self.assertTrue(sw.us_quiet_hours(self._et(2026, 12, 25, 12, 0)))
+
+    def test_early_close_quiet_hours_start_earlier(self):
+        self.assertFalse(sw.us_quiet_hours(self._et(2026, 11, 27, 17, 4)))
+        self.assertTrue(sw.us_quiet_hours(self._et(2026, 11, 27, 17, 5)))
 
     def test_initial_stale_is_off_during_night_pause(self):
         night = self._et(2026, 11, 23, 1, 0)
