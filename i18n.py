@@ -242,6 +242,17 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^önbellek · (\d+) gün önce$"), r"cached · \1 d ago"),
     (re.compile(r"^son güncelleme (.+)$"), r"last update \1"),
     (re.compile(r"^önbellek · (.+)$"), r"cached · \1"),
+    (re.compile(r"^çevrimdışı · deneniyor…$"), "offline · trying…"),
+    (re.compile(r"^çevrimdışı · son başarılı az önce$"),
+     "offline · last success just now"),
+    (re.compile(r"^çevrimdışı · son başarılı (\d+) dk önce$"),
+     r"offline · last success \1 min ago"),
+    (re.compile(r"^çevrimdışı · son başarılı (\d+) sa önce$"),
+     r"offline · last success \1 h ago"),
+    (re.compile(r"^çevrimdışı · son başarılı (\d+) gün önce$"),
+     r"offline · last success \1 d ago"),
+    (re.compile(r"^çevrimdışı · son başarılı (.+)$"),
+     r"offline · last success \1"),
     (re.compile(r"^işlem yok · son veri (.+)$"),
      r"no trades · last data \1"),
     (re.compile(r"^son veri (.+)$"), r"last data \1"),
@@ -378,7 +389,7 @@ def install_tk_translation() -> None:
             kwargs["text"] = tr(kwargs["text"])
         return original_create_text(self, *args, **kwargs)
 
-    tk.Canvas.create_text = create_text
+    tk.Canvas.create_text = create_text  # type: ignore[method-assign]
 
     for name in ("itemconfig", "itemconfigure"):
         original = getattr(tk.Canvas, name)

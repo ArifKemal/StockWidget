@@ -19,6 +19,9 @@ if ($LASTEXITCODE -ne 0) { throw "testler basarisiz" }
 python -m ruff check .
 if ($LASTEXITCODE -ne 0) { throw "ruff basarisiz" }
 
+python -m mypy
+if ($LASTEXITCODE -ne 0) { throw "mypy basarisiz" }
+
 python -m PyInstaller --noconfirm --clean --distpath dist-onefile packaging/StockWidget-onefile.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller basarisiz" }
 

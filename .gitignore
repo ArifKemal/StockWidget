@@ -25,6 +25,7 @@ Output/
 
 # Yerel geçici test/veri dizini
 /target/
+/.audit-tmp/
 
 # Yerel ajan hafizasi (repoya girmez)
 /AGENT-MEMORY.md

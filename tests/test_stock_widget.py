@@ -646,6 +646,15 @@ class HolidayCalendarTest(unittest.TestCase):
         self.assertIsNone(sw.market_phase(
             datetime.datetime(2026, 11, 27, 17, 0)))
 
+    def test_early_close_session_epoch_range(self):
+        # Erken kapanışta 1G isteği 17:05 ET'de bitmeli (20:05 değil).
+        start, end = sw.session_epoch_range(
+            datetime.datetime(2026, 11, 27, 14, 45))
+        self.assertEqual(end - start, 13 * 3600 + 5 * 60)
+        start, end = sw.session_epoch_range(
+            datetime.datetime(2026, 12, 1, 14, 45))
+        self.assertEqual(end - start, 16 * 3600 + 5 * 60)
+
     def test_holiday_properties(self):
         for year in range(2000, 2101):
             days = sw.market_holidays(year)
@@ -1485,6 +1494,25 @@ class UpdateCheckTest(unittest.TestCase):
         check.assert_not_called()
         cache.assert_not_called()
 
+    def test_periodic_update_check_reschedules(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.stop_flag = threading.Event()
+        app.root = mock.Mock()
+        app.check_updates = mock.Mock()
+        app._periodic_update_check()
+        app.check_updates.assert_called_once_with(silent=True)
+        self.assertEqual(app.root.after.call_args[0][0], sw.UPDATE_TTL * 1000)
+
+    def test_periodic_update_check_stops_when_closing(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.stop_flag = threading.Event()
+        app.stop_flag.set()
+        app.root = mock.Mock()
+        app.check_updates = mock.Mock()
+        app._periodic_update_check()
+        app.check_updates.assert_not_called()
+        app.root.after.assert_not_called()
+
     def test_manual_update_falls_back_to_releases_page(self):
         app = sw.StockWidget.__new__(sw.StockWidget)
         app.root = mock.Mock()
@@ -2198,6 +2226,17 @@ class I18nTest(unittest.TestCase):
         sw.i18n.set_language("en")
         self.assertEqual(sw.T("AAPL"), "AAPL")
         self.assertEqual(sw.T(None), None)
+
+    def test_offline_status_translation(self):
+        sw.i18n.set_language("en")
+        self.assertEqual(sw.T("çevrimdışı · deneniyor…"),
+                         "offline · trying…")
+        self.assertEqual(sw.T("çevrimdışı · son başarılı az önce"),
+                         "offline · last success just now")
+        self.assertEqual(sw.T("çevrimdışı · son başarılı 5 dk önce"),
+                         "offline · last success 5 min ago")
+        self.assertEqual(sw.T("çevrimdışı · son başarılı 2 sa önce"),
+                         "offline · last success 2 h ago")
 
 
 class SeriesDiskCacheTest(unittest.TestCase):

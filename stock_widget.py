@@ -660,7 +660,7 @@ def trading_day(et=None):
 
 
 def session_epoch_range(et=None):
-    """Aktif/son işlem gününün 04:00–20:00 ET aralığını epoch'a çevirir."""
+    """Aktif/son işlem gününün 04:00–20:05 ET (erken kapanışta 17:05) aralığı."""
     et = et or et_now()
     day = trading_day(et)
     offset = _et_offset_hours(day)
@@ -669,7 +669,9 @@ def session_epoch_range(et=None):
         wall = datetime.datetime(day.year, day.month, day.day, hour, minute)
         return calendar.timegm(wall.timetuple()) - offset * 3600
 
-    return epoch(4), epoch(20, 5)
+    early = day in early_closes(day.year)
+    end_hour, end_minute = (17, 5) if early else (20, 5)
+    return epoch(4), epoch(end_hour, end_minute)
 
 
 def _cfg_bool(cfg, key, default):
@@ -3580,8 +3582,8 @@ class StockWidget:
         if os.environ.get("SW_SMOKE"):
             self.root.after(12000, self.exit_app)
         else:
-            # Günde en fazla 1 GitHub isteği; sessizce yalnızca yenilik varsa bildirir.
-            self.root.after(6000, lambda: self.check_updates(silent=True))
+            # Açılışta ve her 24 saatte bir; sessizce yalnızca yenilik varsa bildirir.
+            self.root.after(6000, self._periodic_update_check)
 
     # ---------- personalization ----------
 
@@ -6863,6 +6865,16 @@ class StockWidget:
         if not latest or not current:
             return False
         return latest > current
+
+    def _periodic_update_check(self):
+        """Açılışta ve uygulama açık kaldıkça 24 saatte bir güncelleme denetler."""
+        if self.stop_flag.is_set():
+            return
+        self.check_updates(silent=True)
+        try:
+            self.root.after(UPDATE_TTL * 1000, self._periodic_update_check)
+        except tk.TclError:
+            pass
 
     def check_updates(self, silent=False):
         """GitHub'daki son sürümü denetler; önbellek sayesinde günde 1 istek."""
