@@ -38,7 +38,7 @@ kalmasını istersen:
 
 ```powershell
 $env:SW_DATA_DIR = "$PWD\veri"
-.\StockWidget-1.3.2.exe
+.\StockWidget-1.3.3.exe
 ```
 
 ## Özellikler

@@ -61,7 +61,7 @@ except ImportError:
 i18n.install_tk_translation()
 
 APP_NAME = "StockWidget"
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.3.3"
 FROZEN = bool(getattr(sys, "frozen", False))
 
 UPDATE_URL = ("https://api.github.com/repos/ArifKemal/StockWidget/"
