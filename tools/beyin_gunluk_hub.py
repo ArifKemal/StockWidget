@@ -24,19 +24,36 @@ HUB = "knowledge/gunlukler.md"
 
 
 def build_block(vault: Path) -> str:
-    days = sorted((vault / "daily" / "v3").glob("*.md"))
+    daily_root = vault / "daily" / "v3"
+    days = sorted(daily_root.rglob("*.md"))
     groups = {}
     for path in days:
+        if ".archive" in path.parts:
+            continue
         match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", path.stem)
         if not match:
             continue
         year, month, day = (int(part) for part in match.groups())
-        groups.setdefault((year, month), []).append((day, path.stem))
+        if path.parent == daily_root:
+            target = "daily/v3/%s" % path.stem
+        else:
+            folder = path.parent.name
+            if not re.fullmatch(r"\d{4}-\d{2}", folder):
+                continue
+            target = "daily/v3/%s/%s" % (folder, path.stem)
+        items = groups.setdefault((year, month), {})
+        # During the flat -> daily/v3/YYYY-MM migration both layouts can exist.
+        # Prefer the nested generated note so the hub never lists a date twice.
+        if day not in items or ("/" in target and "/" not in items[day][0]):
+            items[day] = (target, path.stem)
     lines = [START]
     for (year, month), items in sorted(groups.items()):
-        lines.append("## %s %d" % (MONTHS[month - 1], year))
-        for day, stem in sorted(items):
-            lines.append("- [[daily/v3/%s|%d %s %d]]" % (stem, day, MONTHS[month - 1], year))
+        label = "%s %d" % (MONTHS[month - 1], year)
+        month_key = "%04d-%02d" % (year, month)
+        lines.append("## %s" % label)
+        lines.append("- Ay notu: [[daily/v3/%s/%s|%s]]" % (month_key, month_key, label))
+        for day, (target, _stem) in sorted(items.items()):
+            lines.append("- [[%s|%d %s %d]]" % (target, day, MONTHS[month - 1], year))
     lines.append(END)
     return "\n".join(lines)
 
