@@ -64,6 +64,18 @@ _DIRECT: dict[str, str] = {
     "Fiyatı kopyala": "Copy price",
     "Yahoo Finance'te aç": "Open in Yahoo Finance",
     "Yahoo Finance · NQ gecikmeli": "Yahoo Finance · NQ delayed",
+    "HABERLER": "NEWS",
+    "Haberler": "News",
+    "haberler yükleniyor…": "loading news…",
+    "haber bulunamadı": "no news found",
+    "haber yok": "no news",
+    "tekrar dene": "retry",
+    "Haberleri göster": "Show news",
+    "Haber tarafı": "News side",
+    "Detay panelinde 5 güncel başlık": "5 recent headlines in detail",
+    "Grafiğin solunda veya sağında": "Left or right of the chart",
+    "Sağ": "Right",
+    "Sol": "Left",
     "Kaynak: Yahoo Finance; yedek: Nasdaq.":
         "Source: Yahoo Finance; fallback: Nasdaq.",
     "Kaynak: Yahoo Finance; yedek: Nasdaq (gecikmeli veri).":

@@ -43,6 +43,9 @@ from data_sources import (  # noqa: F401  (yeni yedek kaynak API'si)
     NASDAQ_ASSET_CLASSES, NASDAQ_HEADERS, is_nasdaq_symbol,
     nasdaq_chart_url, nasdaq_info_url, parse_nasdaq_chart,
     parse_nasdaq_info)
+from news import (  # noqa: F401  (haber yardımcıları)
+    NEWS_MAX, NEWS_REFRESH_COOLDOWN, NEWS_TTL, build_feed_urls, clean_title,
+    feed_is_fresh, format_item_time, manual_refresh_allowed, parse_rss)
 from symbol_list import filter_symbols, reorder_symbols  # noqa: F401
 
 try:
@@ -65,7 +68,7 @@ except ImportError:
 i18n.install_tk_translation()
 
 APP_NAME = "StockWidget"
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 FROZEN = bool(getattr(sys, "frozen", False))
 
 UPDATE_URL = ("https://api.github.com/repos/ArifKemal/StockWidget/"
@@ -254,6 +257,8 @@ SETTINGS_DEFAULTS = {
     "symbol_groups": {},
     "group_filter": "",
     "language": "tr",
+    "news_enabled": True,
+    "news_side": "right",
 }
 
 DEFAULT_SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN"]
@@ -1286,6 +1291,9 @@ def load_config():
     cfg["group_filter"] = group_filter
     if cfg.get("language") not in ("tr", "en"):
         cfg["language"] = SETTINGS_DEFAULTS["language"]
+    cfg["news_enabled"] = _cfg_bool(cfg, "news_enabled", True)
+    if cfg.get("news_side") not in ("left", "right"):
+        cfg["news_side"] = SETTINGS_DEFAULTS["news_side"]
     if cfg.get("sort_mode") not in ("manual", "change", "symbol", "value"):
         cfg["sort_mode"] = SETTINGS_DEFAULTS["sort_mode"]
     cfg["portfolio_show_cost"] = _cfg_bool(cfg, "portfolio_show_cost", False)
@@ -1716,6 +1724,56 @@ def fetch_fallback_quote(symbol, include_prepost=True):
             return quote
     except Exception:
         return None
+    return None
+
+
+NEWS_CACHE = {}
+
+
+def news_cache_key(symbol, language, profile):
+    return (str(symbol or "").upper(), str(language or ""), str(profile or ""))
+
+
+def news_cache_get(symbol, language, profile, now=None):
+    entry = NEWS_CACHE.get(news_cache_key(symbol, language, profile))
+    if entry is not None and feed_is_fresh(entry.get("ts", 0), now=now):
+        return {
+            "items": list(entry.get("items") or []),
+            "source": entry.get("source") or "",
+            "ts": entry.get("ts") or 0.0,
+        }
+    return None
+
+
+def news_cache_put(symbol, language, profile, result, now=None):
+    if not result:
+        return
+    entry = {
+        "ts": time.time() if now is None else float(now),
+        "items": list(result.get("items") or []),
+        "source": result.get("source") or "",
+    }
+    NEWS_CACHE[news_cache_key(symbol, language, profile)] = entry
+
+
+def fetch_news(symbol, name, profile, language):
+    """Google News birincil, Yahoo Finance yedek; başarısızsa None."""
+    for url, source in build_feed_urls(
+            symbol, name, profile, language):
+        try:
+            resp = _http_get(url, timeout=8)
+        except Exception:
+            continue
+        if getattr(resp, "status_code", 0) != 200:
+            continue
+        try:
+            items = parse_rss(
+                resp.text, symbol=symbol, name=name,
+                limit=NEWS_MAX, default_source=source)
+        except Exception:
+            continue
+        if items:
+            return {"items": items, "source": source}
     return None
 
 
@@ -2418,9 +2476,30 @@ class DetailPanel:
         self._base_xy = None
         self._closing = False
 
+        self.has_news = bool(app.cfg.get("news_enabled", True))
+        self.news_side = (app.cfg.get("news_side")
+                          if app.cfg.get("news_side") in ("left", "right")
+                          else "right")
+        self.WIDTH = 640 if self.has_news else 300
+        self.HEIGHT = 420 if self.has_news else 398
+        self.news_items = []
+        self.news_source = ""
+        self.news_ts = 0.0
+        self.news_loading = False
+        self.news_error = False
+        self._news_thread = None
+        self.canvas.tag_bind(
+            "newsrefresh", "<Button-1>",
+            lambda e: self._refresh_news(manual=True))
+        self.canvas.tag_bind(
+            "newsretry", "<Button-1>",
+            lambda e: self._refresh_news(manual=True))
+
         self.reposition()
         self.render()
         app.root.after(150, self._poll_results)
+        if self.has_news:
+            app.root.after(120, self._news_on_open)
         self._animate_open()
 
     # ---------- animations ----------
@@ -2515,6 +2594,21 @@ class DetailPanel:
         try:
             while True:
                 tf, data = self._res.get_nowait()
+                if tf == "news":
+                    self.news_loading = False
+                    if isinstance(data, dict) and data.get("items"):
+                        self.news_items = list(data["items"])
+                        self.news_source = data.get("source") or ""
+                        self.news_ts = time.time()
+                        self.news_error = False
+                        news_cache_put(
+                            self.symbol,
+                            self.app.cfg.get("language", "tr"),
+                            self._news_profile(), data, now=self.news_ts)
+                    else:
+                        self.news_error = not self.news_items
+                    self.render()
+                    continue
                 if isinstance(tf, str) and tf.startswith("bench:"):
                     key = tf.split(":", 1)[1]
                     if self.bench_loading == key:
@@ -2538,6 +2632,67 @@ class DetailPanel:
         except queue.Empty:
             pass
         self.app.root.after(200, self._poll_results)
+
+    # ---------- news rail ----------
+
+    def _news_profile(self):
+        info = self.app.last.get(self.symbol) or {}
+        return exchange_profile(info, self.symbol)
+
+    def apply_news_prefs(self):
+        """Ayarlardan haber aç/kapat ve sol/sağ değişimini uygular."""
+        if self._closed:
+            return
+        self.has_news = bool(self.app.cfg.get("news_enabled", True))
+        side = self.app.cfg.get("news_side", "right")
+        self.news_side = side if side in ("left", "right") else "right"
+        self.WIDTH = 640 if self.has_news else 300
+        self.HEIGHT = 420 if self.has_news else 398
+        self.reposition()
+        self.render()
+        if self.has_news and not self.news_items and not self.news_loading:
+            self._news_on_open()
+
+    def _news_on_open(self):
+        if self._closed or not self.has_news:
+            return
+        language = self.app.cfg.get("language", "tr")
+        cached = news_cache_get(self.symbol, language, self._news_profile())
+        if cached:
+            self.news_items = cached["items"]
+            self.news_source = cached["source"]
+            self.news_ts = cached["ts"]
+            self.news_error = False
+            self.render()
+            return
+        self._refresh_news(manual=False)
+
+    def _refresh_news(self, manual=False):
+        if self._closed or not self.has_news or self.news_loading:
+            return
+        now = time.time()
+        if manual and not manual_refresh_allowed(self.news_ts, now):
+            return
+        self.news_loading = True
+        self.news_error = False
+        self.render()
+        self._news_thread = threading.Thread(
+            target=self._fetch_news_worker, daemon=True)
+        self._news_thread.start()
+
+    def _fetch_news_worker(self):
+        info = self.app.last.get(self.symbol) or {}
+        name = info.get("name") or ""
+        language = self.app.cfg.get("language", "tr")
+        try:
+            result = fetch_news(
+                self.symbol, name, self._news_profile(), language)
+        except Exception:
+            result = None
+        try:
+            self._res.put(("news", result))
+        except Exception:
+            pass
 
     def _tab_hover(self, tf, on):
         if self._closed or tf == self.tf:
@@ -3333,7 +3488,14 @@ class DetailPanel:
             return
         c, s = self.canvas, self.s
         W, H = s(self.WIDTH), s(self.HEIGHT)
-        pad = s(16)
+        has_news = bool(getattr(self, "has_news", False))
+        if has_news:
+            content_off = 0 if self.news_side == "right" else s(340)
+            pad = content_off + s(16)
+            x2 = content_off + s(284)
+        else:
+            pad = s(16)
+            x2 = W - pad
         c.delete("all")
         round_rect(c, 0, 0, W - 1, H - 1, s(14), fill=CARD, outline=DIVIDER)
 
@@ -3352,7 +3514,6 @@ class DetailPanel:
         up = (disp_pct or 0) >= 0
         col = GREEN if up else RED
         bg = GREEN_DIM if up else RED_DIM
-        x2 = W - pad
 
         c.create_text(pad, s(20), text=self.symbol, anchor="w", fill=FG,
                       font=("Segoe UI", 11, "bold"))
@@ -3477,6 +3638,100 @@ class DetailPanel:
             right_txt = datetime.datetime.now().strftime("%H:%M")
         c.create_text(x2, s(381), text=right_txt, anchor="e", fill=DIM,
                       font=("Segoe UI", 7))
+        if has_news:
+            c.create_line(s(320), s(14), s(320), H - s(14), fill=DIVIDER)
+            nx1, nx2 = self._news_bounds()
+            self._draw_news(nx1, nx2, H)
+
+    def _news_bounds(self):
+        if not getattr(self, "has_news", False):
+            return 0, 0
+        if self.news_side == "right":
+            return self.s(340), self.s(624)
+        return self.s(16), self.s(300)
+
+    def _draw_news(self, x1, x2, H):
+        c, s = self.canvas, self.s
+        c.create_text(x1, s(20), text="HABERLER", anchor="w", fill=MUTED,
+                      font=("Segoe UI", 7, "bold"), tags=("newsheader",))
+        c.create_text(
+            x2, s(20), text="↻", anchor="e",
+            fill=ACCENT if not self.news_loading else DIM,
+            font=("Segoe UI", 12), tags=("newsrefresh",))
+        src = self.news_source or "—"
+        c.create_text(x1, s(40), text=src, anchor="w", fill=DIM,
+                      font=("Segoe UI", 6), tags=("newssource",))
+        if self.news_loading:
+            c.create_text(x1, s(72), text="haberler yükleniyor…",
+                          anchor="w", fill=DIM, font=("Segoe UI", 8),
+                          tags=("newsstatus",))
+            return
+        if self.news_error and not self.news_items:
+            c.create_text(x1, s(72), text="haber bulunamadı",
+                          anchor="w", fill=MUTED, font=("Segoe UI", 8))
+            c.create_text(x1, s(94), text="tekrar dene", anchor="w",
+                          fill=ACCENT, font=("Segoe UI", 8, "underline"),
+                          tags=("newsretry",))
+            return
+        if not self.news_items:
+            c.create_text(x1, s(72), text="haber yok", anchor="w",
+                          fill=DIM, font=("Segoe UI", 8))
+            return
+        y = s(58)
+        width = max(s(80), x2 - x1)
+        for i, item in enumerate(self.news_items[:NEWS_MAX]):
+            title = (item.get("title") or "").strip()
+            if not title:
+                continue
+            tag = "newsi%d" % i
+            tid = c.create_text(
+                x1, y, text=title, anchor="nw", width=width, fill=FG,
+                font=("Segoe UI", 8), tags=(tag, "newsitem"))
+            box = c.bbox(tid)
+            if box:
+                bottom = box[3]
+            else:
+                bottom = y + s(30)
+            stamp = format_item_time(item.get("ts") or 0)
+            meta = item.get("source") or ""
+            if stamp:
+                meta = (meta + " · " + stamp).strip(" ·")
+            if meta:
+                c.create_text(x1, bottom + s(3), text=meta, anchor="nw",
+                              fill=DIM, font=("Segoe UI", 6),
+                              tags=("newsmeta",))
+                bottom += s(12)
+            y = bottom + s(10)
+            url = item.get("url") or ""
+
+            def open_item(_event, u=url):
+                self._open_news(u)
+
+            def enter_item(_event, item_id=tid):
+                try:
+                    c.itemconfig(item_id, fill=ACCENT)
+                except tk.TclError:
+                    pass
+
+            def leave_item(_event, item_id=tid):
+                try:
+                    c.itemconfig(item_id, fill=FG)
+                except tk.TclError:
+                    pass
+
+            c.tag_bind(tag, "<Button-1>", open_item)
+            c.tag_bind(tag, "<Enter>", enter_item)
+            c.tag_bind(tag, "<Leave>", leave_item)
+            if y > H - s(18):
+                break
+
+    def _open_news(self, url):
+        if not url:
+            return
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
 
 class StockWidget:
     def __init__(self):
@@ -6251,6 +6506,24 @@ class StockWidget:
             self._settings_note("Otomatik başlatma %s."
                                 % ("açık" if actual else "kapalı"))
 
+    def _pick_news_enabled(self, value):
+        self.cfg["news_enabled"] = bool(value)
+        save_config(self.cfg)
+        if self._detail is not None:
+            self._detail.apply_news_prefs()
+        self._settings_note("Haberler %s."
+                            % ("açık" if value else "kapalı"))
+
+    def _pick_news_side(self, value):
+        if value not in ("left", "right"):
+            return
+        self.cfg["news_side"] = value
+        save_config(self.cfg)
+        if self._detail is not None:
+            self._detail.apply_news_prefs()
+        self._settings_note("Haber tarafı: %s."
+                            % ("Sol" if value == "left" else "Sağ"))
+
     def _pick_reset_position(self):
         self.reset_position()
         self._settings_note("Konum sıfırlandı.", GREEN)
@@ -6596,6 +6869,20 @@ class StockWidget:
         small_button(row, "Oluştur",
                      self.export_diagnostics).pack(side="right",
                                                    padx=(0, s(9)))
+
+        # ---- sağ: haberler ----
+        card = section(right_col, "HABERLER")
+        row, _ = add_row(card, "Haberleri göster",
+                         "Detay panelinde 5 güncel başlık")
+        switch(row, lambda: self.cfg.get("news_enabled", True),
+               self._pick_news_enabled).pack(side="right",
+                                             padx=(0, s(11)))
+        row, _ = add_row(card, "Haber tarafı",
+                         "Grafiğin solunda veya sağında", last=True)
+        segmented(row, [("Sağ", "right"), ("Sol", "left")],
+                  lambda: self.cfg.get("news_side", "right"),
+                  self._pick_news_side).pack(side="right",
+                                             padx=(0, s(9)))
 
         # ---- sağ: veri ----
         card = section(right_col, "VERİ")

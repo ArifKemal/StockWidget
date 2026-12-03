@@ -39,7 +39,7 @@ kalmasını istersen:
 
 ```powershell
 $env:SW_DATA_DIR = "$PWD\veri"
-.\StockWidget-1.4.0.exe
+.\StockWidget-1.5.0.exe
 ```
 
 ## Özellikler
@@ -51,7 +51,10 @@ $env:SW_DATA_DIR = "$PWD\veri"
   temettü/bölünme işaretleri, hedef/maliyet çizgileri; **sürükleyerek
   yakınlaştırma**, çift tıkla sıfırlama; sağ tık menüsünde **log ölçek, SMA20 ve
   endeks karşılaştırması** (ABD: SPY, BIST: XU100.IS); **Esc** ya da **✕**
-  kapatır. Pencere yalnız başlıktan taşınır.
+  kapatır. Pencere yalnız başlıktan taşınır. **Haberler** paneli sağda veya
+  solda açılabilir; 5 güncel başlık, kaynak ve saat gösterir, başlık tarayıcıda
+  açılır. Ayarlardan kapatılabilir; 30 dk önbellek, manuel yenilemede 5 dk
+  bekleme vardır.
 - **Portföy:** değer, günlük değişim ve pozisyon K/Z; hedef fiyat, not, maliyet,
   para birimi başına toplam, **CSV** ve yerel portföy geçmişi grafiği. PÖ/PS
   açıkken değer, günlük değişim ve K/Z seans dışı fiyatı izler. Karttaki
@@ -70,8 +73,9 @@ $env:SW_DATA_DIR = "$PWD\veri"
 - **Dayanıklılık:** açıkken 15 dk, kapalıyken 60 dk yenileme; başarısız turlarda
   90 s'den başlayıp 15 dk'ya kadar üstel geri çekilme; 429’da `Retry-After`;
   durum satırında son başarılı güncelleme; logda DNS/timeout/HTTP ayrımı;
-  Yahoo hatasında Nasdaq yedeği (`NQ` rozeti); tek kopya; günde en
-  fazla bir güncelleme denetimi.
+  Yahoo hatasında Nasdaq yedeği (`NQ` rozeti); sembol haberleri için
+  Google News (ABD'de Yahoo Finance yedeği); tek kopya; günde en fazla bir
+  güncelleme denetimi.
 - **Hız:** değişmeyen satır ve mini grafik yeniden çizilmez; disk grafik önbelleği,
   son fiyat önbelleği ve yeniden kullanılan Yahoo bağlantısı.
 

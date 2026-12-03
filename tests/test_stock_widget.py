@@ -322,6 +322,7 @@ class _FakeCanvas:
     def __init__(self):
         self.items = []
         self._id = 0
+        self.bindings = {}
 
     def _add(self, kind, tags, opts=None):
         self._id += 1
@@ -338,6 +339,17 @@ class _FakeCanvas:
             if it["id"] == item:
                 it["opts"].update(kwargs)
                 return
+
+    def tag_bind(self, tag, event, callback):
+        self.bindings[(tag, event)] = callback
+
+    def bbox(self, item):
+        for it in self.items:
+            if it["id"] == item:
+                text = str(it["opts"].get("text") or "")
+                lines = max(1, len(text) // 38 + 1)
+                return (0, 0, 100, lines * 14)
+        return None
 
     def create_text(self, *args, **kwargs):
         return self._add("text", kwargs.get("tags"), kwargs)
@@ -492,6 +504,8 @@ class ConfigTest(unittest.TestCase):
         self.assertTrue(cfg["extended_hours"])
         self.assertEqual(cfg["refresh_open"], 15)
         self.assertEqual(cfg["refresh_closed"], 60)
+        self.assertTrue(cfg["news_enabled"])
+        self.assertEqual(cfg["news_side"], "right")
 
     def test_settings_invalid(self):
         cfg = self._load_with({
@@ -500,12 +514,16 @@ class ConfigTest(unittest.TestCase):
             "pause_when_closed": "evet",
             "refresh_open": "x",
             "refresh_closed": 9999,
+            "news_enabled": "belki",
+            "news_side": "üst",
         })
         self.assertTrue(cfg["always_on_top"])
         self.assertFalse(cfg["close_to_tray"])
         self.assertTrue(cfg["pause_when_closed"])
         self.assertEqual(cfg["refresh_open"], 15)
         self.assertEqual(cfg["refresh_closed"], 1440)
+        self.assertTrue(cfg["news_enabled"])
+        self.assertEqual(cfg["news_side"], "right")
 
 
 class HelperValidationTest(unittest.TestCase):
@@ -2769,6 +2787,122 @@ class StockWidgetInteractionTest(unittest.TestCase):
         self.assertFalse(changed)
         self.assertEqual(app.cfg["symbols"], ["A", "B", "C"])
         save.assert_not_called()
+
+
+class NewsPanelTest(unittest.TestCase):
+    """Haber rayı çizimi, konumu, tıklama ve tazeleme davranışı."""
+
+    def _panel(self, side="right", enabled=True):
+        panel = sw.DetailPanel.__new__(sw.DetailPanel)
+        panel.s = lambda value: int(round(value))
+        panel.canvas = _FakeCanvas()
+        panel.symbol = "AAPL"
+        panel.has_news = enabled
+        panel.news_side = side
+        panel.WIDTH = 640 if enabled else 300
+        panel.HEIGHT = 420 if enabled else 398
+        panel.news_items = []
+        panel.news_source = ""
+        panel.news_ts = 0.0
+        panel.news_loading = False
+        panel.news_error = False
+        panel._closed = False
+        panel.app = mock.Mock()
+        panel.app.cfg = {"news_enabled": enabled, "news_side": side,
+                         "language": "tr"}
+        panel.app.last = {"AAPL": {"name": "Apple Inc."}}
+        panel.reposition = mock.Mock()
+        panel.render = mock.Mock()
+        panel._news_on_open = mock.Mock()
+        return panel
+
+    def _items(self, n=5):
+        return [{"title": "Apple headline %d" % i,
+                 "url": "https://example.test/%d" % i,
+                 "source": "Example", "ts": time.time() - i * 60}
+                for i in range(n)]
+
+    def test_right_and_left_news_bounds(self):
+        right = self._panel("right")
+        self.assertEqual(right._news_bounds(), (340, 624))
+        left = self._panel("left")
+        self.assertEqual(left._news_bounds(), (16, 300))
+        self.assertEqual(self._panel("right", enabled=False)._news_bounds(),
+                         (0, 0))
+
+    def test_news_rail_renders_at_most_five_titles(self):
+        panel = self._panel("right")
+        panel.news_items = self._items(6)
+        panel.news_source = "Google News"
+        panel._draw_news(340, 624, 420)
+        texts = [it for it in panel.canvas.items
+                 if "newsitem" in it["tags"]]
+        self.assertEqual(len(texts), 5)
+        self.assertTrue(any("newsheader" in it["tags"]
+                            for it in panel.canvas.items))
+        self.assertTrue(any("newsrefresh" in it["tags"]
+                            for it in panel.canvas.items))
+
+    def test_news_loading_and_retry_states(self):
+        panel = self._panel()
+        panel.news_loading = True
+        panel._draw_news(340, 624, 420)
+        self.assertTrue(any("newsstatus" in it["tags"]
+                            for it in panel.canvas.items))
+        panel = self._panel()
+        panel.news_error = True
+        panel._draw_news(340, 624, 420)
+        self.assertTrue(any("newsretry" in it["tags"]
+                            for it in panel.canvas.items))
+
+    def test_news_title_click_opens_stored_url(self):
+        panel = self._panel()
+        panel.news_items = self._items(1)
+        panel._draw_news(340, 624, 420)
+        callback = panel.canvas.bindings[("newsi0", "<Button-1>")]
+        with mock.patch.object(panel, "_open_news") as open_news:
+            callback(mock.Mock())
+        open_news.assert_called_once_with("https://example.test/0")
+
+    def test_manual_refresh_respects_cooldown(self):
+        panel = self._panel()
+        panel.news_ts = time.time()
+        with mock.patch.object(sw.threading, "Thread") as thread:
+            panel._refresh_news(manual=True)
+        thread.assert_not_called()
+        panel.news_ts = time.time() - sw.NEWS_REFRESH_COOLDOWN - 1
+        with mock.patch.object(sw.threading, "Thread") as thread:
+            panel._refresh_news(manual=True)
+        thread.assert_called_once()
+
+    def test_apply_news_prefs_resizes_panel(self):
+        panel = self._panel("right")
+        panel.app.cfg.update({"news_enabled": False, "news_side": "left"})
+        panel.apply_news_prefs()
+        self.assertFalse(panel.has_news)
+        self.assertEqual((panel.WIDTH, panel.HEIGHT), (300, 398))
+        self.assertEqual(panel.news_side, "left")
+        panel.app.cfg.update({"news_enabled": True, "news_side": "left"})
+        panel.apply_news_prefs()
+        self.assertTrue(panel.has_news)
+        self.assertEqual((panel.WIDTH, panel.HEIGHT), (640, 420))
+
+    def test_poll_results_populates_news_and_cache(self):
+        panel = self._panel()
+        panel._res = queue.Queue()
+        panel._news_profile = mock.Mock(return_value="us")
+        panel.app.root.after = mock.Mock()
+        payload = {"items": self._items(2), "source": "Google News"}
+        panel._res.put(("news", payload))
+        panel.news_loading = True
+        panel._poll_results()
+        self.assertEqual(len(panel.news_items), 2)
+        self.assertEqual(panel.news_source, "Google News")
+        self.assertFalse(panel.news_loading)
+        cached = sw.news_cache_get("AAPL", "tr", "us")
+        self.assertIsNotNone(cached)
+        self.assertEqual(len(cached["items"]), 2)
+        panel.app.root.after.assert_called_once()
 
 
 class ModuleBoundaryTest(unittest.TestCase):
