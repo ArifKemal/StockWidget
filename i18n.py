@@ -63,6 +63,11 @@ _DIRECT: dict[str, str] = {
     "Sembolü kopyala": "Copy symbol",
     "Fiyatı kopyala": "Copy price",
     "Yahoo Finance'te aç": "Open in Yahoo Finance",
+    "Yahoo Finance · NQ gecikmeli": "Yahoo Finance · NQ delayed",
+    "Kaynak: Yahoo Finance; yedek: Nasdaq.":
+        "Source: Yahoo Finance; fallback: Nasdaq.",
+    "Kaynak: Yahoo Finance; yedek: Nasdaq (gecikmeli veri).":
+        "Source: Yahoo Finance; fallback: Nasdaq (delayed data).",
     "Listeden çıkar": "Remove from list",
     "Sadece bunu göster": "Show only this",
     "Odak modundan çık": "Exit focus mode",

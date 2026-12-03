@@ -39,6 +39,10 @@ from data_parse import (  # noqa: F401  (eski genel API korunur)
     SNAPSHOT_MAX_POINTS, _dividend_list, _num_list, _ohlc_list, _split_list,
     _to_float, parse_dividends, parse_splits,
     series_data_clean as _series_data_clean)
+from data_sources import (  # noqa: F401  (yeni yedek kaynak API'si)
+    NASDAQ_ASSET_CLASSES, NASDAQ_HEADERS, is_nasdaq_symbol,
+    nasdaq_chart_url, nasdaq_info_url, parse_nasdaq_chart,
+    parse_nasdaq_info)
 from symbol_list import filter_symbols, reorder_symbols  # noqa: F401
 
 try:
@@ -61,7 +65,7 @@ except ImportError:
 i18n.install_tk_translation()
 
 APP_NAME = "StockWidget"
-APP_VERSION = "1.3.3"
+APP_VERSION = "1.4.0"
 FROZEN = bool(getattr(sys, "frozen", False))
 
 UPDATE_URL = ("https://api.github.com/repos/ArifKemal/StockWidget/"
@@ -1375,10 +1379,18 @@ def load_snapshot(symbols):
         clean["change_pct"] = pct
         clean["change_abs"] = clean["change_abs"] or 0.0
         for text_key in ("name", "currency", "exchange", "exchange_code",
-                         "market_state", "timezone", "instrument_type"):
+                         "market_state", "timezone", "instrument_type",
+                         "source", "source_label"):
             text = info.get(text_key)
             clean[text_key] = text if isinstance(text, str) else ""
         clean["name"] = clean["name"] or sym
+        if clean["source"] not in ("yahoo", "nasdaq"):
+            clean["source"] = "yahoo"
+        clean["source_label"] = (clean["source_label"]
+                                 or ("Nasdaq" if clean["source"] == "nasdaq"
+                                     else "Yahoo Finance"))
+        clean["delayed"] = (bool(info.get("delayed"))
+                            and clean["source"] == "nasdaq")
         clean["ext_session"] = (info.get("ext_session")
                                 if info.get("ext_session") in ("pre", "post")
                                 else None)
@@ -1662,7 +1674,49 @@ def fetch_quote(symbol, include_prepost=True):
         "spark_ohlc": spark_ohlc,
         "dividends": dividends,
         "splits": splits,
+        "source": "yahoo",
+        "source_label": "Yahoo Finance",
+        "delayed": False,
     }
+
+
+def fetch_fallback_quote(symbol, include_prepost=True):
+    """Yahoo başarısız olursa Nasdaq'ın anahtarsız verisini dene.
+
+    Fiyat ve timestamp güncel ``/info`` endpoint'inden alınır; sparkline
+    ``/chart`` endpoint'inden eklenir. Yalnız sade ABD sembolleri için
+    çalışır; hisse endpoint'i boş dönerse ETF endpoint'i denenir. Ağ/parse
+    hataları yutulur; çağıran taraf sonucu ``None`` olarak görür ve normal
+    hata yoluna döner.
+    """
+    if not is_nasdaq_symbol(symbol):
+        return None
+    try:
+        today = datetime.date.today()
+        for assetclass in NASDAQ_ASSET_CLASSES:
+            url = nasdaq_info_url(symbol, assetclass)
+            try:
+                resp = _http_get(url, timeout=10, headers=NASDAQ_HEADERS)
+                resp.raise_for_status()
+                quote = parse_nasdaq_info(resp.json(), symbol)
+            except Exception:
+                continue
+            try:
+                chart_url = nasdaq_chart_url(
+                    symbol, assetclass, today=today)
+                chart_resp = _http_get(
+                    chart_url, timeout=10, headers=NASDAQ_HEADERS)
+                chart_resp.raise_for_status()
+                chart = parse_nasdaq_chart(chart_resp.json(), symbol)
+                for key in ("spark", "spark_times", "spark_volumes",
+                            "spark_ohlc", "open", "day_high", "day_low"):
+                    quote[key] = chart[key]
+            except Exception:
+                pass
+            return quote
+    except Exception:
+        return None
+    return None
 
 
 def startup_enabled():
@@ -3500,6 +3554,7 @@ class StockWidget:
         self._last_success_at = self._snap_ts
         self._fetch_fail_streak = 0
         self._fetch_error_kinds = {}
+        self._fallback_enabled = True
         self._force_refresh = False
         self._update_busy = False
         self._tray_ok = bool(TRAY_AVAILABLE and PIL_AVAILABLE)
@@ -4244,8 +4299,8 @@ class StockWidget:
             foot_y = fy2 + self.s(15)
         else:
             foot_y = fy + self.s(15)
-        c.create_text(self.PAD, foot_y, text="Yahoo Finance",
-                      anchor="w", fill=DIM, font=self.f_foot)
+        self.src_id = c.create_text(self.PAD, foot_y, text="Yahoo Finance",
+                                    anchor="w", fill=DIM, font=self.f_foot)
         self.upd_id = c.create_text(W - self.PAD, foot_y,
                                     text="yükleniyor…", anchor="e",
                                     fill=DIM, font=self.f_foot)
@@ -4285,9 +4340,9 @@ class StockWidget:
         key = (info.get("price"), info.get("change_pct"),
                info.get("ext_session"), info.get("ext_price"),
                info.get("ext_change_pct"), info.get("name"),
-               info.get("currency"), self.offline,
-               getattr(self, "stale", False), alarm_flags, pos_key,
-               tuple(spark))
+               info.get("currency"), info.get("source"), info.get("delayed"),
+               self.offline, getattr(self, "stale", False), alarm_flags,
+               pos_key, tuple(spark))
         keys = getattr(self, "_render_keys", None)
         if keys is None:
             keys = self._render_keys = {}
@@ -4315,6 +4370,8 @@ class StockWidget:
             txt = "%s %s %+.2f%%" % (label, "▲" if up else "▼", pct)
         else:
             txt = ("▲ " if up else "▼ ") + "%+.2f%%" % pct
+        if info.get("source") == "nasdaq":
+            txt = "NQ " + txt
         # sparkline rozetin (PÖ/PS dahil) rengini izler
         spark_col = col
         price_txt = fmt_money(price_val, info.get("currency"))
@@ -4486,6 +4543,27 @@ class StockWidget:
             except tk.TclError:
                 pass
 
+    def _refresh_source_footer(self):
+        """Kart altbilgisinde hangi kaynağın kullanıldığını göster."""
+        src_id = getattr(self, "src_id", None)
+        if src_id is None:
+            return
+        infos = [self.last.get(sym) or {}
+                 for sym in getattr(self, "_view_symbols", ())]
+        has_fallback = any(info.get("source") == "nasdaq"
+                           for info in infos)
+        has_delayed = any(info.get("source") == "nasdaq"
+                          and info.get("delayed") for info in infos)
+        if has_fallback:
+            text = ("Yahoo Finance · NQ gecikmeli" if has_delayed
+                    else "Yahoo Finance · Nasdaq")
+        else:
+            text = "Yahoo Finance"
+        try:
+            self.canvas.itemconfig(src_id, text=text)
+        except tk.TclError:
+            pass
+
     def _update_status(self):
         c = self.canvas
         phase, label, details = self._market_summary()
@@ -4519,6 +4597,7 @@ class StockWidget:
             c.itemconfig(self.upd_id, text=status)
         except (tk.TclError, AttributeError):
             pass
+        self._refresh_source_footer()
 
     def apply_data(self, results, offline):
         self.offline = offline
@@ -6558,8 +6637,7 @@ class StockWidget:
         small_button(row, "Yenile",
                      self._settings_refresh_now).pack(side="right",
                                                       padx=(0, s(9)))
-        tk.Label(right_col, text="Kaynak: Yahoo Finance · resmî olmayan, "
-                                 "gecikmeli veri.",
+        tk.Label(right_col, text="Kaynak: Yahoo Finance; yedek: Nasdaq.",
                  bg=CARD, fg=DIM, font=("Segoe UI", 7), anchor="w",
                  justify="left", wraplength=s(280)).pack(
             fill="x", padx=s(2), pady=(s(4), 0))
@@ -6821,10 +6899,20 @@ class StockWidget:
         self.queue.put((results, offline))
         return interval
 
+    def _fallback_quote(self, sym, extended):
+        """Yedek kaynak kapalıysa/başarısızsa None döner."""
+        if not getattr(self, "_fallback_enabled", False):
+            return None
+        try:
+            return fetch_fallback_quote(sym, extended)
+        except Exception:
+            return None
+
     def _fetch_symbols(self, symbols, extended):
         """Sembolleri sırayla çeker; 429 gelirse kalanları atlar."""
         results = {}
         failures = attempted = 0
+        fallback_count = 0
         backoff = None
         kinds = self._fetch_error_kinds = {}
         for i, sym in enumerate(symbols):
@@ -6836,21 +6924,38 @@ class StockWidget:
             try:
                 results[sym] = fetch_quote(sym, extended)
             except requests.exceptions.HTTPError as exc:
-                failures += 1
                 response = getattr(exc, "response", None)
                 status = getattr(response, "status_code", 0)
-                kind = fetch_error_kind(exc)
-                kinds[kind] = kinds.get(kind, 0) + 1
                 if status == 429:
+                    failures += 1
+                    kind = fetch_error_kind(exc)
+                    kinds[kind] = kinds.get(kind, 0) + 1
                     backoff = _retry_after(response)
                     log.warning("429: kalan semboller atlandı (%s sn)", backoff)
                     break
+                fallback = self._fallback_quote(sym, extended)
+                if fallback:
+                    results[sym] = fallback
+                    fallback_count += 1
+                    log.info("%s: Yahoo HTTP %s, Nasdaq yedeği", sym, status)
+                    continue
+                failures += 1
+                kind = fetch_error_kind(exc)
+                kinds[kind] = kinds.get(kind, 0) + 1
                 log.warning("%s: HTTP %s", sym, status)
             except Exception as exc:
+                fallback = self._fallback_quote(sym, extended)
+                if fallback:
+                    results[sym] = fallback
+                    fallback_count += 1
+                    log.info("%s: Yahoo hatası, Nasdaq yedeği", sym)
+                    continue
                 failures += 1
                 kind = fetch_error_kind(exc)
                 kinds[kind] = kinds.get(kind, 0) + 1
                 log.warning("%s: %s", sym, exc)
+        if fallback_count:
+            log.info("fetch: %d/%d Nasdaq yedeğinden", fallback_count, attempted)
         return results, failures, attempted, backoff
 
     # ---------- güncelleme ----------

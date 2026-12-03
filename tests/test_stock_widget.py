@@ -16,6 +16,7 @@ from unittest import mock
 
 import chart_math
 import data_parse
+import data_sources
 import stock_widget as sw
 import symbol_list
 
@@ -333,7 +334,10 @@ class _FakeCanvas:
                       if it["id"] != tag and tag not in it["tags"]]
 
     def itemconfig(self, item, **kwargs):
-        pass
+        for it in self.items:
+            if it["id"] == item:
+                it["opts"].update(kwargs)
+                return
 
     def create_text(self, *args, **kwargs):
         return self._add("text", kwargs.get("tags"), kwargs)
@@ -432,6 +436,24 @@ class RowRenderTest(unittest.TestCase):
         lines = [it for it in w.canvas.items
                  if it["kind"] == "line" and it["tags"] == ("row_AAA",)]
         self.assertEqual(lines[-1]["opts"]["fill"], sw.GREEN)
+
+    def test_nasdaq_source_badge_and_footer(self):
+        w = self._widget()
+        w._view_symbols = ["AAA"]
+        w.last = {"AAA": self._info(source="nasdaq", delayed=True)}
+        w.src_id = w.canvas.create_text(0, 0, text="Yahoo Finance")
+        w._render_row("AAA", w.last["AAA"])
+        texts = [it["opts"].get("text") for it in w.canvas.items
+                 if it["kind"] == "text" and "row_AAA" in it["tags"]]
+        self.assertTrue(any(t.startswith("NQ ") for t in texts))
+        w._refresh_source_footer()
+        footer = next(it for it in w.canvas.items if it["id"] == w.src_id)
+        self.assertIn("NQ gecikmeli", footer["opts"]["text"])
+        w.last = {"AAA": self._info(source="nasdaq", delayed=False)}
+        w._refresh_source_footer()
+        footer = next(it for it in w.canvas.items if it["id"] == w.src_id)
+        self.assertIn("Yahoo Finance · Nasdaq", footer["opts"]["text"])
+        self.assertNotIn("gecikmeli", footer["opts"]["text"])
 
 
 class ConfigTest(unittest.TestCase):
@@ -1066,6 +1088,157 @@ class FetchLoopTest(unittest.TestCase):
         self.assertFalse(offline)
 
 
+class FallbackSourceTest(unittest.TestCase):
+    """Yahoo dışı Nasdaq yedeği: kapsam, parse ve hata yolu."""
+
+    @staticmethod
+    def _payload(price="$351.14", prev="$351.19"):
+        return {"data": {
+            "symbol": "AAPL",
+            "company": "Apple Inc. Common Stock",
+            "lastSalePrice": price,
+            "previousClose": prev,
+            "chart": [
+                {"x": 1796083200000,
+                 "z": {"open": "350.00", "high": "352.00",
+                       "low": "349.00", "close": "351.19",
+                       "volume": "1,000"}},
+                {"x": 1796169600000,
+                 "z": {"open": "351.00", "high": "352.00",
+                       "low": "350.00", "close": "351.14",
+                       "volume": "2,000"}},
+            ],
+        }}
+
+    @staticmethod
+    def _info_payload(price="$351.54", net="+0.35", real_time=True):
+        return {"data": {
+            "companyName": "Apple Inc. Common Stock",
+            "exchange": "NASDAQ",
+            "marketStatus": "Open",
+            "primaryData": {
+                "lastSalePrice": price,
+                "netChange": net,
+                "percentageChange": "+0.10%",
+                "lastTradeTimestamp": "Dec 2, 2026 1:53 PM ET",
+                "isRealTime": real_time,
+                "volume": "11,614,180",
+            },
+        }}
+
+    def test_symbol_scope(self):
+        for sym in ("AAPL", "ONDS", "gdxu", "SPY"):
+            self.assertTrue(data_sources.is_nasdaq_symbol(sym), sym)
+        for sym in ("THYAO.IS", "BTC-USD", "BRK.B", "", None):
+            self.assertFalse(data_sources.is_nasdaq_symbol(sym), sym)
+
+    def test_parse_nasdaq_chart(self):
+        info = data_sources.parse_nasdaq_chart(self._payload(), "AAPL")
+        self.assertEqual(info["price"], 351.14)
+        self.assertEqual(info["prev_close"], 351.19)
+        self.assertAlmostEqual(info["change_pct"], -0.0142, places=3)
+        self.assertEqual(info["spark"], [351.19, 351.14])
+        self.assertEqual(info["spark_ohlc"][-1], (351.0, 352.0, 350.0, 351.14))
+        self.assertEqual(info["bar_ts"], 1796169600.0)
+        self.assertEqual(info["source"], "nasdaq")
+        self.assertTrue(info["delayed"])
+        self.assertEqual(info["volume"], 2000.0)
+
+    def test_parse_nasdaq_info_uses_trade_timestamp(self):
+        info = data_sources.parse_nasdaq_info(
+            self._info_payload(), "AAPL")
+        self.assertEqual(info["price"], 351.54)
+        self.assertEqual(info["prev_close"], 351.19)
+        self.assertAlmostEqual(info["change_pct"], 0.0997, places=3)
+        self.assertEqual(
+            info["quote_ts"],
+            datetime.datetime(2026, 12, 2, 18, 53,
+                              tzinfo=datetime.timezone.utc).timestamp())
+        self.assertFalse(info["delayed"])
+        self.assertEqual(info["source"], "nasdaq")
+        self.assertEqual(info["market_state"], "Open")
+
+    def test_parse_nasdaq_info_marks_delayed_feed(self):
+        info = data_sources.parse_nasdaq_info(
+            self._info_payload(real_time=False), "AAPL")
+        self.assertTrue(info["delayed"])
+
+    def test_parse_nasdaq_info_rejects_missing_quote(self):
+        for payload in ({}, {"data": {}}, {"data": {"primaryData": {}}}):
+            with self.assertRaises(ValueError):
+                data_sources.parse_nasdaq_info(payload, "AAPL")
+
+    def test_parse_rejects_empty_or_missing_data(self):
+        for payload in ({}, {"data": {}}, {"data": {"chart": []}},
+                        {"data": {"chart": [{"z": {}}]}}):
+            with self.assertRaises(ValueError):
+                data_sources.parse_nasdaq_chart(payload, "AAPL")
+
+    def test_fetch_fallback_uses_info_then_chart(self):
+        info_resp = _Resp(self._info_payload())
+        chart_resp = _Resp(self._payload())
+        with mock.patch.object(sw, "_http_get",
+                               side_effect=[info_resp, chart_resp]) as get:
+            info = sw.fetch_fallback_quote("AAPL")
+        self.assertEqual(info["price"], 351.54)
+        self.assertFalse(info["delayed"])
+        self.assertEqual(info["spark"], [351.19, 351.14])
+        self.assertEqual(get.call_count, 2)
+        self.assertIn("/info?", get.call_args_list[0][0][0])
+        self.assertIn("/chart?", get.call_args_list[1][0][0])
+
+    def test_fetch_fallback_tries_etf_after_empty_stocks(self):
+        empty = _Resp({"data": {}})
+        good = _Resp(self._info_payload())
+        chart = _Resp(self._payload())
+        with mock.patch.object(sw, "_http_get",
+                               side_effect=[empty, good, chart]) as get:
+            info = sw.fetch_fallback_quote("GDXU")
+        self.assertEqual(info["source"], "nasdaq")
+        self.assertEqual(get.call_count, 3)
+        self.assertIn("assetclass=stocks", get.call_args_list[0][0][0])
+        self.assertIn("assetclass=etf", get.call_args_list[1][0][0])
+        self.assertIn("assetclass=etf", get.call_args_list[2][0][0])
+
+    def test_fetch_symbols_uses_fallback_on_yahoo_error(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.stop_flag = threading.Event()
+        app._fallback_enabled = True
+        info = {"source": "nasdaq", "price": 1.0, "symbol": "AAPL"}
+
+        def fake_yahoo(sym, extended=True):
+            raise sw.requests.exceptions.ConnectionError(
+                "NameResolutionError: getaddrinfo failed")
+
+        with mock.patch.object(sw, "fetch_quote", side_effect=fake_yahoo), \
+                mock.patch.object(sw, "fetch_fallback_quote",
+                                  return_value=info):
+            results, failures, attempted, backoff = app._fetch_symbols(
+                ["AAPL"], True)
+        self.assertEqual(results["AAPL"], info)
+        self.assertEqual((failures, attempted, backoff), (0, 1, None))
+        self.assertEqual(app._fetch_error_kinds, {})
+
+    def test_fallback_failure_returns_to_normal_error_path(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.stop_flag = threading.Event()
+        app._fallback_enabled = True
+
+        with mock.patch.object(
+                sw, "fetch_quote",
+                side_effect=sw.requests.exceptions.Timeout("timed out")), \
+                mock.patch.object(sw, "fetch_fallback_quote",
+                                  return_value=None):
+            results, failures, attempted, backoff = app._fetch_symbols(
+                ["AAPL"], True)
+        self.assertEqual(results, {})
+        self.assertEqual((failures, attempted, backoff), (1, 1, None))
+        self.assertEqual(app._fetch_error_kinds, {"timeout": 1})
+
+    def test_fallback_is_not_requested_for_ineligible_symbol(self):
+        self.assertIsNone(sw.fetch_fallback_quote("THYAO.IS"))
+
+
 class QuietHoursTest(unittest.TestCase):
     """Gece penceresi: hafta sonu/tatil ve 20:05–04:00 ET."""
 
@@ -1299,6 +1472,20 @@ class SnapshotTest(unittest.TestCase):
         sw.save_snapshot({"AAPL": self._quote(bar_ts=1795208400)})
         q = sw.load_snapshot(["AAPL"])[0]["AAPL"]
         self.assertEqual(q["bar_ts"], 1795208400.0)
+
+    def test_source_badge_roundtrip(self):
+        sw.save_snapshot({"AAPL": self._quote(
+            source="nasdaq", source_label="Nasdaq", delayed=True)})
+        q = sw.load_snapshot(["AAPL"])[0]["AAPL"]
+        self.assertEqual(q["source"], "nasdaq")
+        self.assertEqual(q["source_label"], "Nasdaq")
+        self.assertTrue(q["delayed"])
+
+    def test_legacy_snapshot_defaults_to_yahoo(self):
+        sw.save_snapshot({"AAPL": self._quote()})
+        q = sw.load_snapshot(["AAPL"])[0]["AAPL"]
+        self.assertEqual(q["source"], "yahoo")
+        self.assertFalse(q["delayed"])
 
     def test_zero_prev_close_rejected(self):
         # Sıfıra bölme değişim yüzdesinde çökme demek
@@ -2210,6 +2397,11 @@ class I18nTest(unittest.TestCase):
                          "last update 12 min ago")
         self.assertEqual(sw.T("AAPL · Alarm kur…"), "AAPL · Set alarm…")
         self.assertEqual(sw.T("Yeni sürüm: 2.0.1"), "New version: 2.0.1")
+        self.assertEqual(sw.T("Yahoo Finance · NQ gecikmeli"),
+                         "Yahoo Finance · NQ delayed")
+        self.assertEqual(
+            sw.T("Kaynak: Yahoo Finance; yedek: Nasdaq."),
+            "Source: Yahoo Finance; fallback: Nasdaq.")
         self.assertEqual(sw.T("karışık"), "mixed")
         self.assertEqual(sw.T("Takip listesi boş."), "Watchlist is empty.")
         self.assertEqual(

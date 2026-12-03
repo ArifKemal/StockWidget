@@ -8,7 +8,7 @@
 ;   kayıt   : HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.3.3"
+  #define MyAppVersion "1.4.0"
 #endif
 
 #define MyAppName "StockWidget"

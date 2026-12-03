@@ -1,8 +1,9 @@
 # StockWidget
 
 Windows'ta köşede duran, her zaman üstte kalan küçük bir hisse takip widget'ı.
-Python + Tkinter; veri Yahoo Finance'in ücretsiz chart endpoint'inden gelir —
-API anahtarı, hesap, abonelik gerekmez. Arayüz Türkçe.
+Python + Tkinter; veri Yahoo Finance'in ücretsiz chart endpoint'inden gelir,
+Yahoo hatasında Nasdaq'ın anahtarsız verisi (gerçek zamanlı ya da gecikmeli)
+devreye girer — API anahtarı, hesap, abonelik gerekmez. Arayüz Türkçe/English.
 
 <p align="center">
   <img src="docs/ekran-ana.png" width="360" alt="StockWidget kartı — piyasa sonrası (PS) fiyatları">
@@ -38,7 +39,7 @@ kalmasını istersen:
 
 ```powershell
 $env:SW_DATA_DIR = "$PWD\veri"
-.\StockWidget-1.3.3.exe
+.\StockWidget-1.4.0.exe
 ```
 
 ## Özellikler
@@ -69,14 +70,17 @@ $env:SW_DATA_DIR = "$PWD\veri"
 - **Dayanıklılık:** açıkken 15 dk, kapalıyken 60 dk yenileme; başarısız turlarda
   90 s'den başlayıp 15 dk'ya kadar üstel geri çekilme; 429’da `Retry-After`;
   durum satırında son başarılı güncelleme; logda DNS/timeout/HTTP ayrımı;
-  tek kopya; günde en fazla bir güncelleme denetimi.
+  Yahoo hatasında Nasdaq yedeği (`NQ` rozeti); tek kopya; günde en
+  fazla bir güncelleme denetimi.
 - **Hız:** değişmeyen satır ve mini grafik yeniden çizilmez; disk grafik önbelleği,
   son fiyat önbelleği ve yeniden kullanılan Yahoo bağlantısı.
 
 ## Veri kaynağı
 
-`query1.finance.yahoo.com/v8/finance/chart` kullanılır. Resmî olmayan endpoint
-olduğu için istek sayısı bilinçli olarak düşük tutulur:
+Birincil kaynak `query1.finance.yahoo.com/v8/finance/chart`'tir; Yahoo
+başarısız olduğunda (429 hariç) basit ABD sembolleri için Nasdaq'ın gecikmeli
+chart endpoint'i denenir. Resmî olmayan endpoint olduğu için istek sayısı
+bilinçli olarak düşük tutulur:
 
 - Fiyat + gün istatistikleri + 1G grafiği + temettü/bölünme: **tek istek**
   (`events=div,splits`). Aynı yanıttaki `marketState`, borsa ve saat dilimi
@@ -91,8 +95,15 @@ olduğu için istek sayısı bilinçli olarak düşük tutulur:
   1A/1Y: 60 dk). Süre dolunca sekme yeniden açıldığında tazelenir.
 - Semboller arasında 0,4 s bekleme; varsayılan aralıklarda 5 sembol ≈ günde
   ~300 istek.
+- **Yedek:** Yahoo hatasında Nasdaq `info` endpoint'i (`stocks`, gerekirse
+  `etf`) fiyat ve işlem zamanı için bir kez, sparkline için `chart` endpoint'i
+  (120 günlük seri) bir kez denenir. `/info` yanıtındaki `isRealTime` doğruysa
+  altbilgi "Yahoo Finance · Nasdaq", değilse "NQ gecikmeli" gösterir; kartta
+  `NQ` rozeti korunur. Yalnız 1–5 harfli sade ABD sembolleri desteklenir;
+  429'da yedek denenmez.
 
-**Gecikme:** Yahoo verisi gecikmeli olabilir; seans dışı fiyatlar düşük
+**Gecikme:** Yahoo ve Nasdaq verisi gecikmeli olabilir; Nasdaq tarafında
+`isRealTime` false ise durum satırı bunu belirtir. Seans dışı fiyatlar düşük
 likidite nedeniyle normal seanstan sapabilir. Yatırım kararı için kullanmayın.
 
 ## Lisans
