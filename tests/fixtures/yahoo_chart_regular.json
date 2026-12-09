@@ -1,0 +1,78 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "regularMarketPrice": 101.5,
+          "chartPreviousClose": 100.0,
+          "previousClose": 100.0,
+          "currency": "USD",
+          "shortName": "Fixture Corp",
+          "fullExchangeName": "NasdaqGS",
+          "exchangeName": "NMS",
+          "marketState": "REGULAR",
+          "exchangeTimezoneName": "America/New_York",
+          "instrumentType": "EQUITY",
+          "regularMarketTime": 1794945600,
+          "regularMarketDayHigh": 102.0,
+          "regularMarketDayLow": 99.5,
+          "regularMarketVolume": 123456,
+          "fiftyTwoWeekHigh": 110.0,
+          "fiftyTwoWeekLow": 80.0
+        },
+        "timestamp": [
+          1794942000,
+          1794943800,
+          1794945600
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "close": [
+                100.2,
+                100.8,
+                101.5
+              ],
+              "open": [
+                100.0,
+                100.2,
+                100.8
+              ],
+              "high": [
+                100.5,
+                101.0,
+                102.0
+              ],
+              "low": [
+                99.5,
+                100.0,
+                100.7
+              ],
+              "volume": [
+                1000,
+                1100,
+                1200
+              ]
+            }
+          ]
+        },
+        "events": {
+          "dividends": {
+            "1794000000": {
+              "date": 1794000000,
+              "amount": 0.25
+            }
+          },
+          "splits": {
+            "1793000000": {
+              "date": 1793000000,
+              "numerator": 2,
+              "denominator": 1
+            }
+          }
+        }
+      }
+    ],
+    "error": null
+  }
+}

@@ -15,10 +15,18 @@ import unittest
 from unittest import mock
 
 import chart_math
+import config_store
 import data_parse
 import data_sources
+import formatting
+import market_time
+import net
+import portfolio_logic
+import quotes
 import stock_widget as sw
 import symbol_list
+import widget_features
+import win32_screen
 
 
 class _StubFont:
@@ -253,6 +261,8 @@ class HelpersTest(unittest.TestCase):
     def test_session_labels(self):
         self.assertEqual(sw.SESSION_LABEL["pre"], "PÖ")
         self.assertEqual(sw.SESSION_LABEL["post"], "PS")
+        self.assertEqual(sw.MARKET_STATE_LABEL["PRE-MARKET"], "PÖ")
+        self.assertEqual(sw.MARKET_STATE_LABEL["AFTER-HOURS"], "PS")
 
     def test_ext_from_last_bar(self):
         import calendar
@@ -368,6 +378,20 @@ class _FakeCanvas:
 
     def create_image(self, *args, **kwargs):
         return self._add("image", kwargs.get("tags"), kwargs)
+
+    def coords(self, item, *xy):
+        for it in self.items:
+            if it["id"] == item:
+                if xy:
+                    it["pos"] = xy
+                return ()
+        return ()
+
+    def tag_raise(self, tag, above=None):
+        return None
+
+    def create_polygon(self, *args, **kwargs):
+        return self._add("polygon", kwargs.get("tags"), kwargs)
 
 
 class RowRenderTest(unittest.TestCase):
@@ -551,7 +575,7 @@ class HelperValidationTest(unittest.TestCase):
         self.assertEqual(sw.clean_symbols(["aapl", "AAPL", 1, None, ""]),
                          ["AAPL"])
         self.assertEqual(sw.clean_symbols("nope"), sw.DEFAULT_SYMBOLS)
-        self.assertEqual(sw.clean_symbols([]), sw.DEFAULT_SYMBOLS)
+        self.assertEqual(sw.clean_symbols([]), [])
         many = ["S%d" % i for i in range(40)]
         self.assertEqual(len(sw.clean_symbols(many)), sw.MAX_SYMBOLS)
 
@@ -1181,6 +1205,67 @@ class FallbackSourceTest(unittest.TestCase):
             self._info_payload(real_time=False), "AAPL")
         self.assertTrue(info["delayed"])
 
+    def test_parse_nasdaq_info_pre_market_uses_regular_close(self):
+        payload = {"data": {
+            "companyName": "Apple Inc. Common Stock",
+            "exchange": "NASDAQ",
+            "marketStatus": "Pre-Market",
+            "primaryData": {
+                "lastSalePrice": "$348.1803",
+                "netChange": "+1.3303",
+                "percentageChange": "+0.38%",
+                "lastTradeTimestamp": "Dec 4, 2026 4:46 AM ET",
+                "isRealTime": True,
+                "volume": "136,137",
+            },
+            "secondaryData": {
+                "lastSalePrice": "$346.765",
+                "netChange": "-4.185",
+                "percentageChange": "-1.19%",
+                "lastTradeTimestamp": "Closed at Dec 3, 2026 4:00 PM ET",
+                "isRealTime": False,
+            },
+        }}
+        info = data_sources.parse_nasdaq_info(payload, "AAPL")
+        self.assertEqual(info["price"], 346.765)
+        self.assertEqual(info["prev_close"], 350.95)
+        self.assertAlmostEqual(info["change_pct"], -1.19, places=2)
+        self.assertEqual(info["ext_session"], "pre")
+        self.assertEqual(info["ext_price"], 348.1803)
+        self.assertAlmostEqual(info["ext_change_abs"], 1.3303, places=4)
+        self.assertAlmostEqual(info["ext_change_pct"], 0.38, places=2)
+        self.assertEqual(info["market_state"], "Pre-Market")
+        self.assertEqual(
+            info["quote_ts"],
+            datetime.datetime(2026, 12, 4, 9, 46,
+                              tzinfo=datetime.timezone.utc).timestamp())
+
+    def test_parse_nasdaq_info_after_hours(self):
+        payload = {"data": {
+            "companyName": "Apple Inc. Common Stock",
+            "exchange": "NASDAQ",
+            "marketStatus": "After-Hours",
+            "primaryData": {
+                "lastSalePrice": "$350.00",
+                "netChange": "+3.00",
+                "percentageChange": "+0.86%",
+                "lastTradeTimestamp": "Dec 3, 2026 5:00 PM ET",
+                "isRealTime": True,
+            },
+            "secondaryData": {
+                "lastSalePrice": "$347.00",
+                "netChange": "-1.00",
+                "percentageChange": "-0.29%",
+                "lastTradeTimestamp": "Closed at Dec 3, 2026 4:00 PM ET",
+                "isRealTime": False,
+            },
+        }}
+        info = data_sources.parse_nasdaq_info(payload, "AAPL")
+        self.assertEqual(info["price"], 347.0)
+        self.assertEqual(info["ext_session"], "post")
+        self.assertEqual(info["ext_price"], 350.0)
+        self.assertEqual(info["market_state"], "After-Hours")
+
     def test_parse_nasdaq_info_rejects_missing_quote(self):
         for payload in ({}, {"data": {}}, {"data": {"primaryData": {}}}):
             with self.assertRaises(ValueError):
@@ -1204,6 +1289,40 @@ class FallbackSourceTest(unittest.TestCase):
         self.assertEqual(get.call_count, 2)
         self.assertIn("/info?", get.call_args_list[0][0][0])
         self.assertIn("/chart?", get.call_args_list[1][0][0])
+
+    def test_fetch_fallback_pre_market_respects_prepost_flag(self):
+        pre = {"data": {
+            "companyName": "Apple Inc. Common Stock",
+            "exchange": "NASDAQ",
+            "marketStatus": "Pre-Market",
+            "primaryData": {
+                "lastSalePrice": "$348.1803",
+                "netChange": "+1.3303",
+                "percentageChange": "+0.38%",
+                "lastTradeTimestamp": "Dec 4, 2026 4:46 AM ET",
+                "isRealTime": True,
+            },
+            "secondaryData": {
+                "lastSalePrice": "$346.765",
+                "netChange": "-4.185",
+                "percentageChange": "-1.19%",
+                "lastTradeTimestamp": "Closed at Dec 3, 2026 4:00 PM ET",
+                "isRealTime": False,
+            },
+        }}
+        with mock.patch.object(sw, "_http_get", side_effect=[
+                _Resp(pre), _Resp(self._payload())]):
+            with_ext = sw.fetch_fallback_quote("AAPL", True)
+        with mock.patch.object(sw, "_http_get", side_effect=[
+                _Resp(pre), _Resp(self._payload())]):
+            without_ext = sw.fetch_fallback_quote("AAPL", False)
+        self.assertEqual(with_ext["price"], 346.765)
+        self.assertEqual(with_ext["ext_session"], "pre")
+        self.assertEqual(with_ext["ext_price"], 348.1803)
+        self.assertEqual(without_ext["price"], 346.765)
+        self.assertIsNone(without_ext["ext_session"])
+        self.assertIsNone(without_ext["ext_price"])
+        self.assertIsNone(without_ext["ext_change_pct"])
 
     def test_fetch_fallback_tries_etf_after_empty_stocks(self):
         empty = _Resp({"data": {}})
@@ -1471,10 +1590,10 @@ class SnapshotTest(unittest.TestCase):
                            [1, 2, None, 4], [9, 8, 7, 6]],
             "name": 5, "currency": None, "ext_session": "after"}})
         q = sw.load_snapshot(["AAPL"])[0]["AAPL"]
-        self.assertEqual(q["spark"], [11.0, 12.0])
-        self.assertEqual(q["spark_times"], [1.0])
-        self.assertEqual(q["spark_ohlc"],
-                         [(1.0, 2.0, 3.0, 4.0), (9.0, 8.0, 7.0, 6.0)])
+        # Paralel liste uzunlukları uyuşmayınca seri kaydırılmaz, güvenli biçimde atılır.
+        self.assertEqual(q["spark"], [])
+        self.assertEqual(q["spark_times"], [])
+        self.assertEqual(q["spark_ohlc"], [])
         self.assertEqual(q["name"], "AAPL")
         self.assertEqual(q["currency"], "")
         self.assertIsNone(q["ext_session"])
@@ -2627,7 +2746,7 @@ class DetailPanelInteractionTest(unittest.TestCase):
     def test_benchmark_is_scaled_percent(self):
         panel = self._panel()
         panel._plot = {"y1": 0, "y2": 100}
-        panel.bench = {"1A": {"closes": [100.0, 110.0, 105.0]}}
+        panel.bench = {"SPY:1A": {"closes": [100.0, 110.0, 105.0]}}
         panel._benchmark_symbol = lambda: "SPY"
         panel._draw_benchmark(0, 100, 0, 100)
         lines = [item for item in panel.canvas.items if item["kind"] == "line"]
@@ -2799,6 +2918,9 @@ class NewsPanelTest(unittest.TestCase):
         panel.symbol = "AAPL"
         panel.has_news = enabled
         panel.news_side = side
+        panel.news_company_only = False
+        panel.news_density = "comfortable"
+        panel.news_collapsed = False
         panel.WIDTH = 640 if enabled else 300
         panel.HEIGHT = 420 if enabled else 398
         panel.news_items = []
@@ -2842,6 +2964,12 @@ class NewsPanelTest(unittest.TestCase):
                             for it in panel.canvas.items))
         self.assertTrue(any("newsrefresh" in it["tags"]
                             for it in panel.canvas.items))
+        self.assertTrue(any("newscount" in it["tags"]
+                            for it in panel.canvas.items))
+        self.assertTrue(any("newsfooter" in it["tags"]
+                            for it in panel.canvas.items))
+        self.assertTrue(any("newscollapse" in it["tags"]
+                            for it in panel.canvas.items))
 
     def test_news_loading_and_retry_states(self):
         panel = self._panel()
@@ -2880,12 +3008,42 @@ class NewsPanelTest(unittest.TestCase):
         panel.app.cfg.update({"news_enabled": False, "news_side": "left"})
         panel.apply_news_prefs()
         self.assertFalse(panel.has_news)
-        self.assertEqual((panel.WIDTH, panel.HEIGHT), (300, 398))
+        self.assertEqual((panel.WIDTH, panel.HEIGHT), (300, 424))
         self.assertEqual(panel.news_side, "left")
         panel.app.cfg.update({"news_enabled": True, "news_side": "left"})
         panel.apply_news_prefs()
         self.assertTrue(panel.has_news)
-        self.assertEqual((panel.WIDTH, panel.HEIGHT), (640, 420))
+        self.assertEqual((panel.WIDTH, panel.HEIGHT), (640, 446))
+
+    def test_apply_news_prefs_refreshes_stale_items(self):
+        panel = self._panel("right")
+        panel.news_items = self._items(2)
+        panel.news_ts = time.time() - sw.NEWS_TTL - 1
+        panel.apply_news_prefs()
+        panel._news_on_open.assert_called_once()
+        panel._news_on_open.reset_mock()
+        panel.news_ts = time.time()
+        panel.apply_news_prefs()
+        panel._news_on_open.assert_not_called()
+
+    def test_news_prefs_apply_company_and_density(self):
+        panel = self._panel("right")
+        panel.app.cfg.update({"news_company_only": True,
+                              "news_density": "compact"})
+        panel.apply_news_prefs()
+        self.assertTrue(panel.news_company_only)
+        self.assertEqual(panel.news_density, "compact")
+
+    def test_news_collapse_and_reopen(self):
+        panel = self._panel("right")
+        panel.news_items = self._items(1)
+        panel._toggle_news_collapsed()
+        self.assertTrue(panel.news_collapsed)
+        self.assertEqual((panel.WIDTH, panel.HEIGHT), (300, 424))
+        self.assertEqual(panel._news_bounds(), (0, 0))
+        panel._toggle_news_collapsed()
+        self.assertFalse(panel.news_collapsed)
+        self.assertEqual((panel.WIDTH, panel.HEIGHT), (640, 446))
 
     def test_poll_results_populates_news_and_cache(self):
         panel = self._panel()
@@ -2905,6 +3063,148 @@ class NewsPanelTest(unittest.TestCase):
         panel.app.root.after.assert_called_once()
 
 
+class NewsFetchTest(unittest.TestCase):
+    def test_fetch_news_falls_back_to_yahoo(self):
+        google = mock.Mock(status_code=500)
+        yahoo = mock.Mock(
+            status_code=200,
+            text=("<rss version=\"2.0\"><channel>"
+                  "<item><title>AAPL rises on demand</title>"
+                  "<link>https://example.test/1</link></item>"
+                  "<item><title>Apple Inc. expands</title>"
+                  "<link>https://example.test/2</link></item>"
+                  "</channel></rss>"))
+        with mock.patch.object(sw, "_http_get",
+                               side_effect=[google, yahoo]) as get:
+            result = sw.fetch_news("AAPL", "Apple Inc.", "us", "en")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["source"], "Yahoo Finance")
+        self.assertEqual(len(result["items"]), 2)
+        self.assertEqual(get.call_count, 2)
+
+
+class FixtureRegressionTest(unittest.TestCase):
+    """Dosyadaki gerçekçi fixture'lar normalize kontratını kilitler."""
+
+    def _fixture(self, name):
+        path = os.path.join(os.path.dirname(__file__), "fixtures", name)
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_yahoo_chart_fixture_contract(self):
+        payload = self._fixture("yahoo_chart_regular.json")
+        with mock.patch.object(sw._HTTP, "get",
+                               return_value=_Resp(payload)) as get:
+            info = sw.fetch_quote("FIX", True)
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(info["symbol"], "FIX")
+        self.assertEqual(info["name"], "Fixture Corp")
+        self.assertEqual(info["exchange"], "NasdaqGS")
+        self.assertEqual(info["exchange_code"], "NMS")
+        self.assertEqual(info["market_state"], "REGULAR")
+        self.assertEqual(info["timezone"], "America/New_York")
+        self.assertEqual(info["instrument_type"], "EQUITY")
+        self.assertEqual(info["price"], 101.5)
+        self.assertEqual(info["prev_close"], 100.0)
+        self.assertAlmostEqual(info["change_pct"], 1.5)
+        self.assertEqual(info["spark"], [100.2, 100.8, 101.5])
+        self.assertEqual(info["spark_times"],
+                         [1794942000, 1794943800, 1794945600])
+        self.assertEqual(info["spark_volumes"], [1000, 1100, 1200])
+        self.assertEqual(info["spark_ohlc"][-1],
+                         (100.8, 102.0, 100.7, 101.5))
+        self.assertEqual(info["dividends"], [(1794000000.0, 0.25)])
+        self.assertEqual(info["splits"], [(1793000000.0, 2.0, 1.0)])
+        self.assertEqual(info["bar_ts"], 1794945600.0)
+        self.assertIsNone(info["ext_session"])
+        self.assertEqual(info["source"], "yahoo")
+
+    def test_nasdaq_prepost_fixture_contract(self):
+        info_payload = self._fixture("nasdaq_info_pre.json")
+        chart_payload = self._fixture("nasdaq_chart_aapl.json")
+        with mock.patch.object(
+                sw._HTTP, "get",
+                side_effect=[_Resp(info_payload), _Resp(chart_payload)]) as get:
+            info = sw.fetch_fallback_quote("AAPL", True)
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(info["price"], 346.765)
+        self.assertAlmostEqual(info["prev_close"], 350.95, places=3)
+        self.assertEqual(info["ext_session"], "pre")
+        self.assertEqual(info["ext_price"], 348.1803)
+        self.assertAlmostEqual(info["ext_change_pct"], 0.38, places=2)
+        self.assertEqual(info["spark"], [351.19, 351.14])
+        self.assertEqual(info["spark_ohlc"][-1],
+                         (351.0, 352.0, 350.0, 351.14))
+        self.assertEqual(info["source"], "nasdaq")
+
+
+class LegacyMigrationTest(unittest.TestCase):
+    def test_legacy_config_is_copied_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            legacy = os.path.join(d, "legacy-config.json")
+            target = os.path.join(d, "data", "config.json")
+            os.makedirs(os.path.dirname(target))
+            with open(legacy, "w", encoding="utf-8") as f:
+                json.dump({"theme": "slate", "symbols": ["ASELS.IS"]}, f)
+            with mock.patch.object(sw, "CONFIG_FILE", target),                     mock.patch.object(sw, "LEGACY_CONFIG", legacy):
+                sw.migrate_legacy_config()
+                with open(target, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["theme"], "slate")
+
+    def test_existing_config_wins_over_legacy(self):
+        with tempfile.TemporaryDirectory() as d:
+            legacy = os.path.join(d, "legacy-config.json")
+            target = os.path.join(d, "config.json")
+            with open(legacy, "w", encoding="utf-8") as f:
+                json.dump({"theme": "slate"}, f)
+            with open(target, "w", encoding="utf-8") as f:
+                json.dump({"theme": "gece"}, f)
+            with mock.patch.object(sw, "CONFIG_FILE", target),                     mock.patch.object(sw, "LEGACY_CONFIG", legacy):
+                sw.migrate_legacy_config()
+                with open(target, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["theme"], "gece")
+
+    def test_copy_failure_is_silent(self):
+        with tempfile.TemporaryDirectory() as d:
+            legacy = os.path.join(d, "legacy-config.json")
+            target = os.path.join(d, "config.json")
+            with open(legacy, "w", encoding="utf-8") as f:
+                json.dump({"theme": "slate"}, f)
+            with mock.patch.object(sw, "CONFIG_FILE", target),                     mock.patch.object(sw, "LEGACY_CONFIG", legacy),                     mock.patch.object(sw.shutil, "copy2",
+                                      side_effect=OSError("kilitli")):
+                sw.migrate_legacy_config()
+            self.assertFalse(os.path.exists(target))
+
+
+class FetchLoopResilienceTest(unittest.TestCase):
+    def test_unexpected_cycle_exception_is_queued_and_loop_exits(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.stop_flag = threading.Event()
+        app.wake = threading.Event()
+        app.queue = queue.Queue()
+        app._fetch_fail_streak = 0
+
+        def explode():
+            app.stop_flag.set()
+            app.wake.set()
+            raise RuntimeError("boom")
+
+        app._fetch_cycle = explode
+        old_level = sw.log.level
+        sw.log.setLevel(logging.CRITICAL)
+        try:
+            thread = threading.Thread(target=app.fetch_loop, daemon=True)
+            thread.start()
+            thread.join(3)
+        finally:
+            sw.log.setLevel(old_level)
+        self.assertFalse(thread.is_alive())
+        results, offline = app.queue.get_nowait()
+        self.assertEqual(results, {})
+        self.assertTrue(offline)
+        self.assertEqual(app._fetch_fail_streak, 1)
+
+
 class ModuleBoundaryTest(unittest.TestCase):
     def test_moved_functions_live_in_pure_modules(self):
         self.assertIs(sw.chart_price_at, chart_math.chart_price_at)
@@ -2918,6 +3218,28 @@ class ModuleBoundaryTest(unittest.TestCase):
         self.assertIs(sw.parse_dividends, data_parse.parse_dividends)
         self.assertIs(sw.parse_splits, data_parse.parse_splits)
         self.assertIs(sw._series_data_clean, data_parse.series_data_clean)
+        self.assertIs(sw.market_phase, market_time.market_phase)
+        self.assertIs(sw.session_epoch_range, market_time.session_epoch_range)
+        self.assertIs(sw.quote_url, quotes.quote_url)
+        self.assertIs(sw.is_us_exchange, quotes.is_us_exchange)
+        self.assertIs(sw._http_get, net._http_get)
+        self.assertIs(sw._retry_after, net._retry_after)
+        self.assertIs(sw.fetch_error_kind, net.fetch_error_kind)
+        self.assertIs(sw.clean_positions, config_store.clean_positions)
+        self.assertIs(sw.normalize_config, config_store.normalize_config)
+        self.assertIs(sw.evaluate_alarm, portfolio_logic.evaluate_alarm)
+        self.assertIs(sw.portfolio_csv_rows, portfolio_logic.portfolio_csv_rows)
+        self.assertIs(sw.fmt_money, formatting.fmt_money)
+
+    def test_pure_modules_do_not_import_tkinter(self):
+        modules = (chart_math, config_store, data_parse, data_sources,
+                   formatting, market_time, net, portfolio_logic, quotes,
+                   symbol_list, widget_features, win32_screen)
+        for module in modules:
+            with open(module.__file__, encoding="utf-8") as f:
+                source = f.read().lower()
+            self.assertNotIn("import tkinter", source, module.__name__)
+            self.assertNotIn("from tkinter", source, module.__name__)
 
     def test_public_api_still_works_through_package_alias(self):
         self.assertEqual(sw._to_float("1.5"), 1.5)
@@ -2937,6 +3259,688 @@ class ModuleBoundaryTest(unittest.TestCase):
         self.assertEqual(data_parse._ohlc_list([[1, 2, 0.5, 1.5],
                                                 [1, None, 0, 1]]),
                          [(1.0, 2.0, 0.5, 1.5)])
+
+
+class ExtractionRegressionTest(unittest.TestCase):
+    """Parçalama sonrası bulunan hataların geri dönmemesi için sözleşmeler."""
+
+    def test_short_or_invalid_yahoo_timestamps_do_not_crash(self):
+        regular_ts = calendar.timegm(datetime.datetime(2026, 11, 18, 15).timetuple())
+        payload = _chart_payload([10.0, 11.0], [regular_ts], 11.0, 10.0)
+        with mock.patch.object(sw._HTTP, "get", return_value=_Resp(payload)):
+            info = sw.fetch_quote("TEST", False)
+        self.assertEqual(info["spark"], [10.0, 11.0])
+        payload["chart"]["result"][0]["timestamp"] = "bozuk"
+        with mock.patch.object(sw._HTTP, "get", return_value=_Resp(payload)):
+            info = sw.fetch_quote("TEST", False)
+        self.assertEqual(info["spark"], [10.0, 11.0])
+
+    def test_prepost_filter_is_not_applied_to_bist_or_crypto(self):
+        stamps = [calendar.timegm(datetime.datetime(2026, 11, 18, h).timetuple())
+                  for h in (10, 15, 22)]
+        payload = _chart_payload([1.0, 2.0, 3.0], stamps, 3.0, 1.0)
+        payload["chart"]["result"][0]["meta"].update({
+            "exchangeName": "XIST", "fullExchangeName": "Borsa Istanbul",
+            "instrumentType": "EQUITY", "currency": "TRY"})
+        with mock.patch.object(sw._HTTP, "get", return_value=_Resp(payload)):
+            bist = sw.fetch_quote("ASELS.IS", False)
+        self.assertEqual(bist["spark"], [1.0, 2.0, 3.0])
+
+        payload = _chart_payload([1.0, 2.0, 3.0], stamps, 3.0, 1.0)
+        payload["chart"]["result"][0]["meta"].update({
+            "exchangeName": "CCC", "instrumentType": "CRYPTOCURRENCY"})
+        with mock.patch.object(sw._HTTP, "get", return_value=_Resp(payload)):
+            crypto = sw.fetch_quote("BTC-USD", False)
+        self.assertEqual(crypto["spark"], [1.0, 2.0, 3.0])
+
+    def test_nonpositive_prices_are_rejected(self):
+        payload = _chart_payload([1.0], [1700000000], 0.0, 1.0)
+        with mock.patch.object(sw._HTTP, "get", return_value=_Resp(payload)):
+            with self.assertRaises(ValueError):
+                sw.fetch_quote("TEST", False)
+        payload = _chart_payload([1.0], [1700000000], -1.0, 1.0)
+        with mock.patch.object(sw._HTTP, "get", return_value=_Resp(payload)):
+            with self.assertRaises(ValueError):
+                sw.fetch_quote("TEST", False)
+
+    def test_nasdaq_429_stops_assetclass_fallback(self):
+        with mock.patch.object(sw, "_http_get",
+                               return_value=_Resp({}, 429)) as get:
+            self.assertIsNone(sw.fetch_fallback_quote("AAPL"))
+        self.assertEqual(get.call_count, 1)
+
+    def test_config_rejects_infinite_numbers_and_preserves_empty_symbols(self):
+        cfg = sw.normalize_config({"refresh_open": math.inf,
+                                   "symbols": []}, sw.PALETTES)
+        self.assertEqual(cfg["refresh_open"],
+                         sw.SETTINGS_DEFAULTS["refresh_open"])
+        self.assertEqual(cfg["symbols"], [])
+        cfg = sw.normalize_config({"refresh_open": 1e999,
+                                   "quiet_enabled": math.nan}, sw.PALETTES)
+        self.assertEqual(cfg["refresh_open"],
+                         sw.SETTINGS_DEFAULTS["refresh_open"])
+        self.assertFalse(cfg["quiet_enabled"])
+
+    def test_snapshot_rejects_future_timestamps_and_negative_prices(self):
+        future = time.time() + 86400
+        data = {"ts": time.time(), "quotes": {"AAPL": {
+            "price": -1, "prev_close": 10, "change_pct": 1,
+            "quote_ts": future, "bar_ts": future}}}
+        quotes, _ = config_store.clean_snapshot_quotes(data, ["AAPL"])
+        self.assertEqual(quotes, {})
+        data["quotes"]["AAPL"]["price"] = 11
+        quotes, _ = config_store.clean_snapshot_quotes(data, ["AAPL"])
+        self.assertIsNone(quotes["AAPL"]["quote_ts"])
+        self.assertIsNone(quotes["AAPL"]["bar_ts"])
+
+    def test_csv_text_is_formula_safe(self):
+        rows = sw.portfolio_csv_rows(
+            {"AAPL": {"qty": 1, "avg": 2, "note": "=cmd|'/c calc'!A1"}},
+            {"AAPL": {"price": 3, "currency": "USD"}})
+        self.assertTrue(rows[0][4].startswith("'="))
+        self.assertEqual(portfolio_logic.csv_safe_text("+1+1"), "'+1+1")
+        self.assertEqual(portfolio_logic.csv_safe_text("normal"), "normal")
+
+    def test_startup_constructs_widget_with_screen_helpers(self):
+        cfg = dict(sw.SETTINGS_DEFAULTS)
+        cfg.update({"symbols": [], "positions": {}, "alarms": {},
+                    "symbol_groups": {}, "x": 20, "y": 20,
+                    "language": "tr"})
+        env = mock.patch.dict(os.environ, {"SW_DISABLE_TRAY": "1"})
+        with env,                 mock.patch.object(sw, "load_config", return_value=cfg),                 mock.patch.object(sw, "load_snapshot", return_value=({}, None)),                 mock.patch.object(sw, "load_history", return_value=[]),                 mock.patch.object(sw, "load_alarm_history", return_value=[]),                 mock.patch.object(sw.StockWidget, "fetch_loop",
+                                  lambda self: None),                 mock.patch.object(sw, "hotkey_loop",
+                                  lambda hotkey_queue, stop_flag: None):
+            app = sw.StockWidget()
+            try:
+                app.root.update_idletasks()
+                self.assertGreater(app.W, 0)
+                self.assertTrue(app.root.winfo_exists())
+            finally:
+                app.stop_flag.set()
+                app.root.destroy()
+
+
+
+
+class FeatureUiRegressionTest(unittest.TestCase):
+    """Yeni widget özelliklerinin UI/config sözleşmeleri."""
+
+    def _row_widget(self):
+        w = sw.StockWidget.__new__(sw.StockWidget)
+        w.canvas = _FakeCanvas()
+        w.items = {"AAA": {"tag": "row_AAA", "y": 0, "price": None}}
+        w.cfg = {"extended_hours": True, "symbols": ["AAA"],
+                 "symbol_groups": {}, "symbol_colors": {}}
+        w.W = 300
+        w.PAD = 10
+        w.offline = False
+        w.S = 1.0
+        w._row_photos = {}
+        w.font_pct = _StubFont()
+        w.font_name = _StubFont()
+        w.f_pct = ("Segoe UI", 8, "bold")
+        w.f_name = ("Segoe UI", 7)
+        w.ro = lambda v: int(round(v))
+        w.s = lambda v: int(round(v))
+        w._ellipsize = lambda text, font, px: text
+        return w
+
+    def _row_info(self):
+        return {"change_pct": 1.0, "change_abs": 0.1, "price": 10.0,
+                "currency": "USD", "name": "Test", "spark": [],
+                "ext_session": None}
+
+    def test_custom_symbol_color_overrides_group_color(self):
+        w = self._row_widget()
+        w.cfg["symbol_colors"] = {"AAA": "#123456"}
+        w._render_row("AAA", self._row_info())
+        rects = [it for it in w.canvas.items
+                 if it["kind"] == "rect" and it["opts"].get("fill") == "#123456"]
+        self.assertTrue(rects)
+
+    def test_heatmap_height_and_cells(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"symbols": ["S%02d" % i for i in range(11)],
+                   "heatmap_mode": True, "positions": {}}
+        app._view_symbols = list(app.cfg["symbols"])
+        app.HEADER_H = 34
+        app.ROW_H = 40
+        app.W = 300
+        app.PAD = 10
+        app.s = lambda v: int(round(v))
+        app.ro = lambda v: int(round(v))
+        app.canvas = _FakeCanvas()
+        app.last = {sym: {"change_pct": 1.0} for sym in app._view_symbols}
+        self.assertEqual(app._heatmap_row_count(), 2)
+        base = app.HEADER_H + 11 * app.ROW_H + 30
+        self.assertGreaterEqual(app._row_height(), base + 40)
+        app._draw_heatmap_strip(100)
+        cells = [it for it in app.canvas.items
+                 if "heatmap_cell" in it["tags"] or
+                 any(str(t).startswith("heatcell_") for t in it["tags"])]
+        self.assertGreaterEqual(len(cells), 11)
+        self.assertIn(("heatcell_0", "<Button-1>"), app.canvas.bindings)
+
+    def test_heatmap_off_does_not_add_height(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"symbols": ["AAA"], "heatmap_mode": False, "positions": {}}
+        app._view_symbols = ["AAA"]
+        app.HEADER_H = 34
+        app.ROW_H = 40
+        app.s = lambda v: int(round(v))
+        self.assertEqual(app._heatmap_extra_height(), 0)
+        self.assertEqual(app._row_height(), 34 + 40 + 30)
+
+    def test_release_snaps_to_screen_edge_when_enabled(self):
+        class Root:
+            def __init__(self):
+                self.x = 12
+                self.y = 500
+                self.h = 400
+                self.calls = []
+
+            def winfo_x(self):
+                return self.x
+
+            def winfo_y(self):
+                return self.y
+
+            def winfo_height(self):
+                return self.h
+
+            def geometry(self, spec):
+                self.calls.append(spec)
+                left, top = spec.lstrip("+").split("+")
+                self.x, self.y = int(left), int(top)
+
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.root = Root()
+        app.W = 300
+        app.cfg = {"symbols": ["AAA"], "dock_snap": True}
+        app._drag_state = None
+        app._moved = True
+        app._row_index_at = lambda y: None
+        app.s = lambda v: int(round(v))
+        with mock.patch.object(sw, "monitor_work_area",
+                               return_value=(0, 0, 1920, 1080)), \
+             mock.patch.object(sw, "save_config"):
+            app._release(mock.Mock(y=0))
+        self.assertEqual((app.cfg["x"], app.cfg["y"]), (0, 500))
+        self.assertIn("+0+500", app.root.calls)
+
+    def test_release_snaps_even_when_drag_overshoots_edge(self):
+        class Root:
+            def __init__(self):
+                self.x = -160
+                self.y = 500
+                self.h = 400
+                self.calls = []
+
+            def winfo_x(self):
+                return self.x
+
+            def winfo_y(self):
+                return self.y
+
+            def winfo_height(self):
+                return self.h
+
+            def geometry(self, spec):
+                self.calls.append(spec)
+                left, top = spec.lstrip("+").split("+")
+                self.x, self.y = int(left), int(top)
+
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.root = Root()
+        app.W = 300
+        app.cfg = {"symbols": ["AAA"], "dock_snap": True}
+        app._drag_state = None
+        app._moved = True
+        app._row_index_at = lambda y: None
+        app.s = lambda v: int(round(v))
+        with mock.patch.object(sw, "monitor_work_area",
+                               return_value=(0, 0, 1920, 1080)),              mock.patch.object(sw, "save_config"):
+            app._release(mock.Mock(y=0))
+        self.assertEqual((app.cfg["x"], app.cfg["y"]), (0, 500))
+        self.assertIn("+0+500", app.root.calls)
+
+    def test_market_tooltip_includes_countdowns(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.canvas = _FakeCanvas()
+        app.dot_id = app.canvas.create_oval(0, 0, 1, 1)
+        app.phase_id = app.canvas.create_text(0, 0, text="")
+        app.time_id = app.canvas.create_text(0, 0, text="")
+        app.upd_id = app.canvas.create_text(0, 0, text="")
+        app.src_id = None
+        app.cfg = {"symbols": [], "extended_hours": True}
+        app._view_symbols = []
+        app.last = {}
+        app.offline = False
+        app.stale = False
+        app._data_ts = time.time()
+        app._rel_time = lambda: "az önce"
+        app._search_query = ""
+        app._alarm_until = 0
+        app._alarm_msg = ""
+        with mock.patch.object(widget_features, "market_countdowns",
+                               return_value=["ABD kapanış 2s 00dk"]):
+            app._update_status()
+        self.assertIn("ABD kapanış 2s 00dk", app._market_detail)
+
+    def test_plain_click_never_docks_or_moves_window(self):
+        class Root:
+            def winfo_x(self):
+                return 12
+
+            def winfo_y(self):
+                return 500
+
+            def winfo_height(self):
+                return 400
+
+            def geometry(self, spec):
+                raise AssertionError("tıklama dock/geometry tetiklememeli")
+
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.root = Root()
+        app.W = 300
+        app.cfg = {"symbols": ["AAA"], "dock_snap": True}
+        app._drag_state = None
+        app._moved = False
+        app._row_index_at = lambda y: None
+        app.s = lambda v: int(round(v))
+        with mock.patch.object(sw, "save_config") as save:
+            app._release(mock.Mock(y=0))
+        save.assert_not_called()
+        self.assertNotIn("x", app.cfg)
+        self.assertNotIn("y", app.cfg)
+
+    def test_release_does_not_snap_when_disabled(self):
+        class Root:
+            def winfo_x(self):
+                return 12
+
+            def winfo_y(self):
+                return 500
+
+            def winfo_height(self):
+                return 400
+
+            def geometry(self, spec):
+                raise AssertionError("dock kapalıyken geometry çağrılmamalı")
+
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.root = Root()
+        app.W = 300
+        app.cfg = {"symbols": ["AAA"], "dock_snap": False}
+        app._drag_state = None
+        app._moved = True
+        app._row_index_at = lambda y: None
+        app.s = lambda v: int(round(v))
+        with mock.patch.object(sw, "monitor_work_area",
+                               return_value=(0, 0, 1920, 1080)), \
+             mock.patch.object(sw, "save_config"):
+            app._release(mock.Mock(y=0))
+        self.assertEqual((app.cfg["x"], app.cfg["y"]), (12, 500))
+
+class TickerModeTest(unittest.TestCase):
+    """Tek satır kayan yazı modu sözleşmeleri."""
+
+    def _ticker_widget(self, symbols=("AAA", "BBB")):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"symbols": list(symbols), "ticker_mode": True,
+                   "extended_hours": True}
+        app._view_symbols = list(symbols)
+        app.canvas = _FakeCanvas()
+        app.last = {}
+        app.offline = False
+        app.W = 560
+        app.density = "normal"
+        app.s = lambda v: int(round(v))
+        app._ticker_clip = (14, 514)
+        app._ticker_gap = 26
+        app._ticker_mid = 15.0
+        return app
+
+    def test_config_validation(self):
+        cfg = sw.normalize_config({}, valid_themes=set(sw.PALETTES))
+        self.assertFalse(cfg["ticker_mode"])
+        cfg = sw.normalize_config({"ticker_mode": "evet"},
+                                  valid_themes=set(sw.PALETTES))
+        self.assertTrue(cfg["ticker_mode"])
+        cfg = sw.normalize_config({"ticker_mode": "bozuk"},
+                                  valid_themes=set(sw.PALETTES))
+        self.assertFalse(cfg["ticker_mode"])
+
+    def test_ticker_text_formats_price(self):
+        app = self._ticker_widget()
+        app.last = {"AAA": {"price": 190.5, "change_pct": 1.234,
+                            "currency": "USD"}}
+        text, col = app._ticker_text_for("AAA")
+        self.assertIn("AAA", text)
+        self.assertIn("+1.23%", text)
+        self.assertIn("▲", text)
+        self.assertEqual(col, sw.GREEN)
+        app.last["AAA"]["change_pct"] = -2.5
+        text, col = app._ticker_text_for("AAA")
+        self.assertIn("▼", text)
+        self.assertEqual(col, sw.RED)
+
+    def test_ticker_text_missing_data_and_nasdaq(self):
+        app = self._ticker_widget()
+        text, col = app._ticker_text_for("AAA")
+        self.assertEqual(text, "AAA —")
+        app.last = {"AAA": {"price": 10.0, "change_pct": 0.5,
+                            "currency": "USD", "source": "nasdaq"}}
+        text, _col = app._ticker_text_for("AAA")
+        self.assertTrue(text.startswith("NQ "))
+
+    def test_ticker_text_extended_hours_preferred(self):
+        app = self._ticker_widget()
+        app.last = {"AAA": {"price": 100.0, "change_pct": 1.0,
+                            "currency": "USD", "ext_session": "post",
+                            "ext_price": 105.0, "ext_change_pct": 6.0}}
+        text, _col = app._ticker_text_for("AAA")
+        self.assertIn("+6.00%", text)
+        app.cfg["extended_hours"] = False
+        text, _col = app._ticker_text_for("AAA")
+        self.assertIn("+1.00%", text)
+
+    def test_chain_repeats_to_fill_viewport(self):
+        app = self._ticker_widget()
+        app._build_ticker_items()
+        # 2 sembol x 100 px + bosluk: tek tur ~252 px, 500 px alan icin tekrar.
+        self.assertGreaterEqual(len(app._ticker_items), 4)
+        total = len(app.cfg["symbols"])
+        self.assertEqual(len(app._ticker_items) % total, 0)
+
+    def test_advance_moves_items_left(self):
+        app = self._ticker_widget()
+        app._build_ticker_items()
+        before = [it["x"] for it in app._ticker_items]
+        app._ticker_advance(dx=10)
+        after = [it["x"] for it in app._ticker_items]
+        for b, a in zip(before, after):
+            self.assertAlmostEqual(a, b - 10)
+
+    def test_advance_wraps_item_to_right_end(self):
+        app = self._ticker_widget()
+        app._build_ticker_items()
+        first = app._ticker_items[0]
+        app._ticker_advance(dx=200)
+        others = [it for it in app._ticker_items if it is not first]
+        right_end = max(it["x"] + it["w"] for it in others)
+        self.assertEqual(first["x"], right_end + app._ticker_gap)
+        # Sarma sonrası zincirde çakışma olmamalı.
+        xs = sorted((it["x"], it["w"]) for it in app._ticker_items)
+        for (x1, w1), (x2, _w2) in zip(xs, xs[1:]):
+            self.assertGreaterEqual(x2, x1 + w1)
+
+    def test_symbol_hit_test(self):
+        app = self._ticker_widget()
+        app._build_ticker_items()
+        item = app._ticker_items[0]
+        self.assertEqual(app._ticker_symbol_at(item["x"] + 1), item["sym"])
+        self.assertIsNone(app._ticker_symbol_at(-1000))
+
+    def test_geometry_compact(self):
+        app = self._ticker_widget(symbols=("AAA", "BBB", "CCC", "DDD", "EEE"))
+        self.assertEqual(app._win_width(), 560)
+        app.cfg["ticker_mode"] = False
+        self.assertEqual(app._win_width(), 300)
+        app.cfg["ticker_mode"] = True
+        h_ticker = app._row_height()
+        self.assertEqual(h_ticker, 30)
+        app.cfg["ticker_mode"] = False
+        app.HEADER_H = 34
+        app.ROW_H = 40
+        app.cfg["positions"] = {}
+        app.cfg["heatmap_mode"] = False
+        self.assertGreater(app._row_height(), h_ticker)
+
+    def test_release_click_opens_detail(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"symbols": ["AAA"], "ticker_mode": True}
+        app._drag_state = None
+        app._moved = False
+        app._ticker_symbol_at = lambda x: "AAA"
+        opened = []
+        app.open_detail = lambda sym: opened.append(sym)
+        app._release(mock.Mock(x=50, y=10))
+        self.assertEqual(opened, ["AAA"])
+
+    def test_release_drag_does_not_open_detail(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+
+        class Root:
+            def winfo_x(self):
+                return 500
+
+            def winfo_y(self):
+                return 300
+
+            def winfo_height(self):
+                return 30
+
+            def geometry(self, spec):
+                pass
+
+        app.root = Root()
+        app.W = 560
+        app.cfg = {"symbols": ["AAA"], "ticker_mode": True,
+                   "dock_snap": False}
+        app._drag_state = None
+        app._moved = True
+        app.s = lambda v: int(round(v))
+        opened = []
+        app.open_detail = lambda sym: opened.append(sym)
+        with mock.patch.object(sw, "save_config"):
+            app._release(mock.Mock(x=50, y=10))
+        self.assertEqual(opened, [])
+
+class ApiStatsAndProfileTest(unittest.TestCase):
+    """API kullanım sayaçları ve yenileme profili sözleşmeleri."""
+
+    def test_merge_api_stats_accumulates_and_rolls_over(self):
+        merged = sw.merge_api_stats(None, {"yahoo": 5})
+        self.assertEqual(merged["counts"]["yahoo"], 5)
+        merged = sw.merge_api_stats(merged, {"yahoo": 3, "nasdaq": 1})
+        self.assertEqual(merged["counts"]["yahoo"], 8)
+        self.assertEqual(merged["counts"]["nasdaq"], 1)
+        # tarih değişince sıfırlanır
+        old = {"date": "2020-01-01", "counts": {"yahoo": 99},
+               "last_429": None}
+        merged = sw.merge_api_stats(old, {"yahoo": 2})
+        self.assertEqual(merged["counts"]["yahoo"], 2)
+
+    def test_merge_api_stats_keeps_latest_429(self):
+        merged = sw.merge_api_stats(None, {}, 1000.0)
+        self.assertEqual(merged["last_429"], 1000.0)
+        merged = sw.merge_api_stats(merged, {}, 500.0)
+        self.assertEqual(merged["last_429"], 1000.0)
+        merged = sw.merge_api_stats(merged, {}, 2000.0)
+        self.assertEqual(merged["last_429"], 2000.0)
+
+    def test_clean_api_stats_rejects_corrupt(self):
+        self.assertIsNone(sw.clean_api_stats({"date": "bozuk"}))
+        self.assertIsNone(sw.clean_api_stats("dize"))
+        clean = sw.clean_api_stats({"date": "2026-12-05",
+                                    "counts": {"yahoo": 3,
+                                               "evil": 9,
+                                               "nasdaq": -2},
+                                    "last_429": 42.0})
+        self.assertEqual(clean["counts"], {"yahoo": 3})
+        self.assertEqual(clean["last_429"], 42.0)
+
+    def test_host_key_classification(self):
+        self.assertEqual(sw._host_key("https://query1.finance.yahoo.com/v8"),
+                         "yahoo")
+        self.assertEqual(sw._host_key("https://api.nasdaq.com/x"), "nasdaq")
+        self.assertEqual(sw._host_key("https://api.github.com/x"), "github")
+        self.assertEqual(sw._host_key("https://news.google.com/rss"), "news")
+        self.assertEqual(sw._host_key("https://ornek.com"), "other")
+
+    def test_record_http_tracks_429(self):
+        import net
+        before = dict(net.HTTP_STATS)
+        net._record_http("https://api.nasdaq.com/x", 429)
+        self.assertIsNotNone(net.HTTP_429_AT)
+        net._record_http("https://api.nasdaq.com/x", 200)
+        counts, seen = net.http_stats_snapshot()
+        self.assertEqual(counts.get("nasdaq", 0),
+                         before.get("nasdaq", 0) + 2)
+
+    def test_refresh_profile_fixed_values(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"symbols": ["AAA"], "refresh_open": 15,
+                   "refresh_closed": 60, "refresh_profile": "sakin"}
+        self.assertEqual(app._refresh_minutes(True), 30)
+        app.cfg["refresh_profile"] = "aktif"
+        self.assertEqual(app._refresh_minutes(True), 5)
+        app.cfg["refresh_profile"] = "normal"
+        self.assertEqual(app._refresh_minutes(True), 15)
+        # kapalı piyasa profilden etkilenmez
+        app.cfg["refresh_profile"] = "aktif"
+        self.assertEqual(app._refresh_minutes(False), 60)
+
+    def test_refresh_profile_auto_scales_with_symbols(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        for count, expected in ((3, 15), (5, 15), (8, 20), (10, 20),
+                                (12, 25), (15, 30), (20, 40)):
+            app.cfg = {"symbols": ["S%02d" % i for i in range(count)],
+                       "refresh_profile": "auto"}
+            self.assertEqual(app._refresh_minutes(True), expected,
+                             (count, expected))
+        # otomatik hiçbir zaman 15 dk altına düşmez
+        app.cfg = {"symbols": ["AAA"], "refresh_profile": "auto"}
+        self.assertGreaterEqual(app._refresh_minutes(True), 15)
+
+    def test_refresh_profile_config_validation(self):
+        cfg = sw.normalize_config({"refresh_profile": "bozuk"},
+                                  valid_themes=set(sw.PALETTES))
+        self.assertEqual(cfg["refresh_profile"], "normal")
+        cfg = sw.normalize_config({"refresh_profile": "auto"},
+                                  valid_themes=set(sw.PALETTES))
+        self.assertEqual(cfg["refresh_profile"], "auto")
+
+    def test_api_usage_text(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app._api_stats = {"date": "2026-12-05",
+                          "counts": {"yahoo": 10, "nasdaq": 2},
+                          "last_429": None}
+        app._api_stats_flushed = {}
+        text = app._api_usage_text()
+        self.assertIn("bugün", text)
+        self.assertIn("yahoo 10", text)
+
+class AlarmIndicatorsTest(unittest.TestCase):
+    """Hacim/RSI/SMA alarm türlerinin sözleşmeleri."""
+
+    def _info(self, spark, volumes):
+        return {"price": spark[-1], "change_pct": 1.0, "currency": "USD",
+                "spark": list(spark), "spark_volumes": list(volumes)}
+
+    def test_vol_spike_alarm_fires_once(self):
+        info = self._info([10, 10, 10, 10], [1, 1, 1, 5])
+        state = {}
+        events = sw.evaluate_alarm("AAA", info, {"vol_spike": 2.0}, state)
+        self.assertEqual(len(events), 1)
+        self.assertIn("hacim", events[0])
+        # koşul devam ederken tekrar etmez
+        events = sw.evaluate_alarm("AAA", info, {"vol_spike": 2.0}, state)
+        self.assertEqual(events, [])
+        # koşul kalkınca yeniden kurulur
+        calm = self._info([10, 10, 10, 10], [1, 1, 1, 1])
+        sw.evaluate_alarm("AAA", calm, {"vol_spike": 2.0}, state)
+        events = sw.evaluate_alarm("AAA", info, {"vol_spike": 2.0}, state)
+        self.assertEqual(len(events), 1)
+
+    def test_rsi_alarms(self):
+        # sürekli yükselen seri RSI 100'e yaklaşır
+        rising = [float(i) for i in range(1, 25)]
+        info = self._info(rising, [1] * len(rising))
+        state = {}
+        events = sw.evaluate_alarm("AAA", info, {"rsi_above": 70.0}, state)
+        self.assertTrue(any("RSI" in e for e in events))
+        falling = [float(25 - i) for i in range(24)]
+        info = self._info(falling, [1] * len(falling))
+        events = sw.evaluate_alarm("AAA", info, {"rsi_below": 30.0}, {})
+        self.assertTrue(any("RSI" in e for e in events))
+
+    def test_sma_cross_alarm(self):
+        # fiyat SMA20 altından üstüne geçer: uzun düşük seri + ani sıçrama
+        base = [10.0] * 21
+        below = self._info(base + [9.0], [1] * 22)
+        state = {}
+        sw.evaluate_alarm("AAA", below, {"sma_cross": True}, state)
+        above = self._info(base + [12.5], [1] * 22)
+        events = sw.evaluate_alarm("AAA", above, {"sma_cross": True}, state)
+        self.assertTrue(any("SMA20" in e for e in events))
+        # aynı işaret devam ederken tekrar yok
+        events = sw.evaluate_alarm("AAA", above, {"sma_cross": True}, state)
+        self.assertFalse(any("SMA20" in e for e in events))
+
+    def test_new_alarm_keys_config_validation(self):
+        alarms = sw.clean_alarms({"AAA": {"vol_spike": 2.0, "rsi_above": 70,
+                                          "rsi_below": 30, "sma_cross": True,
+                                          "rsi_low": 5}})
+        rule = alarms["AAA"]
+        self.assertEqual(rule["vol_spike"], 2.0)
+        self.assertEqual(rule["rsi_above"], 70)
+        self.assertEqual(rule["rsi_below"], 30)
+        self.assertTrue(rule["sma_cross"])
+        self.assertNotIn("rsi_low", rule)
+        # geçersiz değerler atılır
+        alarms = sw.clean_alarms({"AAA": {"vol_spike": 0.5,
+                                          "rsi_above": 150}})
+        self.assertNotIn("AAA", alarms)
+
+    def test_alarm_sound_config(self):
+        cfg = sw.normalize_config({"alarm_sound": "evet"},
+                                  valid_themes=set(sw.PALETTES))
+        self.assertTrue(cfg["alarm_sound"])
+
+class WatchlistTest(unittest.TestCase):
+    """Takip listesi profili sözleşmeleri."""
+
+    def test_switch_watchlist_replaces_symbols(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"symbols": ["AAA"],
+                   "watchlists": {"ABD": ["AAPL", "MSFT"]},
+                   "focus_symbol": "AAA", "focus_mode": True}
+        app._render_keys = {}
+        rebuilt = []
+        app.build_ui = lambda: rebuilt.append(1)
+        app._restore_position = lambda: None
+        app.refresh_now = lambda: None
+        with mock.patch.object(sw, "save_config") as save:
+            app.switch_watchlist("ABD")
+        self.assertEqual(app.cfg["symbols"], ["AAPL", "MSFT"])
+        self.assertEqual(app.cfg["focus_symbol"], "")
+        self.assertFalse(app.cfg["focus_mode"])
+        save.assert_called_once()
+        self.assertEqual(rebuilt, [1])
+
+    def test_switch_watchlist_unknown_is_noop(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"symbols": ["AAA"], "watchlists": {}}
+        app.build_ui = lambda: (_ for _ in ()).throw(AssertionError())
+        app.switch_watchlist("yok")
+        self.assertEqual(app.cfg["symbols"], ["AAA"])
+
+    def test_delete_watchlist(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {"watchlists": {"ABD": ["AAPL"], "Kripto": ["BTC-USD"]}}
+        app._refresh_watchlist_menu = lambda: None
+        with mock.patch.object(sw, "save_config"):
+            app.delete_watchlist("ABD")
+        self.assertEqual(list(app.cfg["watchlists"]), ["Kripto"])
+
+    def test_watchlist_config_roundtrip(self):
+        cfg = sw.normalize_config(
+            {"watchlists": {"ABD": ["aapl", "MSFT"], "x	bad": ["A"]}},
+            valid_themes=set(sw.PALETTES))
+        self.assertEqual(cfg["watchlists"], {"ABD": ["AAPL", "MSFT"]})
 
 
 if __name__ == "__main__":

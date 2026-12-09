@@ -92,6 +92,29 @@ def _downsample(rows, limit=60):
     return [rows[i] for i in idx]
 
 
+def _quote_fields(node):
+    """Nasdaq quote düğümünden fiyat/önceki kapanış/değişim üretir."""
+    if not isinstance(node, dict):
+        return None
+    price = _to_float(node.get("lastSalePrice"))
+    if price is None or price <= 0:
+        return None
+    net = _to_float(node.get("netChange"))
+    prev = price - net if net is not None else price
+    if prev <= 0:
+        prev = price
+    pct = _to_float(node.get("percentageChange"))
+    if pct is None:
+        pct = (price / prev - 1.0) * 100.0 if prev else 0.0
+    return {
+        "price": float(price),
+        "prev": float(prev),
+        "change_pct": float(pct),
+        "change_abs": float(price) - float(prev),
+        "net": net,
+    }
+
+
 def parse_nasdaq_info(payload, symbol):
     """Nasdaq ``/info`` JSON'unu güncel quote sözlüğüne çevirir.
 
@@ -99,6 +122,10 @@ def parse_nasdaq_info(payload, symbol):
     bayatlayabiliyor. ``/info`` endpoint'i ise ``lastSalePrice`` ile birlikte
     ``lastTradeTimestamp`` ve ``isRealTime`` veriyor; bu yüzden fiyat ve
     tazelik buradan alınır. Sparkline ayrı chart çağrısıyla eklenir.
+
+    PÖ/PS sırasında Nasdaq ``primaryData`` seans dışı fiyatı, ``secondaryData``
+    ise son normal kapanışı taşır. Kart normal kapanışı ``price``, seans dışı
+    fiyatı ``ext_price`` olarak alır; böylece PÖ/PS rozeti doğru hesaplanır.
     """
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
@@ -106,14 +133,22 @@ def parse_nasdaq_info(payload, symbol):
     primary = data.get("primaryData")
     if not isinstance(primary, dict):
         raise ValueError("Nasdaq quote verisi yok")
-
-    price = _to_float(primary.get("lastSalePrice"))
-    if price is None or price <= 0:
+    current = _quote_fields(primary)
+    if current is None:
         raise ValueError("Nasdaq fiyatı yok")
-    net = _to_float(primary.get("netChange"))
-    prev = price - net if net is not None else price
-    if prev <= 0:
-        prev = price
+
+    status = str(data.get("marketStatus") or "").strip()
+    upper = status.upper()
+    extended = "PRE" in upper or "AFTER" in upper or "POST" in upper
+    regular = current
+    ext = None
+    ext_session = None
+    if extended:
+        secondary = _quote_fields(data.get("secondaryData"))
+        if secondary is not None:
+            regular = secondary
+            ext = current
+            ext_session = "pre" if "PRE" in upper else "post"
 
     quote_ts = _parse_et_timestamp(primary.get("lastTradeTimestamp"))
     if quote_ts is None:
@@ -126,19 +161,19 @@ def parse_nasdaq_info(payload, symbol):
         "currency": "USD",
         "exchange": exchange,
         "exchange_code": exchange,
-        "market_state": str(data.get("marketStatus") or ""),
+        "market_state": status,
         "timezone": "America/New_York",
         "instrument_type": "",
         "quote_ts": quote_ts,
         "bar_ts": quote_ts,
-        "price": float(price),
-        "prev_close": float(prev),
-        "change_pct": (float(price) / float(prev) - 1.0) * 100.0,
-        "change_abs": float(price) - float(prev),
-        "ext_session": None,
-        "ext_price": None,
-        "ext_change_pct": None,
-        "ext_change_abs": None,
+        "price": regular["price"],
+        "prev_close": regular["prev"],
+        "change_pct": regular["change_pct"],
+        "change_abs": regular["change_abs"],
+        "ext_session": ext_session,
+        "ext_price": ext["price"] if ext else None,
+        "ext_change_pct": ext["change_pct"] if ext else None,
+        "ext_change_abs": ext["change_abs"] if ext else None,
         "open": None,
         "day_high": None,
         "day_low": None,

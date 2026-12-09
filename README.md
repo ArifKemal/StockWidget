@@ -39,7 +39,7 @@ kalmasını istersen:
 
 ```powershell
 $env:SW_DATA_DIR = "$PWD\veri"
-.\StockWidget-1.5.0.exe
+.\StockWidget-1.5.3.exe
 ```
 
 ## Özellikler
@@ -52,9 +52,11 @@ $env:SW_DATA_DIR = "$PWD\veri"
   yakınlaştırma**, çift tıkla sıfırlama; sağ tık menüsünde **log ölçek, SMA20 ve
   endeks karşılaştırması** (ABD: SPY, BIST: XU100.IS); **Esc** ya da **✕**
   kapatır. Pencere yalnız başlıktan taşınır. **Haberler** paneli sağda veya
-  solda açılabilir; 5 güncel başlık, kaynak ve saat gösterir, başlık tarayıcıda
-  açılır. Ayarlardan kapatılabilir; 30 dk önbellek, manuel yenilemede 5 dk
-  bekleme vardır.
+  solda açılabilir; ilk haber öne çıkar, kaynak rozeti ve göreli saat gösterir,
+  şirket adına göre arar, isteğe bağlı yalnız şirket haberleri ve kompakt
+  yoğunluk sunar; daraltılabilir. 5 güncel başlık, başlık tarayıcıda açılır.
+  Ayarlardan kapatılabilir; 30 dk önbellek, manuel yenilemede 5 dk bekleme
+  vardır.
 - **Portföy:** değer, günlük değişim ve pozisyon K/Z; hedef fiyat, not, maliyet,
   para birimi başına toplam, **CSV** ve yerel portföy geçmişi grafiği. PÖ/PS
   açıkken değer, günlük değişim ve K/Z seans dışı fiyatı izler. Karttaki
@@ -68,8 +70,34 @@ $env:SW_DATA_DIR = "$PWD\veri"
 - **Piyasalar:** ABD, BIST ve 7/24 kripto profilleri; BIST tatilleri, ₺ biçimi ve
   çoklu piyasa durumu. PÖ/PS yalnızca ABD borsalarında gösterilir; erken
   kapanış günlerinde seans sınırları 13:00/17:00 ET'ye göre hesaplanır.
-- **Görünüm ve tepsi:** Gece / Slate / Grafit / Açık, %60–100 opaklık,
+- **Görünüm ve tepsi:** Gece / Slate / Grafit / Açık / Kontrast, %60–100 opaklık,
   normal/kompakt, kısa geçişler; **Türkçe/English**, tepsi ve otomatik başlatma.
+- **Ticker modu (Ctrl+T):** liste yerine tek satır kayan yazı; sembol parçasına
+- **Komut paleti (Ctrl+K):** eylemler ve semboller bulanık filtreli listede; ok tuşları + Enter.
+- **Sembolle karşılaştırma:** detay grafiğinde sağ tık → Karşılaştırma hedefi; izleme listesindeki bir sembol ya da endeks üstüne kesikli çizgiyle çizilir (1G görünümünde ek API isteği yok).
+  tıklayınca detay açılır, imleç üzerindeyken kayma durur. Ayarlar → Görünüm
+  altında anahtarlanır.
+- **Teknik özet ve konum çubukları:** detay panelinde RSI/MACD/VWAP/ATR özeti,
+  gün içi ve 52 hafta konum çubukları; tümü mevcut grafik verisinden yerel
+  hesaplanır (ek istek yok).
+- **Mini heatmap ve renkler:** kart altında değişim rengine göre tıklanabilir
+  sembol karoları; satır sağ tık → **Satır rengi** ile sembol bazlı renk,
+  grup etiketleri. Piyasa noktası ipucunda ABD/BIST açılış-kapanış sayaçları.
+- **Korelasyon matrisi:** semboller arası gün içi getiri korelasyonu ayrı
+  pencerede; detay panelinde en yüksek korelasyonlar bağlantısı. Yerel hesap,
+  ek istek yok.
+- **Erişilebilirlik ve dock:** büyük metin modu, yüksek kontrast teması;
+  sürükleyip bırakınca monitör çalışma alanı kenarına yapışma (görev çubuğu
+  hesaba katılır, Ayarlar'dan kapatılabilir).
+- **Hacim ve alarmlar:** satır grafiği altında mini hacim barları, hacim
+  spike'ında `H` rozeti; alarmlarda hacim katı (HACIM×), RSI üstü/altı ve
+  SMA20 kesişimi; isteğe bağlı alarm sesi, tepsi bildirimi.
+- **Yenileme profilleri:** Otomatik (sembol sayısına göre ölçeklenir, günde
+  ~480 istek bütçesi), Sakin 30 dk, Normal 15 dk, Aktif 5 dk. Ayarlar → Veri
+  altında API kullanımı sayacı (günlük istek, kaynak dağılımı, son 429).
+- **Listeler ve dağılım:** sağ tık → Listeler ile takip listesi profilleri
+  (kaydet/değiştir/sil); Portföy dağılımı penceresi sembol/grup/para birimi
+  çubuklarıyla ağırlıkları gösterir; çubuk/pasta grafik seçeneği sunar.
 - **Dayanıklılık:** açıkken 15 dk, kapalıyken 60 dk yenileme; başarısız turlarda
   90 s'den başlayıp 15 dk'ya kadar üstel geri çekilme; 429’da `Retry-After`;
   durum satırında son başarılı güncelleme; logda DNS/timeout/HTTP ayrımı;

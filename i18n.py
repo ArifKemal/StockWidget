@@ -65,6 +65,7 @@ _DIRECT: dict[str, str] = {
     "Yahoo Finance'te aç": "Open in Yahoo Finance",
     "Yahoo Finance · NQ gecikmeli": "Yahoo Finance · NQ delayed",
     "HABERLER": "NEWS",
+    "HABER": "NEWS",
     "Haberler": "News",
     "haberler yükleniyor…": "loading news…",
     "haber bulunamadı": "no news found",
@@ -72,8 +73,13 @@ _DIRECT: dict[str, str] = {
     "tekrar dene": "retry",
     "Haberleri göster": "Show news",
     "Haber tarafı": "News side",
+    "Sadece şirket haberleri": "Company news only",
+    "Haber yoğunluğu": "News density",
+    "Rahat": "Comfortable",
     "Detay panelinde 5 güncel başlık": "5 recent headlines in detail",
     "Grafiğin solunda veya sağında": "Left or right of the chart",
+    "Genel piyasa bültenlerini ayıklar": "Filters out general market roundups",
+    "Rahat veya kompakt başlık aralığı": "Comfortable or compact spacing",
     "Sağ": "Right",
     "Sol": "Left",
     "Kaynak: Yahoo Finance; yedek: Nasdaq.":
@@ -113,6 +119,7 @@ _DIRECT: dict[str, str] = {
     "Slate": "Slate",
     "Grafit": "Graphite",
     "Açık": "Light",
+    "Kontrast": "High contrast",
     "Normal": "Normal",
     "Kompakt": "Compact",
     "güncelleniyor": "updating",
@@ -243,6 +250,48 @@ _DIRECT: dict[str, str] = {
     "Semboller, portföy ve otomatik başlatma korunur.":
         "Symbols, portfolio and autostart are kept.",
     "Devam edilsin mi?": "Continue?",
+    "Mini heatmap": "Mini heatmap",
+    "Büyük metin": "Large text",
+    "Korelasyon matrisi…": "Correlation matrix…",
+    "Korelasyon matrisi": "Correlation matrix",
+    "Gün içi getiri korelasyonu": "Intraday return correlation",
+    "Mevcut grafik serileriyle yerel hesap; ek API isteği yok.":
+        "Calculated locally from cached chart series; no extra API requests.",
+    "Matris için en az iki sembol gerekli.":
+        "At least two symbols are required for the matrix.",
+    "Satır rengi": "Row color",
+    "Etiket/grup…": "Label/group…",
+    "Otomatik": "Automatic",
+    "Mavi": "Blue",
+    "Turkuaz": "Turquoise",
+    "Pembe": "Pink",
+    "Yeşil": "Green",
+    "Sembolleri değişim rengine göre döşer":
+        "Tiles symbols by change color",
+    "Erişilebilirlik için satır ve yazıları büyütür":
+        "Enlarges rows and text for accessibility",
+    "Kenara yapış": "Snap to edge",
+    "Bırakınca ekran kenarına hizalar":
+        "Aligns to the screen edge when released",
+    "Kor:": "Corr:",
+    "Ticker modu": "Ticker mode",
+    "Yenileme profili": "Refresh profile",
+    "Otomatik sembol sayısına göre ölçeklenir":
+        "Automatic mode scales with symbol count",
+    "Sakin": "Calm",
+    "Aktif": "Active",
+    "API kullanımı": "API usage",
+    "Listeler": "Watchlists",
+    "Geçerli listeyi kaydet…": "Save current list…",
+    "Liste kaydet": "Save list",
+    "Liste adı": "List name",
+    "Portföy dağılımı…": "Portfolio allocation…",
+    "Portföy dağılımı": "Portfolio allocation",
+    "Para birimleri ayrı normalize edilir; kur dönüşümü yok.":
+        "Currencies are normalized separately; no FX conversion.",
+    "Ses": "Sound",
+    "Tek satır kayan yazı; liste görünümünü kapatır":
+        "Single-line scrolling tape; replaces the list view",
 }
 
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
@@ -282,8 +331,11 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
      r"Set alarm below · \1"),
     (re.compile(r"^Hedef fiyata alarm kur \((.+)\)$"),
      r"Set target alarm (\1)"),
+    (re.compile(r"^az önce$"), "just now"),
     (re.compile(r"^(\d+) dk önce$"), r"\1 min ago"),
     (re.compile(r"^(\d+) sa önce$"), r"\1 h ago"),
+    (re.compile(r"^dün (\d\d:\d\d)$"), r"yesterday \1"),
+    (re.compile(r"^(\d+) haber$"), r"\1 news"),
     (re.compile(r"^(\d+) gün önce$"), r"\1 d ago"),
     (re.compile(r"^(.+) üzerine çıktı \(şimdi (.+)\)$"),
      r"\1 crossed above (now \2)"),

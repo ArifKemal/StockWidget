@@ -1,0 +1,30 @@
+{
+  "data": {
+    "symbol": "AAPL",
+    "company": "Apple Inc. Common Stock",
+    "lastSalePrice": "$351.14",
+    "previousClose": "$351.19",
+    "chart": [
+      {
+        "x": 1796083200000,
+        "z": {
+          "open": "350.00",
+          "high": "352.00",
+          "low": "349.00",
+          "close": "351.19",
+          "volume": "1,000"
+        }
+      },
+      {
+        "x": 1796169600000,
+        "z": {
+          "open": "351.00",
+          "high": "352.00",
+          "low": "350.00",
+          "close": "351.14",
+          "volume": "2,000"
+        }
+      }
+    ]
+  }
+}

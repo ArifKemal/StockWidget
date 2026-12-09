@@ -1,0 +1,22 @@
+{
+  "data": {
+    "companyName": "Apple Inc. Common Stock",
+    "exchange": "NASDAQ",
+    "marketStatus": "Pre-Market",
+    "primaryData": {
+      "lastSalePrice": "$348.1803",
+      "netChange": "+1.3303",
+      "percentageChange": "+0.38%",
+      "lastTradeTimestamp": "Dec 4, 2026 4:46 AM ET",
+      "isRealTime": true,
+      "volume": "136,137"
+    },
+    "secondaryData": {
+      "lastSalePrice": "$346.765",
+      "netChange": "-4.185",
+      "percentageChange": "-1.19%",
+      "lastTradeTimestamp": "Closed at Dec 3, 2026 4:00 PM ET",
+      "isRealTime": false
+    }
+  }
+}

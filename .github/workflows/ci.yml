@@ -44,7 +44,7 @@ jobs:
           python -m py_compile stock_widget.py
           python -m coverage run -m unittest discover -s tests -t .
           python -m coverage run --append tools/ui_matrix.py
-          python -m coverage report --include="stock_widget.py" --fail-under=40
+          python -m coverage report --include="stock_widget.py,news.py,data_sources.py,chart_math.py,data_parse.py,symbol_list.py,i18n.py,market_calendar.py,config_store.py,formatting.py,market_time.py,net.py,portfolio_logic.py,quotes.py,widget_features.py,sw_types.py,win32_screen.py,detail_panel.py,dialogs.py" --fail-under=40
           python stock_widget.py --version
 
   audit:

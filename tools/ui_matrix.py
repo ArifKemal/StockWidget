@@ -72,6 +72,41 @@ def run_scale(scale):
                 bbox = app.canvas.bbox("all")
                 assert bbox and bbox[2] > 0 and bbox[3] > 0, bbox
                 print("%-6s %-7s %-8s %dx%d" % (scale, theme, density, w, h))
+        # Yeni görsel özellikler de gerçek Tk altında istisna üretmemeli.
+        app.apply_data({sym: quote(sym) for sym in app.cfg["symbols"]}, False)
+        app.toggle_heatmap()
+        app.root.update_idletasks()
+        app.root.update()
+        app.toggle_heatmap()
+        app.toggle_accessibility_large()
+        app.root.update_idletasks()
+        app.root.update()
+        app.toggle_accessibility_large()
+        # Ticker modu: tek satır kayan yazı bu ölçekte istisna üretmemeli.
+        app.toggle_ticker()
+        app.root.update_idletasks()
+        app.root.update()
+        assert app.cfg.get("ticker_mode")
+        assert app.root.winfo_height() <= int(60 * scale), (
+            scale, app.root.winfo_height())
+        for _ in range(5):
+            app._ticker_advance()
+        app.root.update_idletasks()
+        app.root.update()
+        app.toggle_ticker()
+        app.root.update_idletasks()
+        app.root.update()
+        assert not app.cfg.get("ticker_mode")
+        corr = app.open_correlation_matrix()
+        corr.update_idletasks()
+        assert corr.winfo_width() > 100
+        corr.destroy()
+        app.open_detail("AAPL")
+        assert app._detail is not None
+        app._detail.win.update_idletasks()
+        app._detail.win.update()
+        app.close_detail(animate=False)
+
         # Alarm/portföy pencereleri de bu ölçekte açılabilmeli
         dlg = app.open_alarm_editor()
         dlg.update_idletasks()

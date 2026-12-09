@@ -1,11 +1,30 @@
 # AGENTS.md — Borsa Widget (StockWidget)
 
-Windows masaüstü hisse widget'ı. Tek dosya Python/Tkinter uygulaması; sembol listesi
+Windows masaüstü hisse widget'ı. Python/Tkinter uygulaması; UI `stock_widget.py`,
+saf veri/config/ağ mantığı ayrı modüllerde. Sembol listesi
 `config.json`'dan gelir (varsayılan AAPL, MSFT, NVDA, GOOGL, AMZN), Yahoo Finance'in
 ücretsiz chart endpoint'ini kullanır. UI metinleri Türkçe, UTF-8.
 
 ## Dosyalar
-- `stock_widget.py` — uygulamanın tamamı (UI, veri çevrimi, tray, kısayol, portföy, ayarlar, otomatik başlatma)
+- `stock_widget.py` — Tkinter UI, veri çevrimi, tray, kısayol, portföy pencereleri, ayarlar, otomatik başlatma; eski genel API için uyumluluk cephesi
+- `detail_panel.py` — DetailPanel (grafik/haber/karşılaştırma UI'ı); renk ve
+  paylaşılan yardımcılara `_swm()` ile çağrı anında ana modülden erişir
+  (tema değişimi için zorunlu). Ana modül `sys.modules["stock_widget"]`'a
+  kendini bağlar — script/frozen modda aynı nesne
+- `dialogs.py` — sağ tık diyalogları (ayarlar/sembol/grup/alarm/portföy/
+  dağılım/korelasyon/liste kaydet); modül seviyesi fonksiyonlar ilk parametresi
+  `self` olacak şekilde yazılır ve StockWidget gövdesinde metot olarak bağlanır.
+  Renk/yardımcı erişimi yine `_swm()` ile
+- `menus.py` — sağ tık menü kurulumu (ana menü, grup/liste/sıralama cascadeleri,
+  satır menüsü); aynı `self`-parametreli bağlama deseni
+- `config_store.py` — config şeması/doğrulama, atomik JSON yazma, snapshot ve portföy/alarm geçmişi
+- `quotes.py` — Yahoo quote ayrıştırma ve Nasdaq yedeği orkestrasyonu
+- `net.py` — ortak HTTP session, hata sınıflandırma, 429/Retry-After yardımcıları
+- `market_time.py` — NYSE takvimi, seans, veri yaşı/tazelik ve gece penceresi
+- `portfolio_logic.py` — portföy/alarm/CSV hesapları
+- `formatting.py` — para/hacim biçimlendirme
+- `win32_screen.py` — sanal masaüstü ve çoklu monitör pencere kırpma yardımcıları
+- `sw_types.py` — paylaşılan TypedDict şekilleri (QuoteDict/PositionDict/AlarmDict)
 - `README.md` — kullanıcı dokümanı (indirme, hızlı başlangıç, özellikler, veri kaynağı, ayarlar)
 - `AGENT.md` — bu dosya: mimari kurallar + değişiklik günlüğü
 - `docs/agent/AGENT-FEATURES.md` — ücretsiz paket turunun ajan analiz haritası (config
@@ -15,7 +34,7 @@ Windows masaüstü hisse widget'ı. Tek dosya Python/Tkinter uygulaması; sembol
 - `tests/test_stock_widget.py` — stdlib `unittest` birim testleri (ağa çıkmaz)
 - `market_calendar.py` — ABD/BIST/kripto profilleri, TR tatilleri (tipli modül)
 - `i18n.py` — TR/EN arayüz çevirisi; Tk metinlerini tek noktadan çevirir
-- `mypy.ini` — kademeli tip kontrolü (önce `market_calendar.py`)
+- `mypy.ini` — kademeli tip kontrolü; UI + 14 yardımcı modül
 - `LICENSE` — MIT (2026 Arif Kemal)
 - `packaging/StockWidget-onefile.spec` — PyInstaller **onefile** derleme tanımı (ana indirme)
 - `packaging/StockWidget.spec` — PyInstaller onedir derleme tanımı (ZIP yedeği)
@@ -46,7 +65,9 @@ Windows masaüstü hisse widget'ı. Tek dosya Python/Tkinter uygulaması; sembol
 
 Tek dal: **main**. Klasör düzeni:
 
-- Kök: `stock_widget.py`, `market_calendar.py`, `i18n.py`, `README.md`,
+- Kök: `stock_widget.py`, saf yardımcı modüller (`config_store.py`, `quotes.py`,
+  `net.py`, `market_time.py`, `portfolio_logic.py`, `formatting.py`,
+  `win32_screen.py`), `market_calendar.py`, `i18n.py`, `README.md`,
   `LICENSE`, `AGENT.md`, `mypy.ini`, `requirements*.txt`
 - `tests/test_stock_widget.py` — unittest
 - `assets/stock.ico` — kaynak + PyInstaller ikonu
@@ -92,8 +113,10 @@ Klasör düzeni öncesi geri dönüş:
   sparkline `_spark_cache` ile `PhotoImage` düzeyinde paylaşılır. `build_ui`
   iki önbelleği de temizler. Yeni çizim girdisi eklerken `_render_row` anahtarına
   eklemeyi unutma.
-- **HTTP:** `_HTTP` (requests.Session) + `_HTTP_LOCK`; testler `sw._HTTP.get`
-  patch'ler. Yeni ağ çağrıları `requests.get` değil `_http_get` kullanmalı.
+- **HTTP:** thread-local oturumlar — ana thread paylaşılan `_HTTP`'yi
+  kullanır (testler `sw._HTTP.get` patch'ler), iş parçacıkları kendi
+  Session'ını alır; `_HTTP_LOCK` yalnızca import uyumluluğu için duruyor.
+  Yeni ağ çağrıları `requests.get` değil `_http_get` kullanmalı.
 - Test kancaları: `SW_SCALE` DPI ölçeğini, `SW_DISABLE_TRAY=1` tepsiyi kapatır,
   `SW_INSTANCE_SUFFIX` mutex/olay adlarını ayırır (kurulu kopya açıkken duman
   testi çalıştırmak için). Üçü de yalnızca test amaçlıdır.
@@ -104,7 +127,10 @@ Klasör düzeni öncesi geri dönüş:
 - **i18n:** Yeni bir kullanıcı metni eklerken Tk `text`/`label` otomatik
   çevrilir; `i18n._DIRECT` sözlüğüne İngilizce karşılığını ekle. Log/CLI ve
   config anahtarları çevrilmez. Varsayılan dil `tr` olduğu için testler korunur.
-- **Tanılama:** `redact_config` portföy adet/maliyet ve alarm eşiklerini
+- **Karşılaştırma:** detay panelinde `compare_sym_var` boşsa endeks,
+  doluysa izleme listesi sembolü; bench cache anahtarı `SEM:TF`. 1D'de liste
+  sembolü için ağ isteği yok — mevcut spark kullanılır.
+- - **Tanılama:** `redact_config` portföy adet/maliyet ve alarm eşiklerini
   paketlemez; `diagnostics_info` saf fonksiyondur, test edilir.
 - Döngüler `self.stop_flag` (threading.Event) ile durur; çıkışta thread'ler daemon olduğu için
   süreç sonlanır, kaynaklar (hotkey kaydı, mutex) serbest kalır.
@@ -137,6 +163,16 @@ Klasör düzeni öncesi geri dönüş:
   kalır. Yeni satır içi dikey ofset eklerken `s()` değil `ro()` kullan.
 - **Tanılama `sw.log`'a yazılır** (`setup_logging`); `pythonw.exe`'de stdout/stderr yoktur.
   Yeni hata yollarında `log.exception` / `log.warning` kullan, `print` kullanma.
+- **Modern UI kiti:** diyalog kontrolleri `modern_button` / `modern_entry` /
+  `modern_checkbutton` / `modern_scrollbar` sarmalayıcılarından geçer — hover
+  vurgusu, odak halkası, koyu kontrol renkleri. Scrollbar ttk+clam kullanır
+  (klasik tk.Scrollbar Windows'ta nativ çizip renkleri yok sayar); stil
+  `_ensure_ttk_style` ile tek sefer kurulur, tema değişiminde `_TTK_READY`
+  sıfırlanır. Checkbutton ise klasik tk'dir — selectcolor'u doğru uygular,
+  ttk+clam göstergeyi beyaz bırakır (deneyle doğrulandı). Diyalog başlıkları
+  `dialog_header` (kalın başlık + accent çizgi). tk.create_arc tam turu
+  (±360°) çizmez — tek dilimli pastada oval kullanılır. Yeni diyalog kontrolü
+  eklerken bu sarmalayıcıları kullan.
 - **Ayarlar penceresi** (`open_settings_editor`): iki sütunlu gruplu kartlar, anında
   uygulama, altta Sıfırla/Kapat. Renkler modül globali olduğu için tema değişimi
   `_refresh_settings()` ile pencereyi `after_idle` yeniden kurar (`_build_settings`);
@@ -807,3 +843,147 @@ silindi; tek dal `main`.
 Bilinçli sınırlar: BIST dini bayram tablosu yıllık güncellenir; generic borsa
 profili ilk veriden sonra `marketState` kullanır; İngilizce arayüz kullanıcı
 metinlerini kapsar (log/CLI hariç); SignPath/WinGet/Scoop yayını dış onay ister.
+
+## 1.5.3 bakım ve tip turu (çalışma ağacı)
+
+- `stock_widget.py` mypy kapsamına alındı; `pystray` için eksik stub sessizliği
+  yalnızca bu pakete özel `ignore_missing_imports` ile açıklandı.
+- İlk ölçümde 49 hata / 56 satır vardı: lambda geri çağrıları adlandırılmış
+  fonksiyon/`functools.partial` biçimine çevrildi, koleksiyon ve kuyruklar
+  tiplendi, `_plot`/tray Optional daraltmaları eklendi, Pillow eski sürüm
+  erişimi `getattr` ile yazıldı.
+- Saf veri/config/piyasa/haber sözleşmelerinde 58 üst düzey fonksiyon
+  parametre/return annotation aldı. UI sınıfları ve iç içe callback'ler hâlâ
+  büyük ölçüde untyped; sonraki aşamada `DetailPanel` ve `StockWidget` state
+  alanları ayrı tur olmalı.
+- Onefile exe'nin `--version` ile çok hızlı çıkması PyInstaller bootloader
+  sürecinde takılabiliyor (eski derlemede de aynı); CLI kontrolü onedir ile,
+  onefile davranışı `tools/smoke_frozen.py` ile doğrulanır.
+
+## 1.5.3 modüler parçalama + hata onarımı (çalışma ağacı)
+
+- `stock_widget.py` uyumluluk cephesi olarak korunur; testlerin ve eski ajan
+  kancalarının kullandığı isimler buradan yeniden dışa aktarılır. Yeni saf
+  modüller Tk import etmez: `config_store`, `formatting`, `market_time`,
+  `net`, `portfolio_logic`, `quotes`; Win32 ekran yardımları ayrıca
+  `win32_screen.py` içinde.
+- Düzeltilen bloklayıcı/veri hataları: eksik `ctypes`/ekran importuyla açılış
+  çökmesi; BIST/kripto barlarının NYSE PÖ/PS filtresiyle silinmesi; kısa veya
+  liste olmayan Yahoo `timestamp` dizisinde `IndexError`; snapshot paralel
+  grafik listelerinin kayması; `inf/nan` config sayılarıyla açılış çökmesi;
+  boş sembol listesinin yeniden başlatmada varsayılanlara dönmesi.
+- Düzeltilen dayanıklılık/güvenlik hataları: sıfır/negatif fiyat kabulü,
+  Nasdaq yedeğinde 429'un assetclass denemelerini durdurmaması ve sessiz
+  ayrıştırma hataları, CSV formül enjeksiyonu, uzak gelecek timestamp'lerin
+  veriyi taze göstermesi, `redact_config` denylist yaklaşımı, snapshot/config
+  atomik yazım yollarının ayrışması.
+- `market_time.py` artık `zoneinfo` + `tzdata` kullanır; NYSE tatil ve erken
+  kapanış takvimleri yıl bazında önbelleğe alınır. `tzdata==2026.2`
+  `requirements.txt` içinde zorunludur.
+- `clean_symbols([])` artık bilinçli boş listeyi korur; yalnız eksik/geçersiz
+  config varsayılan sembollere düşer. Snapshot grafik listeleri uzunlukları
+  uyuşmazsa kaydırılmaz, seri tamamen atılır.
+- `mypy.ini` 15 modülü kapsar; CI coverage include listesi aynı sınırı
+  izler. Son doğrulama: 266 unittest OK, Ruff OK, mypy 15 modül OK,
+  UI matrix OK, coverage %61, `SW_SMOKE` source smoke exit 0,
+  `python stock_widget.py --version` = `StockWidget 1.5.3`.
+- Bilinçli kalan borç: global `_HTTP_LOCK` ağ isteklerini seri tutar (güvenli
+  ama darboğaz; thread-local session ayrı tur), UI sınıfları hâlâ büyük ölçüde
+  untyped, `stock_widget.py` ~6.6k satır UI cephesi olarak büyük. PyInstaller,
+  frozen smoke ve Inno kurulum doğrulaması release öncesi ayrıca yapılmalı.
+
+## 1.5.3 veri/kontrol paketi (çalışma ağacı)
+
+- **API sayaçları:** `net.HTTP_STATS` host sınıfı başına istek sayar
+  (`yahoo/nasdaq/github/news/other`), 429 zamanını tutar. `api_stats.json`
+  günlük persist; `merge_api_stats` tarih değişiminde sıfırlar. Ayarlar →
+  Veri → API kullanımı ve tanılama paketi `api:` satırı.
+- **Yenileme profilleri:** `refresh_profile` = auto/sakin/normal/aktif.
+  Otomatik `2n/5` dakikaya yukarı yuvarlar (alt sınır 15, üst 45) — hiçbir
+  zaman varsayılandan sık istek atmaz. "normal" manual `refresh_open`ı korur.
+- **Hacim:** `widget_features.volume_spike` son bar/ortalama oranı; satırda
+  sparkline altında silik mini bar + 2x üstü `H` rozeti. Render anahtarına
+  son 4 hacim eklendi.
+- **Yeni alarm türleri:** `vol_spike` (kat), `rsi_above/below` (1-99),
+  `sma_cross` (işaret değişimi, `sma_sign` state ile tek bildirim).
+  `alarm_sound` açıkken winsound SystemExclamation; tray notify zaten vardı.
+- **Portföy dağılımı:** `portfolio_allocation` para birimi bazında normalize
+  (kur dönüşümü yok); pencere sembol/grup çubukları, gizlilik ayarına uyar.
+  `alloc_chart` = bar/pie: pasta modunda para birimi başına donut + gösterge,
+  seçim config'e yazılır. Grafik renkleri `CHART_PALETTE` kategorik paletinden
+  gelir — satır/ticker renklerinden (`symbol_colors`) bağımsız; sembol başına
+  renk özelleştirmesi dağılım grafiğini etkilemez.
+- **Watchlist profilleri:** `watchlists` config (max 10, ad ≤24 karakter);
+  sağ tık → Listeler: değiştir/kaydet/sil. Değişimde odak sembolü listede
+  yoksa odak kapanır.
+- Doğrulama: 323 unittest OK, ruff OK, mypy 17 modül OK, UI matrix OK.
+
+## 1.5.3 ticker modu + UI tip turu (çalışma ağacı)
+
+- **Ticker modu:** `ticker_mode` config anahtarı; `build_ui` tek satır kayan
+  yazıya geçer (`_build_ticker_ui`). Genişlik `s(560)`, yüksekliği
+  `_ticker_height()` verir; liste/portföy/heatmap çizilmez (`_pf_y=None`).
+  Zincir `_build_ticker_items` içinde kurulur: kısa listeler görüntüyü
+  dolduracak kadar tekrarlanır; `_ticker_advance` her 40 ms'de sola kaydırır,
+  soldan çıkan parça sağ ucun arkasına taşınır (çakışmasız sarma). İmleç
+  penceredeyken (`_pointer_in_window`) veya pencere gizliyken kayma durur.
+  Metin kartın yuvarlak köşelerine taşmasın diye iki uca yalnız metin bandını
+  örten `tick_mask` şeritleri çizilir. Tıklama `_release` içinde
+  `_ticker_symbol_at` ile parçaya çözülür ve detay açar; sürükleme hâlâ
+  pencere taşımasıdır. Veri tazelenince zincir yeniden kurulur. Ctrl+T veya
+  Ayarlar → Görünüm anahtarlar.
+- **UI tip turu:** `sw_types.py` eklendi (`QuoteDict` total=False,
+  `PositionDict`, `AlarmDict`); `quotes.fetch_quote/fetch_fallback_quote`
+  artık `QuoteDict` döndürüyor. StockWidget/DetailPanel metodlarının
+  **232/232'si** dönüş anotasyonlu; `None` ile başlatılan attribute'lar
+  (`_detail`, `_editor`, `_plot`, `_drag_state` …) Optional tipleriyle
+  açıklandı. Parametre tipleri kademeli borç olarak duruyor.
+- Doğrulama: 301 unittest OK, ruff OK, mypy 17 modül OK, UI matrix
+  (ticker dahil) OK; coverage eşiği korunuyor.
+
+## 1.5.3 widget özellik paketi (çalışma ağacı)
+
+- Yeni saf modül `widget_features.py` Tk import etmez: RSI/MACD/VWAP/ATR,
+  getiri ve Pearson korelasyonu, heatmap renk karışımı, deterministik sembol
+  rengi, ABD/BIST açılış-kapanış sayaçları. Hesaplar mevcut quote/snapshot
+  serilerini kullanır; periyodik API isteği eklenmez.
+- Detay paneli gün ve 52 hafta pozisyon çubuklarını korur; alt bilgide tek
+  satır teknik özet (RSI/MACD/VWAP/ATR) ve tıklanabilir korelasyon bağlantısı
+  vardır. `Korelasyon matrisi…` menü öğesi/panel bağlantısı görünür sembollerin
+  gün içi getiri matrisini yerel olarak açar.
+- Mini heatmap kartın altına tıklanabilir sembol karoları ekler; 10 sütunluk
+  satırlar halinde boyutlanır. Ayarlar ve sağ tık menüsünden açılıp kapatılır.
+- Sembol renk/etiketi: grup rengi korunur; satır sağ tık → Satır rengi ile
+  sembol bazlı `symbol_colors` geçersiz kılması seçilir. Geçersiz renkler ve
+  listede olmayan semboller config doğrulamasında atılır.
+- Otomatik kenara dock varsayılan açıktır (`dock_snap`); kart bırakıldığında
+  sanal ekran sınırına 28 ölçekli piksel içindeyse kenara hizalanır. Ayarlar →
+  Davranış'tan kapatılabilir.
+- Erişilebilirlik: `kontrast` yüksek kontrast teması ve `accessibility_large`
+  büyük metin modu vardır. Büyük metin satır yüksekliğini ve satır fontlarını
+  birlikte büyütür.
+- Piyasa sayaçları ABD için ET ve BIST için İstanbul saatini ayrı hesaplar;
+  piyasa noktası tooltip'ine açılış/kapanış süresi olarak eklenir. Erken
+  kapanış ve tatiller mevcut takvim modüllerinden gelir.
+- Config şeması yeni anahtarları doğrular: `heatmap_mode`, `dock_snap`,
+  `accessibility_large`, `symbol_colors`. `mypy.ini` ve CI coverage include
+  listesi `widget_features.py` içerir; saf modül sınır testi Tk yasağını
+  denetler.
+- `tools/ui_matrix.py` artık her ölçekte heatmap/büyük metin aç-kapa,
+  korelasyon penceresi ve detay paneli duman testi de yapar.
+- Son doğrulama: 288 unittest OK, Ruff OK, mypy 16 modül OK, UI matrix OK,
+  coverage %69, `python stock_widget.py --version` = `StockWidget 1.5.3`.
+
+## 1.5.3 dock ve menü sadeleştirme düzeltmesi (çalışma ağacı)
+
+- Kenara dock yalnızca pencere gerçekten sürüklendiğinde çalışır; sıradan tıklama
+  artık konum kaydetmez, `geometry` çağırmaz ve kenara yapışmayı tetiklemez.
+- Snap hesabı tüm sanal masaüstü yerine imlecin bulunduğu monitörün çalışma
+  alanını kullanır (`monitor_work_area`); görev çubuğu kenarı hesaba katılır.
+- `Mini heatmap` ve `Büyük metin` sağ tık menüsünden kaldırıldı; kalıcı görünüm
+  tercihleri yalnızca Ayarlar penceresinden değiştirilir. `Korelasyon matrisi…`
+  bir eylem olduğu için menüde kalır.
+- Snap yönü ayrıca düzeltildi: `clamp_to_screen` kenar dışına taşmayı serbest
+  bıraktığı için uzak taşmalarda da yönlü eşik (`x <= vx + snap` vb.) uygulanır;
+  `abs(...) <= snap` yalnızca kenara çok yakın bırakınca çalışıyordu.
+- Doğrulama: 290 unittest OK, mypy 16 modül OK, UI matrix OK; kurulu exe güncellendi.
