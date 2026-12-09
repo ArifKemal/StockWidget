@@ -137,6 +137,37 @@ def make_series(symbol, tf):
             "volumes": volumes, "ohlc": ohlc}
 
 
+def make_news(symbol, name, profile, language, company_only=False):
+    """Detay panelinin haber rayını ağa çıkmadan doldurur."""
+    del profile, language, company_only
+    now = time.time()
+    short = name.replace(" Inc.", "").replace(" Corporation", "")
+    rows = [
+        ("%s için yapay zekâ beklentileri güncellendi" % short,
+         "Reuters", 18),
+        ("%s yeni ürün döngüsüyle analist odağında" % short,
+         "Bloomberg", 54),
+        ("%s hissesinde seans sonrası hareket" % symbol,
+         "MarketWatch", 96),
+        ("Yatırımcılar %s bilanço takvimini izliyor" % short,
+         "Barron's", 155),
+        ("%s için sektör karşılaştırması" % short,
+         "Yahoo Finance", 220),
+    ]
+    return {
+        "source": "Google News",
+        "items": [
+            {
+                "title": title,
+                "url": "https://example.com/haber-%d" % i,
+                "source": source,
+                "ts": now - minutes * 60,
+            }
+            for i, (title, source, minutes) in enumerate(rows, 1)
+        ],
+    }
+
+
 def grab(app, tk, boxes, name, top=None):
     """boxes: [(x, y, w, h), ...]; birleşimi arka planla birlikte kırpar."""
     x1 = min(b[0] for b in boxes) - MARGIN
@@ -202,6 +233,7 @@ def main():
 
     sw.fetch_quote = make_quote
     sw.fetch_series = make_series
+    sw.fetch_news = make_news
     # Gerçek kısayol kaydı, çalışan kopyayla çakışıp "kaydedilemedi" gösterirdi.
     sw.hotkey_loop = lambda events, stop_flag: events.put("registered")
 

@@ -10,7 +10,7 @@ devreye girer — API anahtarı, hesap, abonelik gerekmez. Arayüz Türkçe/Engl
 </p>
 
 <p align="center">
-  <img src="docs/ekran-detay.png" width="720" alt="Kart ve detay paneli — PS rozeti ve son kapanış satırı">
+  <img src="docs/ekran-detay.png" width="720" alt="Detay paneli — grafik, teknik özet ve haberler">
 </p>
 
 ## İndir
@@ -73,10 +73,13 @@ $env:SW_DATA_DIR = "$PWD\veri"
 - **Görünüm ve tepsi:** Gece / Slate / Grafit / Açık / Kontrast, %60–100 opaklık,
   normal/kompakt, kısa geçişler; **Türkçe/English**, tepsi ve otomatik başlatma.
 - **Ticker modu (Ctrl+T):** liste yerine tek satır kayan yazı; sembol parçasına
-- **Komut paleti (Ctrl+K):** eylemler ve semboller bulanık filtreli listede; ok tuşları + Enter.
-- **Sembolle karşılaştırma:** detay grafiğinde sağ tık → Karşılaştırma hedefi; izleme listesindeki bir sembol ya da endeks üstüne kesikli çizgiyle çizilir (1G görünümünde ek API isteği yok).
   tıklayınca detay açılır, imleç üzerindeyken kayma durur. Ayarlar → Görünüm
   altında anahtarlanır.
+- **Komut paleti (Ctrl+K):** eylemler ve semboller bulanık filtreli listede;
+  ok tuşları + Enter.
+- **Sembolle karşılaştırma:** detay grafiğinde sağ tık → Karşılaştırma hedefi;
+  izleme listesindeki bir sembol ya da endeks üstüne kesikli çizgiyle çizilir
+  (1G görünümünde ek API isteği yok).
 - **Teknik özet ve konum çubukları:** detay panelinde RSI/MACD/VWAP/ATR özeti,
   gün içi ve 52 hafta konum çubukları; tümü mevcut grafik verisinden yerel
   hesaplanır (ek istek yok).
