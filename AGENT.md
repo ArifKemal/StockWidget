@@ -887,10 +887,10 @@ metinlerini kapsar (log/CLI hariç); SignPath/WinGet/Scoop yayını dış onay i
   izler. Son doğrulama: 266 unittest OK, Ruff OK, mypy 15 modül OK,
   UI matrix OK, coverage %61, `SW_SMOKE` source smoke exit 0,
   `python stock_widget.py --version` = `StockWidget 1.5.3`.
-- Bilinçli kalan borç: global `_HTTP_LOCK` ağ isteklerini seri tutar (güvenli
-  ama darboğaz; thread-local session ayrı tur), UI sınıfları hâlâ büyük ölçüde
-  untyped, `stock_widget.py` ~6.6k satır UI cephesi olarak büyük. PyInstaller,
-  frozen smoke ve Inno kurulum doğrulaması release öncesi ayrıca yapılmalı.
+- Bilinçli kalan borç: UI sınıflarında parametre tipleri kademeli;
+  `stock_widget.py` ~4.2k satır UI cephesi olarak büyük. Thread-local HTTP
+  oturumları sonraki turda tamamlandı; `_HTTP_LOCK` yalnızca eski import
+  uyumluluğu için durur.
 
 ## 1.5.3 veri/kontrol paketi (çalışma ağacı)
 
@@ -987,3 +987,25 @@ metinlerini kapsar (log/CLI hariç); SignPath/WinGet/Scoop yayını dış onay i
   bıraktığı için uzak taşmalarda da yönlü eşik (`x <= vx + snap` vb.) uygulanır;
   `abs(...) <= snap` yalnızca kenara çok yakın bırakınca çalışıyordu.
 - Doğrulama: 290 unittest OK, mypy 16 modül OK, UI matrix OK; kurulu exe güncellendi.
+
+## 1.5.3 release doğrulaması (2026-12-09)
+
+- Release öncesi `f1b3b9f`: README ticker/komut paleti/karşılaştırma maddeleri
+  düzeltildi, ekran görüntüleri güncellendi, screenshot aracı haber rayını
+  ağsız sahte veriyle doldurur oldu, `nul` shell artığı `.gitignore`'a alındı.
+- Yerel doğrulama: 334 unittest OK; `build/test-snap` onefile frozen smoke
+  A/B/C OK; onedir `--version` = `StockWidget 1.5.3` ve `--paths` OK; Inno
+  compile `Output/StockWidget-1.5.3-setup.exe` OK. CI run `48311626183` success.
+- `v1.5.3` annotated tag `f1b3b9f7758aaf222c0d2c93c6a75e4fba12e77b` üzerinde;
+  Release run `48312463641` 2 dk 39 sn success. Public latest artık 1.5.3.
+  Eski yerel `v1.5.0` tag'i release için pushlanmadı.
+- Assetler: `StockWidget-1.5.3.exe` 24.735.574 bayt
+  `sha256:94753d991fbfc4ebc82ccaf616659a74bfd63befc015d24c56e6f448f12df082`;
+  `StockWidget-1.5.3-portable.zip` 25.476.616 bayt
+  `sha256:86694aa941765334353ab423433fad724c9f9f301489b32011931faf34f0d477`;
+  `StockWidget-1.5.3-setup.exe` 19.404.588 bayt
+  `sha256:2b7e77a1d8e75f7cdd1953286bed211008511d05fa053ba518ed4593ddc3ea3a`.
+- İndirme doğrulaması: `SHA256SUMS` 3/3 eşleşti; portable ZIP bütünlük testi
+  ve README/LICENSE/docs içeriği OK; çıkarılan portable exe `--version` =
+  `StockWidget 1.5.3`; onefile ve setup `FileVersion`/`ProductVersion` = 1.5.3;
+  üç ana asset için Sigstore attestation `release.yml` signer workflow ile OK.
