@@ -131,11 +131,13 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
     lead_h = s(66 if not compact else 56)
     row_h = s(52 if not compact else 44)
     y = s(54)
+    display_i = 0
     for i, item in enumerate(items):
         title = (item.get("title") or "").strip()
         if not title:
             continue
-        lead = i == 0
+        lead = display_i == 0
+        display_i += 1
         tag = "newsi%d" % i
         bg_tag = "newsbg%d" % i
         title_tag = "newstitle%d" % i

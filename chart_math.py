@@ -65,3 +65,28 @@ def downsample_ohlc(ohlc, max_n=70):
         out.append((chunk[0][0], max(x[1] for x in chunk),
                     min(x[2] for x in chunk), chunk[-1][3]))
     return out
+
+
+def downsample_ohlc_with_times(ohlc, times, max_n=70):
+    """OHLC listesini indirgerken paralel zaman damgalarını da korur.
+
+    Her kovanın zamanı ilk elemanın damgasıdır; kova boşsa atlanır.
+    `times` kısaysa eksik damgalar eklenmez — çağıran indeks üstünü
+    kendisi denetler.
+    """
+    n = len(ohlc)
+    if n <= max_n:
+        return list(ohlc), list(times)
+    candles = []
+    stamps = []
+    for k in range(max_n):
+        a = int(k * n / float(max_n))
+        b = int((k + 1) * n / float(max_n))
+        chunk = ohlc[a:b]
+        if not chunk:
+            continue
+        candles.append((chunk[0][0], max(x[1] for x in chunk),
+                        min(x[2] for x in chunk), chunk[-1][3]))
+        if a < len(times):
+            stamps.append(times[a])
+    return candles, stamps

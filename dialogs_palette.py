@@ -109,6 +109,8 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
                 widget.bind("<Enter>", _hover)
 
     def select(idx: int) -> None:
+        if state["sel"] == idx:
+            return
         state["sel"] = idx
         render()
 
@@ -134,7 +136,9 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
 
     def on_key(event: tk.Event) -> Any:
         if event.keysym == "Down":
-            state["sel"] = min(state["sel"] + 1, len(state["matches"][:8]) - 1)
+            state["sel"] = min(
+                state["sel"] + 1, max(0, len(state["matches"][:8]) - 1)
+            )
             render()
             return "break"
         if event.keysym == "Up":

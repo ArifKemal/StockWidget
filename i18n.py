@@ -368,6 +368,17 @@ _DIRECT: dict[str, str] = {
         "Fundamentals unavailable; Yahoo returned no data for this symbol/session.",
     "Kaynak Yahoo Finance · önbellek 6 saat":
         "Source Yahoo Finance · 6-hour cache",
+    "Grafiği sıfırla": "Reset chart",
+    "Karşılaştırma hedefi": "Comparison target",
+    "Log ölçek": "Log scale",
+    "Pozisyonlar…": "Positions…",
+    "Dağılım…": "Allocation…",
+    "Miktarı gizle": "Hide amount",
+    "1 saat sustur": "Mute for 1 hour",
+    "Susturmayı kaldır": "Unmute",
+    "Mor": "Purple",
+    "Portföy pozisyonları": "Portfolio positions",
+    "Sembol ekle / çıkar": "Add / remove symbols",
 }
 
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
@@ -469,6 +480,15 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
      r"\1 symbols will be skipped because of the \2-symbol limit: \3"),
     (re.compile(r"^(\d+) sembol, (\d+) pozisyon, (\d+) alarm yüklenecek\.$"),
      r"\1 symbols, \2 positions, \3 alarms will be restored."),
+    (re.compile(r"^Endeksle karşılaştır \((.+)\)$"),
+     r"Compare with index (\1)"),
+    (re.compile(r"^Endeks \((.+)\)$"), r"Index (\1)"),
+    (re.compile(r"^(.+) detay$"), r"\1 detail"),
+    (re.compile(r"^Temel veriler · (.+)$"), r"Fundamentals · \1"),
+    (re.compile(r"^Sil: (.+)$"), r"Delete: \1"),
+    (re.compile(r"^Hedef: (.+)$"), r"Target: \1"),
+    (re.compile(r"^Not: (.+)$"), r"Note: \1"),
+    (re.compile(r"^son kapanış (.+) \((.+)\)$"), r"last close \1 (\2)"),
 ]
 
 

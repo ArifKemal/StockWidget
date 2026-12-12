@@ -6,6 +6,7 @@
 Saf bağımlılıklar (chart_math, news, formatting…) doğrudan import edilir.
 """
 
+import bisect
 import ctypes
 import datetime
 import logging
@@ -22,7 +23,7 @@ import widget_features
 from chart_math import (
     benchmark_symbol,
     chart_price_at,
-    downsample_ohlc,
+    downsample_ohlc_with_times,
     sma,
     zoom_bounds,
 )
@@ -39,18 +40,13 @@ import fundamentals_ui
 import detail_news_ui
 
 
-RESAMPLE_LANCZOS: Any
 try:
-    from PIL import Image, ImageDraw, ImageTk, ImageChops  # noqa: F401
+    from PIL import ImageTk
 
     PIL_AVAILABLE = True
-    try:
-        RESAMPLE_LANCZOS = Image.Resampling.LANCZOS
-    except AttributeError:  # Pillow < 9.1
-        RESAMPLE_LANCZOS = getattr(Image, "LANCZOS")
 except ImportError:
+    ImageTk = None  # type: ignore[assignment]
     PIL_AVAILABLE = False
-    RESAMPLE_LANCZOS = None
 
 log = logging.getLogger("stockwidget")  # ana modülle aynı logger nesnesi
 
@@ -82,7 +78,7 @@ class DetailPanel:
         self.errors: set[str] = set()
         self.loading: str | None = None
         self.mode = "line"
-        self._res: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self._res: queue.Queue[tuple[Any, Any]] = queue.Queue()
         self._chart_photo: Any = None
 
         self.win = tk.Toplevel(app.root)
@@ -157,17 +153,16 @@ class DetailPanel:
         self.zoom: dict[str, Any] = {}
         self._drag_mode: str | None = None
         self._zoom_sel: Any = None
-        self.compare_var = tk.BooleanVar(value=False)
-        self.compare_sym_var = tk.StringVar(value="")
-        self.log_var = tk.BooleanVar(value=False)
-        self.sma_var = tk.BooleanVar(value=False)
+        self.compare_var = tk.BooleanVar(self.win, value=False)
+        self.compare_sym_var = tk.StringVar(self.win, value="")
+        self.log_var = tk.BooleanVar(self.win, value=False)
+        self.sma_var = tk.BooleanVar(self.win, value=False)
         self.bench: dict[str, Any] = {}
         self.bench_ts: dict[str, Any] = {}
         self.bench_loading: str | None = None
         self._slide_gen = 0
         self._target_alpha = getattr(app, "alpha", 0.97)
         self._base_xy: tuple[int, int] | None = None
-        self._closing = False
 
         self.has_news = bool(app.cfg.get("news_enabled", True))
         self.news_side = (
@@ -189,6 +184,9 @@ class DetailPanel:
         self.news_loading = False
         self.news_error = False
         self._news_thread: threading.Thread | None = None
+        self._news_gen = 0
+        self._poll_after: str | None = None
+        self._news_after: str | None = None
         self.canvas.tag_bind(
             "newsrefresh", "<Button-1>", lambda e: self._refresh_news(manual=True)
         )
@@ -204,9 +202,9 @@ class DetailPanel:
 
         self.reposition()
         self.render()
-        app.root.after(150, self._poll_results)
+        self._poll_after = app.root.after(150, self._poll_results)
         if self.has_news:
-            app.root.after(120, self._news_on_open)
+            self._news_after = app.root.after(120, self._news_on_open)
         self._animate_open()
 
         # ---------- animations ----------
@@ -295,58 +293,79 @@ class DetailPanel:
         except Exception:
             pass
 
+    def _handle_result(self, tf: Any, data: Any) -> None:
+        """Tek bir iş parçacığı sonucunu işler; hata döngüyü öldürmez."""
+        if isinstance(tf, tuple) and len(tf) == 2 and tf[0] == "news":
+            if tf[1] != getattr(self, "_news_gen", 0):
+                return  # tercih değişiminden önce başlayan bayat sonuç
+            tf = "news"
+        if tf == "news":
+            self.news_loading = False
+            if isinstance(data, dict) and data.get("items"):
+                self.news_items = list(data["items"])
+                self.news_source = data.get("source") or ""
+                self.news_ts = time.time()
+                self.news_error = False
+                _swm().news_cache_put(
+                    self.symbol,
+                    self.app.cfg.get("language", "tr"),
+                    self._news_profile(),
+                    data,
+                    company_only=self.news_company_only,
+                    now=self.news_ts,
+                )
+            elif isinstance(data, dict):
+                # Geçerli ama boş sonuç: "haber yok" durumu
+                self.news_items = []
+                self.news_error = False
+            else:
+                # İstek hatası (None/bozuk): eski veriyi koru, hata göster
+                self.news_error = True
+            self.render()
+            return
+        if tf == "fundamentals":
+            self._fill_fundamentals(data)
+            return
+        if isinstance(tf, str) and tf.startswith("bench:"):
+            key = tf.split(":", 1)[1]
+            if self.bench_loading == key:
+                self.bench_loading = None
+            if data:
+                self.bench[key] = data
+                self.bench_ts[key] = time.time()
+            cur = "%s:%s" % (self._compare_target(), self.tf)
+            if cur == key:
+                self.render()
+            return
+        if self.loading == tf:
+            self.loading = None
+        if isinstance(data, dict) and data.get("closes"):
+            self.series[tf] = data
+            self.series_ts[tf] = time.time()
+            self.errors.discard(tf)
+        else:
+            self.errors.add(tf)
+        if self.tf == tf:
+            self.render()
+
     def _poll_results(self) -> None:
         if self._closed:
             return
         try:
             while True:
                 tf, data = self._res.get_nowait()
-                if tf == "news":
-                    self.news_loading = False
-                    if isinstance(data, dict) and data.get("items"):
-                        self.news_items = list(data["items"])
-                        self.news_source = data.get("source") or ""
-                        self.news_ts = time.time()
-                        self.news_error = False
-                        _swm().news_cache_put(
-                            self.symbol,
-                            self.app.cfg.get("language", "tr"),
-                            self._news_profile(),
-                            data,
-                            company_only=self.news_company_only,
-                            now=self.news_ts,
-                        )
-                    else:
-                        self.news_error = not self.news_items
-                    self.render()
-                    continue
-                if tf == "fundamentals":
-                    self._fill_fundamentals(data)
-                    continue
-                if isinstance(tf, str) and tf.startswith("bench:"):
-                    key = tf.split(":", 1)[1]
-                    if self.bench_loading == key:
-                        self.bench_loading = None
-                    if data:
-                        self.bench[key] = data
-                        self.bench_ts[key] = time.time()
-                    cur = "%s:%s" % (self._compare_target(), self.tf)
-                    if cur == key:
-                        self.render()
-                    continue
-                if self.loading == tf:
-                    self.loading = None
-                if data is None:
-                    self.errors.add(tf)
-                else:
-                    self.series[tf] = data
-                    self.series_ts[tf] = time.time()
-                    self.errors.discard(tf)
-                if self.tf == tf:
-                    self.render()
+                try:
+                    self._handle_result(tf, data)
+                except Exception:
+                    log.exception("sonuç işlenemedi: %r", tf)
         except queue.Empty:
             pass
-        self.app.root.after(200, self._poll_results)
+        if self._closed:
+            return
+        try:
+            self._poll_after = self.app.root.after(200, self._poll_results)
+        except tk.TclError:
+            pass
 
         # ---------- news rail ----------
 
@@ -385,9 +404,12 @@ class DetailPanel:
         old_company = self.news_company_only
         self.news_company_only = bool(self.app.cfg.get("news_company_only", False))
         if old_company != self.news_company_only:
+            # uçuşta olan bayat sonuç artık düşürülür
+            self._news_gen = getattr(self, "_news_gen", 0) + 1
             self.news_items = []
             self.news_ts = 0.0
             self.news_error = False
+            self.news_loading = False
         self.news_density = (
             self.app.cfg.get("news_density")
             if self.app.cfg.get("news_density") in ("comfortable", "compact")
@@ -430,12 +452,14 @@ class DetailPanel:
         self.news_loading = True
         self.news_error = False
         self.render()
+        gen = getattr(self, "_news_gen", 0)
+        company_only = self.news_company_only
         self._news_thread = threading.Thread(
-            target=self._fetch_news_worker, daemon=True
+            target=self._fetch_news_worker, args=(gen, company_only), daemon=True
         )
         self._news_thread.start()
 
-    def _fetch_news_worker(self) -> None:
+    def _fetch_news_worker(self, gen: int, company_only: bool) -> None:
         info = self.app.last.get(self.symbol) or {}
         name = info.get("name") or ""
         language = self.app.cfg.get("language", "tr")
@@ -445,12 +469,12 @@ class DetailPanel:
                 name,
                 self._news_profile(),
                 language,
-                company_only=self.news_company_only,
+                company_only=company_only,
             )
         except Exception:
             result = None
         try:
-            self._res.put(("news", result))
+            self._res.put((("news", gen), result))
         except Exception:
             pass
 
@@ -747,6 +771,15 @@ class DetailPanel:
         if self._closed:
             return
         self._closed = True
+        # Bekleyen zamanlayıcıları iptal et: kapalı panelde işlem yapılmasın
+        for attr in ("_poll_after", "_news_after"):
+            aid = getattr(self, attr, None)
+            if aid is not None:
+                try:
+                    self.app.root.after_cancel(aid)
+                except (tk.TclError, AttributeError):
+                    pass
+                setattr(self, attr, None)
         fund_dlg = getattr(self, "_fund_dialog", None)
         if fund_dlg is not None:
             try:
@@ -886,9 +919,8 @@ class DetailPanel:
         candle = self.mode == "candle" and len(ohlc) > 1
         log = bool(self.log_var.get()) and spark and all(v and v > 0 for v in spark)
         if candle:
-            candles = downsample_ohlc(ohlc, 70)
+            candles, plot_stamps = downsample_ohlc_with_times(ohlc, stamps, 70)
             plot_spark = [x[3] for x in candles]
-            plot_stamps = []
             raw_lo = min(x[2] for x in candles)
             raw_hi = max(x[1] for x in candles)
         else:
@@ -1044,7 +1076,7 @@ class DetailPanel:
         data = self.bench.get(key)
         if not p or not data:
             return
-        closes = list(data.get("closes") or [])
+        closes = [v for v in (data.get("closes") or []) if v is not None]
         zoom = self.zoom.get(self.tf)
         if zoom and len(closes) > 3:
             bounds = zoom_bounds(len(closes), zoom[0], zoom[1])
@@ -1100,7 +1132,9 @@ class DetailPanel:
         for label, ts, color in sorted(markers, key=lambda item: item[1]):
             if ts < lo_ts - tolerance or ts > hi_ts + tolerance:
                 continue
-            idx = min(range(len(stamps)), key=lambda i: abs(stamps[i] - ts))
+            pos = bisect.bisect_left(stamps, ts)
+            nearest = [i for i in (pos, pos - 1) if 0 <= i < len(stamps)]
+            idx = min(nearest, key=lambda i: abs(stamps[i] - ts))
             if abs(stamps[idx] - ts) > tolerance:
                 continue
             x = pad + (x2 - pad) * idx / float(max(1, len(stamps) - 1))
@@ -1848,7 +1882,8 @@ class DetailPanel:
         detail_news_ui.draw_news(self, x1, x2, H)
 
     def _open_news(self, url: str) -> None:
-        if not url:
+        # Yalnızca web şemaları: beslemeden javascript:/file: gelmesin
+        if not url or not url.startswith(("http://", "https://")):
             return
         try:
             webbrowser.open(url)

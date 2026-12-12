@@ -1201,3 +1201,42 @@ Son doğrulama: 361 unittest OK (Tk gürültü sayacı 0/0), UI smoke 11/11, UI 
 Ruff OK, mypy 28 kaynak dosyada temiz, compile/diff-check/YAML parse OK. One-file
 derleme tamamlandı ve frozen smoke A/B/C senaryoları OK. Canlı tek seferlik AAPL
 quoteSummary doğrulaması sektör/endüstri dahil veri döndürdü (periodik istek yok).
+
+## Review hardening turu 2 (2026-12-12 çalışma ağacı)
+
+İkinci kod incelemesi bulguları düzeltildi:
+
+- `DetailPanel._poll_results` artık `_handle_result` ile sonuç başına try/except
+  uygular; tek bir bozuk sonuç poll döngüsünü öldürmez. Seri verisi
+  `dict + closes` doğrulaması olmadan cache'e yazılmaz; kapanmış panelde
+  `after` yeniden planlanmaz ve `TclError` yutulur.
+- Haber tercih değişimi (`company_only`) `_news_gen` sayacı artırır; eski
+  nesilden gelen iş parçacığı sonuçları düşürülür. Boş ama geçerli sonuç
+  "haber yok", `None`/bozuk sonuç hata durumu olarak ayrışır (eski veri korunur).
+- `close()` bekleyen `_poll_after`/`_news_after` zamanlayıcılarını iptal eder.
+- Mum grafiği hover'ı artık tarih/saat gösterir: `chart_math.downsample_ohlc_with_times`
+  indirgeme kovalarının zaman damgalarını korur (eski `downsample_ohlc` imzası değişmedi).
+- Benchmark çizimi `None` kapanışları filtreler; temettü/bölünme işareti araması
+  `bisect` ile O(log n).
+- `_open_news` yalnızca `http(s)` şemalarını açar.
+- Haber rayında başlıksız ilk öğe sonrası görünen ilk öğe doğru "lead" stili alır
+  (görünür indeks sayacı).
+- Komut paleti: aynı satıra tekrar hover yeniden render tetiklemez; boş sonuçta
+  Down tuşu seçimi -1'e indirmez.
+- `DetailPanel` Tk değişkenleri panel penceresine bağlanır; kullanılmayan
+  `_closing` ve PIL importları temizlendi.
+- i18n eksikleri: "Grafiği sıfırla", "Karşılaştırma hedefi", "Log ölçek",
+  "Pozisyonlar…", "Dağılım…", "Miktarı gizle", "1 saat sustur", "Susturmayı
+  kaldır", "Mor", "Portföy pozisyonları", "Sembol ekle / çıkar" + dinamik
+  desenler (`Endeks (%s)`, `Endeksle karşılaştır (%s)`, `%s detay`,
+  `Temel veriler · %s`, `Sil:`, `Hedef:`, `Not:`, `son kapanış`).
+- UI smoke `_app()` artık `fetch_loop`'u örnek özniteliğiyle gölgeler — duman
+  testi ağ isteği başlatmaz; palette testi adlandırması düzeltildi.
+
+Gözden geçirme sırasında iki bulgu yanlış pozitif çıktı ve bilinçli olarak
+uygulanmadı: Tk olayları üst widget'a yayılmadığı için palette çift-çalıştırma
+yok ve `<Destroy>`/`<Escape>` `"break"` eksikliği kök bağlama ulaşmıyor
+(`bindtags` doğrulandı). `#ffffff` aksan üstü metin rengi bilinçli sabit —
+`dialogs.py` ile aynı konvansiyon, açık temada kontrastı korur.
+
+Doğrulama: 361 unittest OK, ruff OK, mypy 28 dosyada temiz.

@@ -17,6 +17,9 @@ import stock_widget as sw  # noqa: E402
 
 def _app():
     app = sw.StockWidget.__new__(sw.StockWidget)
+    # Duman testi ağa çıkmasın: örnek özniteliği metodu gölgeler ve
+    # __init__ içindeki Thread(target=self.fetch_loop) hiç-op alır.
+    app.fetch_loop = lambda: None  # type: ignore[method-assign]
     sw.StockWidget.__init__(app)
     app.cfg["symbols"] = ["AAPL", "MSFT", "NVDA"]
     app.last = {
@@ -125,7 +128,7 @@ class UiSmokeTest(unittest.TestCase):
         self.assertTrue(sw.CHART_PALETTE)
         self.assertGreaterEqual(len(sw.CHART_PALETTE), 5)
 
-    def test_command_palette_opens_and_filters(self):
+    def test_command_palette_opens_and_toggles(self):
         dlg = self.app.toggle_command_palette()
         self.assertIsNotNone(dlg)
         self.pump()
