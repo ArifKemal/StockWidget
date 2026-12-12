@@ -16,9 +16,9 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -120,22 +120,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Manifest üretimi başarısız" }
 
       - name: Yapı kanıtı — tek dosya exe
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: StockWidget-${{ env.APP_VERSION }}.exe
 
       - name: Yapı kanıtı — portatif ZIP
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: StockWidget-${{ env.APP_VERSION }}-portable.zip
 
       - name: Yapı kanıtı — kurulum paketi
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: Output/StockWidget-${{ env.APP_VERSION }}-setup.exe
 
       - name: GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: StockWidget ${{ env.APP_VERSION }}
           generate_release_notes: true

@@ -19,10 +19,13 @@ import config_store
 import data_parse
 import data_sources
 import formatting
+import fundamentals
+import fundamentals_ui
 import market_time
 import net
 import portfolio_logic
 import quotes
+import rendering
 import stock_widget as sw
 import symbol_list
 import widget_features
@@ -2008,6 +2011,154 @@ class PortfolioExtraTest(unittest.TestCase):
     def test_csv_empty_portfolio(self):
         self.assertEqual(sw.portfolio_csv_rows({}, {}), [])
 
+    def test_parse_portfolio_csv_text_roundtrip(self):
+        text = (
+            "Sembol;Adet;Ortalama;Hedef;Not;ParaBirimi;Fiyat;Deger\n"
+            "AAPL;2;100;150;uzun vade;USD;120;240\n"
+            "MSFT;1,5;200,25;;'=dikkat;USD;210;315\n"
+            "\n"
+            "TOPLAM;;;;;;;\n"
+        )
+        out = sw.parse_portfolio_csv_text(text)
+        self.assertEqual(out["errors"], [])
+        self.assertEqual(out["positions"]["AAPL"], {
+            "qty": 2.0, "avg": 100.0, "target": 150.0,
+            "note": "uzun vade", "currency": "USD"})
+        self.assertEqual(out["positions"]["MSFT"], {
+            "qty": 1.5, "avg": 200.25, "note": "=dikkat",
+            "currency": "USD"})
+
+    def test_parse_portfolio_csv_text_reports_bad_rows(self):
+        text = (
+            "Sembol;Adet;Ortalama;Hedef;Not\n"
+            "AAPL;2;100;150;ok\n"
+            "AAPL;3;101;;yinelenen\n"
+            "###;1;10;;\n"
+            "MSFT;0;10;;\n"
+            "NVDA;1;-1;;\n"
+            "GOOGL;1;10;-5;;\n"
+        )
+        out = sw.parse_portfolio_csv_text(text)
+        self.assertEqual(list(out["positions"]), ["AAPL"])
+        joined = "\n".join(out["errors"])
+        self.assertIn("yineleniyor", joined)
+        self.assertIn("geçersiz sembol", joined)
+        self.assertIn("geçersiz adet", joined)
+        self.assertIn("geçersiz ortalama", joined)
+        self.assertIn("geçersiz hedef", joined)
+
+    def test_parse_portfolio_csv_rejects_bad_currency_and_magnitude(self):
+        text = (
+            "Sembol;Adet;Ortalama;Hedef;Not;ParaBirimi\n"
+            "AAPL;2;100;;ok;U$D\n"
+            "MSFT;1e13;10;;ok;USD\n"
+            "NVDA;1;1e13;;ok;USD\n"
+            "GOOGL;1;10;1e13;ok;USD\n"
+            "AMZN;1;10;;ok;USD\n"
+        )
+        out = sw.parse_portfolio_csv_text(text)
+        self.assertEqual(list(out["positions"]), ["AMZN"])
+        joined = "\n".join(out["errors"])
+        self.assertIn("geçersiz para birimi", joined)
+        self.assertIn("sayı sınırı aşıldı", joined)
+        self.assertIn("geçersiz hedef", joined)
+
+    def test_clean_positions_rejects_extreme_magnitude(self):
+        out = sw.clean_positions({
+            "AAPL": {"qty": 1e13, "avg": 10},
+            "MSFT": {"qty": 1, "avg": 1e13},
+            "NVDA": {"qty": 1, "avg": 10, "target": 1e13},
+        })
+        self.assertNotIn("AAPL", out)
+        self.assertNotIn("MSFT", out)
+        self.assertNotIn("target", out["NVDA"])
+
+    def test_import_portfolio_csv_merges_and_adds_symbols(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = {
+            "symbols": ["AAPL"],
+            "positions": {"AAPL": {"qty": 2, "avg": 100}},
+        }
+        app.root = object()
+        app.build_ui = mock.Mock()
+        app._restore_position = mock.Mock()
+        app.open_portfolio_editor = mock.Mock()
+        app.wake = threading.Event()
+        app._force_refresh = False
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "portfoy.csv")
+            with open(path, "w", encoding="utf-8-sig", newline="") as f:
+                f.write(
+                    "Sembol;Adet;Ortalama;Hedef;Not\n"
+                    "AAPL;4;110;150;güncel\n"
+                    "MSFT;1,5;200,25;;yeni\n"
+                )
+            with mock.patch.object(sw.filedialog, "askopenfilename",
+                                   return_value=path), \
+                    mock.patch.object(sw.messagebox, "askyesno",
+                                      return_value=True), \
+                    mock.patch.object(sw.messagebox, "showinfo"), \
+                    mock.patch.object(sw, "save_config",
+                                      return_value=True) as save_mock:
+                app.import_portfolio_csv()
+        positions = app.cfg["positions"]
+        self.assertEqual(positions["AAPL"], {
+            "qty": 4.0, "avg": 110.0, "target": 150.0,
+            "note": "güncel"})
+        self.assertEqual(positions["MSFT"], {"qty": 1.5, "avg": 200.25,
+                                             "note": "yeni"})
+        self.assertEqual(app.cfg["symbols"], ["AAPL", "MSFT"])
+        save_mock.assert_called_once_with(app.cfg)
+        app.build_ui.assert_called_once_with()
+        app._restore_position.assert_called_once_with()
+        self.assertTrue(app.wake.is_set())
+
+    def test_import_portfolio_csv_cancel_leaves_config(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        before_positions = {"AAPL": {"qty": 2, "avg": 100}}
+        app.cfg = {"symbols": ["AAPL"], "positions": dict(before_positions)}
+        app.root = object()
+        app.build_ui = mock.Mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "portfoy.csv")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Sembol;Adet;Ortalama\nAAPL;4;110\n")
+            with mock.patch.object(sw.filedialog, "askopenfilename",
+                                   return_value=path), \
+                    mock.patch.object(sw.messagebox, "askyesno",
+                                      return_value=False), \
+                    mock.patch.object(sw, "save_config") as save_mock:
+                app.import_portfolio_csv()
+        self.assertEqual(app.cfg["positions"], before_positions)
+        save_mock.assert_not_called()
+        app.build_ui.assert_not_called()
+
+    def test_import_portfolio_csv_respects_symbol_limit(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        symbols = ["AAPL"] + ["S%02d" % n for n in range(19)]
+        app.cfg = {"symbols": symbols,
+                   "positions": {"AAPL": {"qty": 2, "avg": 100}}}
+        app.root = object()
+        app.build_ui = mock.Mock()
+        app._restore_position = mock.Mock()
+        app.wake = threading.Event()
+        app._force_refresh = False
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "portfoy.csv")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Sembol;Adet;Ortalama\nAAPL;4;110\nMSFT;1;200\n")
+            with mock.patch.object(sw.filedialog, "askopenfilename",
+                                   return_value=path), \
+                    mock.patch.object(sw.messagebox, "askyesno",
+                                      return_value=True), \
+                    mock.patch.object(sw.messagebox, "showinfo"), \
+                    mock.patch.object(sw, "save_config", return_value=True):
+                app.import_portfolio_csv()
+        self.assertEqual(app.cfg["positions"]["AAPL"],
+                         {"qty": 4.0, "avg": 110.0})
+        self.assertNotIn("MSFT", app.cfg["positions"])
+        self.assertEqual(app.cfg["symbols"], symbols)
+
     def test_hidden_portfolio_amount_is_masked(self):
         app = sw.StockWidget.__new__(sw.StockWidget)
         app.cfg = {"positions": {"AAPL": {"qty": 2, "avg": 100}},
@@ -2522,6 +2673,323 @@ class ChartAlarmTest(unittest.TestCase):
         self.assertEqual(app.cfg["alarms"], {})
 
 
+class FundamentalsTest(unittest.TestCase):
+    def test_parse_quote_response(self):
+        payload = {"quoteResponse": {"result": [{
+            "symbol": "AAPL", "longName": "Apple Inc.", "currency": "USD",
+            "trailingPE": 25.5, "forwardPE": 22.1,
+            "marketCap": 2500000000000, "dividendYield": 0.5,
+            "beta": 1.2}]}}
+        out = sw.parse_fundamentals(payload, "AAPL")
+        self.assertEqual(out["pe"], 25.5)
+        self.assertEqual(out["market_cap"], 2500000000000)
+        self.assertEqual(out["dividend_yield"], 0.005)
+        self.assertEqual(sw.compact_number(out["market_cap"], "USD"), "USD 2,5Tn")
+
+    def test_parse_quote_response_dividend_yield_is_percent_points(self):
+        payload = {"quoteResponse": {"result": [{
+            "symbol": "AAPL", "marketCap": 1e9, "dividendYield": 0.31}]}}
+        out = sw.parse_fundamentals(payload, "AAPL")
+        self.assertAlmostEqual(out["dividend_yield"], 0.0031)
+
+    def test_parse_quote_summary_raw_fields(self):
+        payload = {"quoteSummary": {"result": [{
+            "summaryDetail": {
+                "trailingPE": {"raw": 20}, "forwardPE": {"raw": 18},
+                "marketCap": {"raw": 2e9}, "dividendYield": {"raw": 0.02},
+                "beta": {"raw": 0.8}},
+            "price": {"currency": "USD", "longName": "Example"},
+            "assetProfile": {"sector": "Technology", "industry": "Software"},
+        }]}}
+        out = sw.parse_fundamentals(payload, "XXX")
+        self.assertEqual(out["pe"], 20.0)
+        self.assertEqual(out["dividend_yield"], 0.02)
+        self.assertEqual(out["sector"], "Technology")
+
+    def test_parse_quote_summary_tolerates_malformed_price(self):
+        payload = {"quoteSummary": {"result": [{
+            "price": "broken",
+            "summaryDetail": {"trailingPE": {"raw": 10}},
+        }]}}
+        out = sw.parse_fundamentals(payload, "AAPL")
+        self.assertIsNotNone(out)
+        self.assertEqual(out["currency"], "")
+        self.assertEqual(out["pe"], 10.0)
+
+    def test_fundamentals_worker_puts_result_on_panel_queue(self):
+        panel = type("Panel", (), {})()
+        panel.symbol = "AAPL"
+        panel._res = queue.Queue()
+        with mock.patch.object(sw, "fetch_fundamentals",
+                               return_value={"pe": 10.0}):
+            fundamentals_ui.fetch_fundamentals_worker(panel)
+        kind, data = panel._res.get_nowait()
+        self.assertEqual(kind, "fundamentals")
+        self.assertEqual(data["pe"], 10.0)
+
+    def test_fetch_fundamentals_uses_cache(self):
+        class Resp:
+            status_code = 200
+            def raise_for_status(self):
+                pass
+            def json(self):
+                return {"quoteSummary": {"result": [{
+                    "price": {"symbol": "AAPL", "currency": "USD"},
+                    "summaryDetail": {
+                        "trailingPE": {"raw": 10},
+                        "marketCap": {"raw": 1e9},
+                        "dividendYield": {"raw": 0.0001},
+                    },
+                    "assetProfile": {"sector": "Technology", "industry": "Hardware"},
+                }]}}
+        sw._FUNDAMENTALS_CACHE.clear()
+        sw._FUNDAMENTALS_FAIL_CACHE.clear()
+        with (
+            mock.patch.object(sw, "yahoo_crumb", return_value="crumb+"),
+            mock.patch.object(sw, "_http_get", return_value=Resp()) as get,
+        ):
+            first = sw.fetch_fundamentals("AAPL")
+            second = sw.fetch_fundamentals("AAPL")
+        self.assertEqual(first, second)
+        self.assertEqual(first["sector"], "Technology")
+        self.assertEqual(first["dividend_yield"], 0.0001)
+        self.assertEqual(get.call_count, 1)
+        url = get.call_args.args[0]
+        self.assertIn("/v10/finance/quoteSummary/AAPL?", url)
+        self.assertIn("crumb=crumb%2B", url)
+        self.assertIn("assetProfile", url)
+
+    def test_fetch_fundamentals_negative_cache(self):
+        sw._FUNDAMENTALS_CACHE.clear()
+        sw._FUNDAMENTALS_FAIL_CACHE.clear()
+        with (
+            mock.patch.object(sw, "yahoo_crumb", side_effect=OSError("down")),
+            mock.patch.object(sw, "_http_get") as get,
+        ):
+            self.assertRaises(OSError, sw.fetch_fundamentals, "FAIL")
+            self.assertRaises(ValueError, sw.fetch_fundamentals, "FAIL")
+        get.assert_not_called()
+
+
+class PortfolioDepthCoreTest(unittest.TestCase):
+    def test_normalize_portfolio_extras(self):
+        raw = dict(sw.SETTINGS_DEFAULTS)
+        raw.update({
+            "cash": {"usd": 100.5, "TRY": -20, "bad currency": 5},
+            "dividends": [
+                {"date": "2026-01-10", "symbol": "aapl", "amount": 2.5,
+                 "currency": "usd", "note": "  üç aylık  "},
+                {"date": "bad", "amount": 2, "currency": "USD"},
+                {"date": "2026-01-11", "amount": -1, "currency": "USD"},
+            ],
+            "realized": [
+                {"date": "2026-01-12", "symbol": "MSFT", "amount": -30,
+                 "currency": "USD"},
+            ],
+        })
+        cfg = sw.normalize_config(raw, sw.PALETTES)
+        self.assertEqual(cfg["cash"], {"USD": 100.5, "TRY": -20.0})
+        self.assertEqual(len(cfg["dividends"]), 1)
+        self.assertEqual(cfg["dividends"][0]["symbol"], "AAPL")
+        self.assertEqual(cfg["dividends"][0]["note"], "üç aylık")
+        self.assertEqual(cfg["realized"][0]["amount"], -30.0)
+
+    def test_position_currency_and_extras_totals(self):
+        rec = {"qty": 1, "avg": 10, "currency": "EUR"}
+        self.assertEqual(sw.position_currency(rec, {"currency": "USD"}), "EUR")
+        self.assertEqual(sw.position_currency({"qty": 1}, {"currency": "TRY"}), "TRY")
+        totals = sw.portfolio_extras_totals(
+            {"USD": 100, "TRY": 50},
+            [{"amount": 5, "currency": "USD", "date": "2026-01-01"}],
+            [{"amount": -20, "currency": "USD", "date": "2026-01-02"}])
+        self.assertEqual(totals["USD"]["cash"], 100)
+        self.assertEqual(totals["USD"]["dividends"], 5)
+        self.assertEqual(totals["USD"]["realized"], -20)
+        self.assertEqual(totals["USD"]["total"], 85)
+        self.assertEqual(totals["TRY"]["total"], 50)
+
+    def test_portfolio_csv_import_preserves_currency_column(self):
+        text = "Sembol;Adet;Ortalama;Hedef;Not;ParaBirimi\nAAPL;2;100;;x;EUR\n"
+        parsed = sw.parse_portfolio_csv_text(text)
+        self.assertEqual(parsed["positions"]["AAPL"]["currency"], "EUR")
+
+    def test_portfolio_totals_use_explicit_currency(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = dict(sw.SETTINGS_DEFAULTS)
+        app.cfg["positions"] = {
+            "AAA": {"qty": 2, "avg": 10, "currency": "EUR"}}
+        app.cfg["extended_hours"] = True
+        app.last = {"AAA": {"price": 12.0, "prev_close": 10.0,
+                            "currency": "USD"}}
+        groups = app._portfolio_by_currency()
+        self.assertIn("EUR", groups)
+        self.assertNotIn("USD", groups)
+        self.assertEqual(groups["EUR"]["value"], 24.0)
+
+
+class BackupTest(unittest.TestCase):
+    def test_backup_payload_roundtrip(self):
+        cfg = dict(sw.SETTINGS_DEFAULTS)
+        cfg.update({
+            "symbols": ["AAPL", "MSFT"],
+            "positions": {"AAPL": {"qty": 2, "avg": 100}},
+            "alarms": {"AAPL": {"above": 200}},
+            "watchlists": {"ana": ["AAPL"]},
+        })
+        hist = [{"date": "2026-12-01", "ts": 1,
+                 "totals": {"USD": {"value": 220, "cost": 200, "day": 3}}}]
+        alarms = [{"ts": 2, "message": "AAPL üzerine çıktı"}]
+        stats = {"date": datetime.date.today().isoformat(),
+                 "counts": {"yahoo": 3}, "last_429": None}
+        payload = sw.build_backup_payload(
+            cfg, hist, alarms, stats, app_version="1.5.3", now=1700000000)
+        parsed, error = sw.parse_backup_payload(payload, sw.PALETTES)
+        self.assertIsNone(error)
+        self.assertEqual(parsed["config"]["positions"]["AAPL"]["qty"], 2)
+        self.assertEqual(parsed["history"][0]["totals"]["USD"]["value"], 220)
+        self.assertEqual(parsed["alarm_history"][0]["message"],
+                         "AAPL üzerine çıktı")
+        self.assertEqual(parsed["api_stats"]["counts"]["yahoo"], 3)
+        self.assertEqual(parsed["app_version"], "1.5.3")
+
+    def test_backup_payload_rejects_wrong_file(self):
+        parsed, error = sw.parse_backup_payload({"app": "other"}, sw.PALETTES)
+        self.assertIsNone(parsed)
+        self.assertIn("StockWidget", error)
+        payload = sw.build_backup_payload(dict(sw.SETTINGS_DEFAULTS))
+        payload["backup_version"] = 99
+        parsed, error = sw.parse_backup_payload(payload, sw.PALETTES)
+        self.assertIsNone(parsed)
+        self.assertIn("yedek sürümü", error)
+
+    def test_restore_backup_applies_state_and_writes_safety_copy(self):
+        cfg = dict(sw.SETTINGS_DEFAULTS)
+        cfg.update({
+            "symbols": ["MSFT"],
+            "positions": {"MSFT": {"qty": 3, "avg": 200}},
+            "alarms": {}, "symbol_groups": {}, "symbol_colors": {},
+            "watchlists": {},
+        })
+        hist = [{"date": "2026-12-01", "ts": 1,
+                 "totals": {"USD": {"value": 600, "cost": 600, "day": 0}}}]
+        payload = sw.build_backup_payload(
+            cfg, hist, [{"ts": 2, "message": "alarm"}],
+            app_version="1.5.3")
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = dict(sw.SETTINGS_DEFAULTS)
+        app.history = []
+        app.alarm_history = []
+        app._api_stats = None
+        app._alarm_state = {"MSFT": {"above": True}}
+        app._alarm_msg = "stale"
+        app.root = object()
+        app.build_ui = mock.Mock()
+        app._restore_position = mock.Mock()
+        app._refresh_settings = mock.Mock()
+        app.wake = threading.Event()
+        app._force_refresh = False
+        with tempfile.TemporaryDirectory() as tmp:
+            backup_path = os.path.join(tmp, "backup.json")
+            with open(backup_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            patches = [
+                mock.patch.object(sw, "DATA_DIR", tmp),
+                mock.patch.object(sw, "CONFIG_FILE",
+                                  os.path.join(tmp, "config.json")),
+                mock.patch.object(sw, "HISTORY_FILE",
+                                  os.path.join(tmp, "portfolio-history.json")),
+                mock.patch.object(sw, "ALARM_HISTORY_FILE",
+                                  os.path.join(tmp, "alarm-history.json")),
+                mock.patch.object(sw, "API_STATS_FILE",
+                                  os.path.join(tmp, "api_stats.json")),
+                mock.patch.object(sw.filedialog, "askopenfilename",
+                                  return_value=backup_path),
+                mock.patch.object(sw.messagebox, "askyesno", return_value=True),
+                mock.patch.object(sw.messagebox, "showinfo"),
+            ]
+            with patches[0], patches[1], patches[2], patches[3], patches[4], \
+                    patches[5], patches[6], patches[7]:
+                app.restore_backup()
+                safety = [name for name in os.listdir(tmp)
+                          if name.startswith("backup-before-restore-")]
+                self.assertEqual(len(safety), 1)
+                self.assertTrue(os.path.exists(os.path.join(tmp, "config.json")))
+        self.assertEqual(app.cfg["symbols"], ["MSFT"])
+        self.assertEqual(app.cfg["positions"]["MSFT"]["qty"], 3)
+        self.assertEqual(app.history[0]["totals"]["USD"]["value"], 600)
+        self.assertEqual(app.alarm_history[0]["message"], "alarm")
+        self.assertEqual(app._alarm_state, {})
+        self.assertEqual(app._alarm_msg, "")
+        app.build_ui.assert_called_once_with()
+        self.assertTrue(app.wake.is_set())
+
+    def test_restore_config_failure_does_not_write_histories(self):
+        payload = sw.build_backup_payload(dict(sw.SETTINGS_DEFAULTS))
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.cfg = dict(sw.SETTINGS_DEFAULTS)
+        app.root = object()
+        with tempfile.TemporaryDirectory() as tmp:
+            backup_path = os.path.join(tmp, "backup.json")
+            with open(backup_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            with (
+                mock.patch.object(sw, "DATA_DIR", tmp),
+                mock.patch.object(sw, "CONFIG_FILE", os.path.join(tmp, "config.json")),
+                mock.patch.object(sw, "write_config_file", return_value=False),
+                mock.patch.object(sw, "save_history_file") as hist_mock,
+                mock.patch.object(sw, "save_alarm_history_file") as alarm_mock,
+                mock.patch.object(sw.filedialog, "askopenfilename", return_value=backup_path),
+                mock.patch.object(sw.messagebox, "askyesno", return_value=True),
+                mock.patch.object(sw.messagebox, "showwarning"),
+            ):
+                app.restore_backup()
+        hist_mock.assert_not_called()
+        alarm_mock.assert_not_called()
+
+    def test_backup_metadata_is_validated(self):
+        payload = sw.build_backup_payload(dict(sw.SETTINGS_DEFAULTS))
+        payload["created_at"] = "not-a-date" + "x" * 500
+        payload["app_version"] = "1" * 100
+        parsed, error = sw.parse_backup_payload(payload, sw.PALETTES)
+        self.assertIsNone(error)
+        self.assertEqual(parsed["created_at"], "")
+        self.assertEqual(len(parsed["app_version"]), 40)
+
+    def test_restore_backup_deep_json_does_not_crash(self):
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        app.root = object()
+        with tempfile.TemporaryDirectory() as tmp:
+            backup_path = os.path.join(tmp, "backup.json")
+            with open(backup_path, "w", encoding="utf-8") as f:
+                f.write("[" * 3000 + "]" * 3000)
+            with (
+                mock.patch.object(sw.filedialog, "askopenfilename", return_value=backup_path),
+                mock.patch.object(sw.messagebox, "showwarning") as warn,
+            ):
+                app.restore_backup()
+        warn.assert_called_once()
+
+    def test_restore_backup_cancel_leaves_state(self):
+        payload = sw.build_backup_payload(dict(sw.SETTINGS_DEFAULTS))
+        app = sw.StockWidget.__new__(sw.StockWidget)
+        before = dict(sw.SETTINGS_DEFAULTS)
+        before["symbols"] = ["AAPL"]
+        app.cfg = dict(before)
+        app.root = object()
+        with tempfile.TemporaryDirectory() as tmp:
+            backup_path = os.path.join(tmp, "backup.json")
+            with open(backup_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            with mock.patch.object(sw.filedialog, "askopenfilename",
+                                   return_value=backup_path), \
+                    mock.patch.object(sw.messagebox, "askyesno",
+                                      return_value=False), \
+                    mock.patch.object(sw, "write_config_file") as write_mock:
+                app.restore_backup()
+        self.assertEqual(app.cfg, before)
+        write_mock.assert_not_called()
+
+
 class I18nTest(unittest.TestCase):
     def tearDown(self):
         sw.i18n.set_language("tr")
@@ -2545,6 +3013,9 @@ class I18nTest(unittest.TestCase):
             sw.T("Takip listesi boş.\nSağ tık → Sembol ekle ile başla."),
             "Watchlist is empty.\nRight-click → Add symbol to start.")
         self.assertEqual(sw.T("Devam edilsin mi?"), "Continue?")
+        self.assertEqual(sw.T("CSV içe aktar"), "Import CSV")
+        self.assertEqual(sw.T("3 pozisyon bulundu: 2 yeni, 1 güncellenecek."),
+                         "3 positions found: 2 new, 1 will be updated.")
         self.assertEqual(
             sw.T("Alarmlar ve sembol grupları da silinir."),
             "Alarms and symbol groups will also be deleted.")
@@ -3229,12 +3700,18 @@ class ModuleBoundaryTest(unittest.TestCase):
         self.assertIs(sw.normalize_config, config_store.normalize_config)
         self.assertIs(sw.evaluate_alarm, portfolio_logic.evaluate_alarm)
         self.assertIs(sw.portfolio_csv_rows, portfolio_logic.portfolio_csv_rows)
+        self.assertIs(sw.parse_portfolio_csv_text,
+                      portfolio_logic.parse_portfolio_csv_text)
         self.assertIs(sw.fmt_money, formatting.fmt_money)
+        self.assertIs(sw.parse_fundamentals, fundamentals.parse_fundamentals)
+        self.assertIs(sw.compact_number, fundamentals.compact_number)
+        self.assertIs(sw.render_spark, rendering.render_spark)
+        self.assertIs(sw.render_candles, rendering.render_candles)
 
     def test_pure_modules_do_not_import_tkinter(self):
         modules = (chart_math, config_store, data_parse, data_sources,
-                   formatting, market_time, net, portfolio_logic, quotes,
-                   symbol_list, widget_features, win32_screen)
+                   formatting, fundamentals, market_time, net, portfolio_logic,
+                   quotes, rendering, symbol_list, widget_features, win32_screen)
         for module in modules:
             with open(module.__file__, encoding="utf-8") as f:
                 source = f.read().lower()
@@ -3341,6 +3818,35 @@ class ExtractionRegressionTest(unittest.TestCase):
         self.assertEqual(portfolio_logic.csv_safe_text("+1+1"), "'+1+1")
         self.assertEqual(portfolio_logic.csv_safe_text("normal"), "normal")
 
+    def test_release_tk_variables_reaches_detail_style_children(self):
+        root = sw.tk.Tk()
+        root.withdraw()
+        class Child:
+            pass
+        class Owner:
+            pass
+        owner = Owner()
+        owner.child = Child()
+        owner.child.var = sw.tk.StringVar(master=root, value="x")
+        try:
+            sw.release_tk_variables(owner)
+            self.assertIsNone(owner.child.var)
+        finally:
+            sw.cancel_after_events(root)
+            root.destroy()
+
+    def test_cancel_after_events_drains_pending_timers(self):
+        root = sw.tk.Tk()
+        root.withdraw()
+        try:
+            root.after(10000, lambda: None)
+            self.assertTrue(root.tk.call("after", "info"))
+            sw.cancel_after_events(root)
+            self.assertFalse(root.tk.call("after", "info"))
+        finally:
+            sw.cancel_after_events(root)
+            root.destroy()
+
     def test_startup_constructs_widget_with_screen_helpers(self):
         cfg = dict(sw.SETTINGS_DEFAULTS)
         cfg.update({"symbols": [], "positions": {}, "alarms": {},
@@ -3357,6 +3863,8 @@ class ExtractionRegressionTest(unittest.TestCase):
                 self.assertTrue(app.root.winfo_exists())
             finally:
                 app.stop_flag.set()
+                sw.cancel_after_events(app.root)
+                sw.release_tk_variables(app)
                 app.root.destroy()
 
 

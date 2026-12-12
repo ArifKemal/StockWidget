@@ -292,6 +292,82 @@ _DIRECT: dict[str, str] = {
     "Ses": "Sound",
     "Tek satır kayan yazı; liste görünümünü kapatır":
         "Single-line scrolling tape; replaces the list view",
+    "CSV içe aktar": "Import CSV",
+    "CSV dışa aktar": "Export CSV",
+    "Portföyü CSV'den içe aktar": "Import portfolio from CSV",
+    "CSV okunamadı:": "Could not read CSV:",
+    "CSV çok büyük; en fazla 1 MB destekleniyor.":
+        "CSV is too large; up to 1 MB is supported.",
+    "CSV metni UTF-8 veya Windows-1254 değil.":
+        "CSV text is not UTF-8 or Windows-1254.",
+    "CSV içinde içe aktarılacak geçerli pozisyon yok.":
+        "No valid positions to import in the CSV.",
+    "İçe aktarılacak pozisyonlar sembol sınırına takıldı.":
+        "Positions to import hit the symbol limit.",
+    "CSV içe aktarılsın mı?": "Import CSV?",
+    "Atlanan satırlar:": "Skipped rows:",
+    "Mevcut diğer pozisyonlar korunur.":
+        "Other existing positions are kept.",
+    "Yedek": "Backup",
+    "Yedekle / geri yükle": "Backup / restore",
+    "Tam kullanıcı verisi; snapshot hariç":
+        "Full user data; excludes snapshot cache",
+    "Yedekle": "Back up",
+    "Geri yükle": "Restore",
+    "StockWidget yedeği oluştur": "Create StockWidget backup",
+    "StockWidget yedeğini geri yükle": "Restore StockWidget backup",
+    "Yedek yazılamadı.": "Could not write backup.",
+    "Yedek okunamadı:": "Could not read backup:",
+    "Yedek geri yüklensin mi?": "Restore backup?",
+    "Mevcut ayarlar, portföy ve alarmlar değişir.":
+        "Current settings, portfolio and alarms will change.",
+    "Geri yüklemeden önce mevcut durumun güvenlik kopyası alınır.":
+        "A safety copy of the current state is created before restore.",
+    "Güvenlik kopyası yazılamadı; geri yükleme durdu.":
+        "Could not write safety copy; restore stopped.",
+    "Yedek geri yüklendi.": "Backup restored.",
+    "Güvenlik kopyası:": "Safety copy:",
+    "Config yüklendi; bazı tarihçe dosyaları yazılamadı.":
+        "Config restored; some history files could not be written.",
+    "Nakit/Hareket…": "Cash/Activity…",
+    "Nakit ve hareketler": "Cash and activity",
+    "Kur çevirisi yapılmaz; para birimleri ayrı kovada toplanır.":
+        "No FX conversion; currencies are totaled in separate buckets.",
+    "NAKİT": "CASH",
+    "+ Nakit satırı": "+ Cash row",
+    "TEMETTÜ / REALİZE K-Z EKLE": "ADD DIVIDEND / REALIZED P/L",
+    "Temettü": "Dividend",
+    "Realize K/Z": "Realized P/L",
+    "Tarih yyyy-aa-gg; tutar sıfır olamaz.":
+        "Date yyyy-mm-dd; amount cannot be zero.",
+    "HAREKETLER": "ACTIVITY",
+    "Henüz nakit veya hareket yok.": "No cash or activity yet.",
+    "Geçerli tarih: yyyy-aa-gg": "Valid date: yyyy-mm-dd",
+    "Geçerli sıfır olmayan tutar gir.": "Enter a valid non-zero amount.",
+    "Geçerli para birimi gir (USD, TRY…).":
+        "Enter a valid currency (USD, TRY…).",
+    "Temettü tutarı negatif olamaz.": "Dividend amount cannot be negative.",
+    "Hareket eklendi; Kaydet ile uygulanır.":
+        "Activity added; applies when you save.",
+    "Hareket silindi; Kaydet ile uygulanır.":
+        "Activity deleted; applies when you save.",
+    "Silmek için hareket seç.": "Select an activity to delete.",
+    "Seçili hareketi sil": "Delete selected activity",
+    "Nakit satırlarını kontrol et.": "Check cash rows.",
+    "Temel veriler…": "Fundamentals…",
+    "Temel veriler": "Fundamentals",
+    "Yahoo verisi; yalnızca bu panel açıldığında istenir, 6 saat önbelleklenir.":
+        "Yahoo data; requested only when this panel opens and cached for 6 hours.",
+    "F/K": "P/E",
+    "İleri F/K": "Forward P/E",
+    "Piyasa değeri": "Market cap",
+    "Temettü verimi": "Dividend yield",
+    "Sektör": "Sector",
+    "Endüstri": "Industry",
+    "Temel veri alınamadı; Yahoo bu sembol/oturum için veri vermedi.":
+        "Fundamentals unavailable; Yahoo returned no data for this symbol/session.",
+    "Kaynak Yahoo Finance · önbellek 6 saat":
+        "Source Yahoo Finance · 6-hour cache",
 }
 
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
@@ -368,6 +444,31 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^(.+) bulunamadı\. BIST hissesiyse \.IS ekle "
                 r"\(örn\. ASELS\.IS\)\.$"),
      r"\1 not found. For BIST add .IS (e.g. ASELS.IS)."),
+    (re.compile(r"^(\d+) pozisyon bulundu: (\d+) yeni, (\d+) güncellenecek\.$"),
+     r"\1 positions found: \2 new, \3 will be updated."),
+    (re.compile(r"^(\d+) sembol takip listesine eklenecek: (.+)$"),
+     r"\1 symbols will be added to the watchlist: \2"),
+    (re.compile(r"^CSV içe aktarıldı: (\d+) pozisyon\.$"),
+     r"CSV imported: \1 positions."),
+    (re.compile(r"^… ve (\d+) satır daha$"), r"… and \1 more rows"),
+    (re.compile(r"^Satır (\d+): eksik sütun$"),
+     r"Row \1: missing column"),
+    (re.compile(r"^Satır (\d+): geçersiz sembol$"),
+     r"Row \1: invalid symbol"),
+    (re.compile(r"^Satır (\d+): (.+) yineleniyor$"),
+     r"Row \1: \2 is duplicated"),
+    (re.compile(r"^Satır (\d+): (.+) için geçersiz adet$"),
+     r"Row \1: invalid quantity for \2"),
+    (re.compile(r"^Satır (\d+): (.+) için geçersiz ortalama$"),
+     r"Row \1: invalid average for \2"),
+    (re.compile(r"^Satır (\d+): (.+) için geçersiz hedef$"),
+     r"Row \1: invalid target for \2"),
+    (re.compile(r"^CSV çok uzun; ilk (\d+) veri satırı okundu$"),
+     r"CSV too long; first \1 data rows read"),
+    (re.compile(r"^(\d+) sembol (\d+) sembol sınırı nedeniyle alınmayacak: (.+)$"),
+     r"\1 symbols will be skipped because of the \2-symbol limit: \3"),
+    (re.compile(r"^(\d+) sembol, (\d+) pozisyon, (\d+) alarm yüklenecek\.$"),
+     r"\1 symbols, \2 positions, \3 alarms will be restored."),
 ]
 
 

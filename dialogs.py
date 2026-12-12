@@ -17,12 +17,11 @@ import threading
 import time
 import tkinter as tk
 from functools import partial
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from stock_widget import TkAnchor  # noqa: F401
 
-import widget_features
 from config_store import (
     MAX_SYMBOLS,
     clean_alarms,
@@ -33,8 +32,12 @@ from config_store import (
     history_series,
 )
 from formatting import fmt_money
-from portfolio_logic import display_price, portfolio_allocation
+from portfolio_logic import display_price
 from sw_types import QuoteDict  # noqa: F401
+from dialogs_cashflow import open_portfolio_cashflow_editor  # noqa: F401
+from dialogs_allocation import open_portfolio_allocation  # noqa: F401
+from dialogs_correlation import open_correlation_matrix  # noqa: F401
+from dialogs_palette import toggle_command_palette  # noqa: F401
 
 log = logging.getLogger("stockwidget")  # ana modülle aynı logger nesnesi
 
@@ -73,7 +76,7 @@ def open_settings_editor(self) -> tk.Toplevel:
     return dlg
 
 
-def _build_settings(self, dlg, center) -> None:
+def _build_settings(self, dlg: Any, center: bool) -> None:
     s = self.s
     if center:
         self._settings_scroll = (0.0, 1.0)
@@ -141,7 +144,7 @@ def _build_settings(self, dlg, center) -> None:
     right_col.grid(row=0, column=1, sticky="nsew", padx=(s(5), 0))
 
     # ---- ortak parçalar ----
-    def section(parent, title):
+    def section(parent: Any, title: str) -> Any:
         tk.Label(
             parent,
             text=title,
@@ -159,7 +162,7 @@ def _build_settings(self, dlg, center) -> None:
         card.pack(fill="x")
         return card
 
-    def add_row(card, title, hint=None, last=False):
+    def add_row(card: Any, title: str, hint: Any=None, last: Any=False) -> Any:
         row = tk.Frame(card, bg=_swm().RAISED)
         row.pack(fill="x")
         left = tk.Frame(row, bg=_swm().RAISED)
@@ -188,7 +191,7 @@ def _build_settings(self, dlg, center) -> None:
             tk.Frame(card, bg=_swm().DIVIDER, height=1).pack(fill="x", padx=s(11))
         return row, hint_lbl
 
-    def segmented(parent, options, getter, on_pick):
+    def segmented(parent: Any, options: Any, getter: Any, on_pick: Any) -> Any:
         box = tk.Frame(parent, bg=_swm().RAISED)
         cells = {}
         for label, value in options:
@@ -223,7 +226,7 @@ def _build_settings(self, dlg, center) -> None:
             line.configure(bg=_swm().ACCENT if sel else _swm().RAISED)
         return box
 
-    def switch(parent, getter, on_change):
+    def switch(parent: Any, getter: Any, on_change: Any) -> Any:
         w, h = s(30), s(16)
         cv = tk.Canvas(
             parent,
@@ -235,7 +238,7 @@ def _build_settings(self, dlg, center) -> None:
             cursor="hand2",
         )
 
-        def draw():
+        def draw() -> None:
             on = bool(getter())
             col = _swm().ACCENT if on else _swm().TRACK
             cv.delete("all")
@@ -254,7 +257,7 @@ def _build_settings(self, dlg, center) -> None:
                 outline="",
             )
 
-        def clicked(event: tk.Event | None = None):
+        def clicked(event: tk.Event | None = None) -> None:
             on_change(not getter())
             draw()
 
@@ -262,7 +265,7 @@ def _build_settings(self, dlg, center) -> None:
         draw()
         return cv
 
-    def small_button(parent, text, command):
+    def small_button(parent: Any, text: str, command: Any) -> Any:
         return _swm().modern_button(
             parent,
             text=text,
@@ -309,7 +312,7 @@ def _build_settings(self, dlg, center) -> None:
     )
     op_val.pack(side="right", padx=(0, s(11)))
 
-    def on_opacity(val, commit):
+    def on_opacity(val: float, commit: bool) -> None:
         pct = int(round(val))
         op_val.config(text="%d%%" % pct)
         if commit:
@@ -318,7 +321,7 @@ def _build_settings(self, dlg, center) -> None:
         else:
             self._apply_opacity(pct / 100.0)
 
-    def slider(parent, value, on_change):
+    def slider(parent: Any, value: float, on_change: Any) -> Any:
         w, h = s(112), s(18)
         cv = tk.Canvas(
             parent,
@@ -334,7 +337,7 @@ def _build_settings(self, dlg, center) -> None:
         thick = max(2, s(3))
         state = {"val": float(value)}
 
-        def draw(val):
+        def draw(val: float) -> None:
             cv.delete("all")
             x1, x2 = pad, w - pad
             x = x1 + (x2 - x1) * (val - 60.0) / 40.0
@@ -356,16 +359,16 @@ def _build_settings(self, dlg, center) -> None:
                 width=max(1, s(1)),
             )
 
-        def value_at(px):
+        def value_at(px: Any) -> Any:
             frac = (px - pad) / float(w - 2 * pad)
             return 60.0 + min(1.0, max(0.0, frac)) * 40.0
 
-        def move(ev: tk.Event):
+        def move(ev: tk.Event) -> None:
             state["val"] = value_at(ev.x)
             draw(state["val"])
             on_change(state["val"], False)
 
-        def release(ev: tk.Event):
+        def release(ev: tk.Event) -> None:
             move(ev)
             on_change(state["val"], True)
 
@@ -425,10 +428,19 @@ def _build_settings(self, dlg, center) -> None:
         side="right", padx=(0, s(9))
     )
     row, _ = add_row(
-        card, "Tanılama paketi", "Log + sistem özeti (portföy gizlenir)", last=True
+        card, "Tanılama paketi", "Log + sistem özeti (portföy gizlenir)"
     )
     small_button(row, "Oluştur", self.export_diagnostics).pack(
         side="right", padx=(0, s(9))
+    )
+    row, _ = add_row(
+        card, "Yedekle / geri yükle", "Tam kullanıcı verisi; snapshot hariç", last=True
+    )
+    small_button(row, "Geri yükle", self.restore_backup).pack(
+        side="right", padx=(0, s(9))
+    )
+    small_button(row, "Yedekle", self.export_backup).pack(
+        side="right", padx=(0, s(4))
     )
 
     # ---- sağ: haberler ----
@@ -609,7 +621,7 @@ def _build_settings(self, dlg, center) -> None:
     canvas.configure(height=min(max(body_h, s(160)), cap))
     if body_h > cap:
 
-        def on_yscroll(first, last):
+        def on_yscroll(first: Any, last: Any) -> None:
             vs.set(first, last)
             self._settings_scroll = (float(first), float(last))
 
@@ -659,7 +671,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
     )
     rows = {}
 
-    def shade(widget, color):
+    def shade(widget: Any, color: str) -> None:
         """Satır vurgusu: hücre ve içindeki parçaların zeminini boyar."""
         try:
             widget.configure(bg=color)
@@ -668,13 +680,13 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         for child in widget.winfo_children():
             shade(child, color)
 
-    def highlight(rowinfo):
+    def highlight(rowinfo: dict[str, Any]) -> None:
         if not dlg.winfo_exists():
             return
         for w in rowinfo["cells"]:
             shade(w, _swm().HOVER)
 
-    def clear_unfocused(rowinfo):
+    def clear_unfocused(rowinfo: dict[str, Any]) -> None:
         if not dlg.winfo_exists():
             return
         try:
@@ -781,7 +793,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         rng = (hi - lo) or 1.0
         line_col = _swm().GREEN if (change or 0) >= 0 else _swm().RED
 
-        def draw_hist(event: tk.Event | None = None):
+        def draw_hist(event: tk.Event | None = None) -> None:
             hw = (event.width if event is not None else hc.winfo_width()) or s(410)
             hc.delete("all")
             pts: list[float] = []
@@ -872,7 +884,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
     )
     canvas.bind("<Configure>", lambda e: canvas.itemconfigure(win_id, width=e.width))
 
-    def mk_entry(parent, rowinfo):
+    def mk_entry(parent: Any, rowinfo: dict[str, Any]) -> Any:
         e = _swm().modern_entry(
             parent,
             bg=_swm().RAISED,
@@ -887,7 +899,11 @@ def open_portfolio_editor(self) -> tk.Toplevel:
             highlightcolor=_swm().ACCENT,
         )
         e.bind("<KeyRelease>", lambda ev: recalc())
-        e.bind("<FocusIn>", lambda ev: (e.select_range(0, "end"), highlight(rowinfo)))
+        def focus_entry(_event: tk.Event) -> None:
+            e.select_range(0, "end")
+            highlight(rowinfo)
+
+        e.bind("<FocusIn>", focus_entry)
         e.bind(
             "<FocusOut>", lambda ev: dlg.after_idle(lambda: clear_unfocused(rowinfo))
         )
@@ -924,7 +940,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         if p.get("note"):
             note.insert(0, p["note"])
 
-        def focus_note(_event: tk.Event, rr=rowinfo) -> None:
+        def focus_note(_event: tk.Event, rr: Any=rowinfo) -> None:
             highlight(rr)
 
         note.bind("<FocusIn>", focus_note)
@@ -969,7 +985,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         c5 = tk.Frame(table, bg=_swm().RAISED)
         c5.grid(row=r, column=5, sticky="nsew", pady=s(4))
 
-        def clear_entries(q=qty, a=avg, t=target, n=note) -> None:
+        def clear_entries(q: Any=qty, a: Any=avg, t: Any=target, n: Any=note) -> None:
             q.delete(0, "end")
             a.delete(0, "end")
             t.delete(0, "end")
@@ -1016,10 +1032,10 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         }
         for w in rowinfo["cells"]:
 
-            def enter_row(_event: tk.Event, rr=rowinfo) -> None:
+            def enter_row(_event: tk.Event, rr: Any=rowinfo) -> None:
                 highlight(rr)
 
-            def leave_row(_event: tk.Event, rr=rowinfo) -> None:
+            def leave_row(_event: tk.Event, rr: Any=rowinfo) -> None:
                 dlg.after(30, partial(clear_unfocused, rr))
 
             w.bind("<Enter>", enter_row, add="+")
@@ -1042,7 +1058,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
 
         # ---- hesaplama ve kaydetme ----
 
-    def parse_num(widget):
+    def parse_num(widget: tk.Entry) -> Any:
         txt = (widget.get() or "").strip().replace(",", ".")
         if not txt:
             return 0.0
@@ -1051,7 +1067,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         except ValueError:
             return None
 
-    def recalc(event: tk.Event | None = None):
+    def recalc(event: tk.Event | None = None) -> None:
         tv = tc = pnl_sum = tc_priced = 0.0
         have_price = False
         bad = None
@@ -1127,7 +1143,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         cur_lbl.config(text="KARIŞIK" if mixed else cur)
         if mixed:
 
-            def totals(key):
+            def totals(key: str) -> Any:
                 return " · ".join(
                     fmt_money(g[key], ccode)
                     for ccode, g in sorted(groups.items())
@@ -1145,7 +1161,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         else:
             status.config(text="Değişiklikler Kaydet ile uygulanır.", fg=_swm().DIM)
 
-    def save():
+    def save() -> None:
         out = {}
         for sym, r in rows.items():
             q = parse_num(r["qty"])
@@ -1208,7 +1224,31 @@ def open_portfolio_editor(self) -> tk.Toplevel:
     ).pack(side="left")
     _swm().modern_button(
         footer,
-        text="CSV",
+        text="Nakit/Hareket…",
+        bg=_swm().BTN,
+        fg=_swm().FG,
+        bd=0,
+        activebackground=_swm().BTN_HOVER,
+        activeforeground=_swm().FG,
+        font=("Segoe UI", 8),
+        cursor="hand2",
+        command=self.open_portfolio_cashflow_editor,
+    ).pack(side="left", padx=(s(8), 0), ipadx=s(8), ipady=s(3))
+    _swm().modern_button(
+        footer,
+        text="CSV içe aktar",
+        bg=_swm().BTN,
+        fg=_swm().FG,
+        bd=0,
+        activebackground=_swm().BTN_HOVER,
+        activeforeground=_swm().FG,
+        font=("Segoe UI", 8),
+        cursor="hand2",
+        command=self.import_portfolio_csv,
+    ).pack(side="left", padx=(s(8), 0), ipadx=s(8), ipady=s(3))
+    _swm().modern_button(
+        footer,
+        text="CSV dışa aktar",
         bg=_swm().BTN,
         fg=_swm().FG,
         bd=0,
@@ -1217,7 +1257,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         font=("Segoe UI", 8),
         cursor="hand2",
         command=self.export_portfolio_csv,
-    ).pack(side="left", padx=(s(8), 0), ipadx=s(8), ipady=s(3))
+    ).pack(side="left", padx=(s(6), 0), ipadx=s(8), ipady=s(3))
     _swm().modern_button(
         footer,
         text="Kaydet",
@@ -1259,7 +1299,11 @@ def open_portfolio_editor(self) -> tk.Toplevel:
     )
     dlg.bind("<Escape>", lambda ev: dlg.destroy())
     dlg.bind("<Return>", lambda ev: save())
-    dlg.bind("<Control-s>", lambda ev: (save(), "break")[1])
+    def save_break(_event: tk.Event) -> str:
+        save()
+        return "break"
+
+    dlg.bind("<Control-s>", save_break)
     dlg.bind(
         "<Destroy>",
         lambda ev: (
@@ -1276,7 +1320,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
     return dlg
 
 
-def open_alarm_editor(self, focus_sym=None) -> tk.Toplevel:
+def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
     dlg = getattr(self, "_alarms_dlg", None)
     if dlg is not None and dlg.winfo_exists():
         dlg.deiconify()
@@ -1426,7 +1470,7 @@ def open_alarm_editor(self, focus_sym=None) -> tk.Toplevel:
             anchor=anchor,
         ).grid(row=0, column=col, sticky="ew", padx=(0, s(4)), pady=(0, s(4)))
 
-    def mk_num(parent):
+    def mk_num(parent: Any) -> Any:
         e = _swm().modern_entry(
             parent,
             bg=_swm().RAISED,
@@ -1532,7 +1576,7 @@ def open_alarm_editor(self, focus_sym=None) -> tk.Toplevel:
             font=self.f_foot,
         ).grid(row=1, column=0, columnspan=12, pady=s(20))
 
-    def clear_row(sym):
+    def clear_row(sym: str) -> None:
         rec = rows.get(sym)
         if not rec:
             return
@@ -1550,7 +1594,7 @@ def open_alarm_editor(self, focus_sym=None) -> tk.Toplevel:
         rec["extended"].set(False)
         rec["sma_cross"].set(False)
 
-    def parse(widget):
+    def parse(widget: tk.Entry) -> Any:
         txt = (widget.get() or "").strip().replace(",", ".")
         if not txt:
             return None
@@ -1567,7 +1611,7 @@ def open_alarm_editor(self, focus_sym=None) -> tk.Toplevel:
     )
     status.pack(fill="x", padx=s(18), pady=(s(6), 0))
 
-    def save(event: tk.Event | None = None):
+    def save(event: tk.Event | None = None) -> None:
         out = {}
         for sym, rec in rows.items():
             values = {}
@@ -1687,7 +1731,11 @@ def open_alarm_editor(self, focus_sym=None) -> tk.Toplevel:
         command=dlg.destroy,
     ).pack(side="right", padx=(0, s(6)), ipadx=s(14), ipady=s(4))
     dlg.bind("<Escape>", lambda e: dlg.destroy())
-    dlg.bind("<Control-s>", lambda e: (save(), "break")[1])
+    def save_break(_event: tk.Event) -> str:
+        save()
+        return "break"
+
+    dlg.bind("<Control-s>", save_break)
     dlg.bind(
         "<Destroy>",
         lambda e: (setattr(self, "_alarms_dlg", None) if e.widget is dlg else None),
@@ -1705,358 +1753,6 @@ def open_alarm_editor(self, focus_sym=None) -> tk.Toplevel:
                 max(0.0, (list(rows).index(focus_sym)) / float(max(1, len(rows))))
             ),
         )
-    return dlg
-
-
-def open_portfolio_allocation(self) -> tk.Toplevel:
-    """Portföy dağılım penceresi: çubuk veya pasta grafik seçeneği."""
-    dlg = getattr(self, "_alloc_dlg", None)
-    if dlg is not None and dlg.winfo_exists():
-        dlg.deiconify()
-        dlg.lift()
-        dlg.focus_set()
-        return dlg
-    s = self.s
-    dlg = tk.Toplevel(self.root)
-    self._alloc_dlg = dlg
-    dlg.configure(bg=_swm().CARD)
-    dlg.attributes("-topmost", True)
-    dlg.title("Portföy dağılımı")
-    dlg.resizable(False, False)
-    dlg.protocol("WM_DELETE_WINDOW", dlg.destroy)
-    try:
-        dlg.iconbitmap(_swm().ICON_FILE)
-    except tk.TclError:
-        pass
-    _swm().dark_title_bar(dlg)
-    dlg.bind("<Escape>", lambda ev: dlg.destroy())
-    dlg.bind(
-        "<Destroy>",
-        lambda e: (setattr(self, "_alloc_dlg", None) if e.widget is dlg else None),
-    )
-
-    data = portfolio_allocation(
-        self.cfg.get("positions"),
-        self.last,
-        self.cfg.get("symbol_groups"),
-        bool(self.cfg.get("extended_hours", True)),
-    )
-    pad = s(12)
-    row_h = s(17)
-    width = s(430)
-    hidden = bool(self.cfg.get("hide_portfolio_amount"))
-    mono = getattr(self, "mono", "Consolas")
-    currencies = sorted(data["by_currency"], key=lambda c: -data["by_currency"][c])
-
-    # başlık + grafik türü seçimi
-    header = tk.Frame(dlg, bg=_swm().CARD)
-    header.pack(fill="x", padx=pad, pady=(pad, 0))
-    tk.Label(
-        header,
-        text="Portföy dağılımı",
-        bg=_swm().CARD,
-        fg=_swm().FG,
-        font=("Segoe UI", 11, "bold"),
-    ).pack(side="left")
-    line = tk.Frame(dlg, bg=_swm().ACCENT, height=2)
-    line.pack(fill="x", padx=pad, pady=(s(3), s(4)))
-    mode_var = tk.StringVar(value=self.cfg.get("alloc_chart", "bar"))
-
-    canvas = tk.Canvas(dlg, width=width, bg=_swm().CARD, highlightthickness=0, bd=0)
-    canvas.pack()
-
-    seg_btns: dict[str, tk.Button] = {}
-
-    def paint_seg():
-        for m, b in seg_btns.items():
-            active = mode_var.get() == m
-            b.configure(
-                bg=_swm().ACCENT if active else _swm().BTN,
-                fg="#ffffff" if active else _swm().FG,
-                activebackground=_swm().ACCENT_HOVER if active else _swm().BTN_HOVER,
-            )
-
-    def pick(mode):
-        if mode not in ("bar", "pie"):
-            return
-        mode_var.set(mode)
-        self.cfg["alloc_chart"] = mode
-        _swm().save_config(self.cfg)
-        paint_seg()
-        draw()
-
-    for label, mode in (("Çubuk", "bar"), ("Pasta", "pie")):
-        b = _swm().modern_button(
-            header,
-            text=label,
-            bd=0,
-            cursor="hand2",
-            font=("Segoe UI", 8),
-            padx=s(10),
-            command=partial(pick, mode),
-        )
-        b.pack(side="right", padx=(s(4), 0), ipady=s(1))
-        seg_btns[mode] = b
-
-        # Grafik renkleri satır/ticker renklerinden bağımsız: kategorik palet.
-        # Sıra, para birimi içindeki büyüklük sırasına göre atanır; böylece
-        # sembol rengi özelleştirilmiş olsa bile dilimler birbirinden ayrılır.
-    color_map: dict[str, str] = {}
-
-    def rebuild_colors():
-        color_map.clear()
-        for cur in currencies:
-            rows = data["symbols"][cur]
-            for idx, (name, _value, _pct) in enumerate(rows):
-                color_map[name] = _swm().CHART_PALETTE[idx % len(_swm().CHART_PALETTE)]
-            gstart = len(rows)
-            for idx, (name, _value, _pct) in enumerate(data["groups"][cur]):
-                color_map["G:" + name] = _swm().CHART_PALETTE[
-                    (gstart + idx) % len(_swm().CHART_PALETTE)
-                ]
-
-    def color_for(name):
-        return color_map.get(name) or color_map.get("G:" + name) or _swm().ACCENT
-
-    rebuild_colors()
-
-    inner_w = width - pad * 2
-
-    def draw():
-        canvas.delete("all")
-        paint_seg()
-        mode = mode_var.get()
-        canvas.create_text(
-            pad,
-            s(2),
-            text="Para birimleri ayrı normalize edilir; kur dönüşümü yok.",
-            anchor="nw",
-            fill=_swm().DIM,
-            font=("Segoe UI", 7),
-        )
-        y = s(24)
-        if not currencies:
-            canvas.create_text(
-                pad,
-                y + s(8),
-                anchor="nw",
-                text="Fiyatı bilinen pozisyon yok.",
-                fill=_swm().MUTED,
-                font=("Segoe UI", 9),
-            )
-            canvas.config(height=y + s(40))
-            return
-        for cur in currencies:
-            rows = data["symbols"][cur]
-            group_rows = data["groups"][cur]
-            if mode == "pie":
-                content_h = pie_height(rows)
-            else:
-                content_h = len(rows) * (row_h + s(2))
-                if len(group_rows) > 1:
-                    content_h += row_h + len(group_rows) * (row_h + s(2))
-            card_top = y
-            card_h = s(30) + content_h + s(10)
-            _swm().round_rect(
-                canvas,
-                pad,
-                card_top,
-                pad + inner_w,
-                card_top + card_h,
-                s(8),
-                fill=_swm().RAISED,
-            )
-            total_txt = "gizli" if hidden else fmt_money(data["by_currency"][cur], cur)
-            canvas.create_text(
-                pad + s(10),
-                card_top + s(15),
-                text=cur,
-                anchor="w",
-                fill=_swm().AMBER,
-                font=("Segoe UI", 8, "bold"),
-            )
-            canvas.create_text(
-                pad + inner_w - s(10),
-                card_top + s(15),
-                text=total_txt,
-                anchor="e",
-                fill=_swm().DIM,
-                font=(mono, 8),
-            )
-            cy = card_top + s(30)
-            if mode == "pie":
-                draw_pie(rows, cur, cy)
-            else:
-                cy = draw_bars(rows, cur, cy)
-                if len(group_rows) > 1:
-                    canvas.create_text(
-                        pad + s(10),
-                        cy + row_h / 2.0,
-                        text="Gruplar",
-                        anchor="w",
-                        fill=_swm().MUTED,
-                        font=("Segoe UI", 7),
-                    )
-                    cy += row_h
-                    draw_bars(group_rows, cur, cy, group=True)
-            y = card_top + card_h + s(8)
-        canvas.config(height=y + s(4))
-
-    def pie_height(rows):
-        size = s(108)
-        legend_h = len(rows) * s(19) + s(6)
-        return max(size + s(8), legend_h)
-
-    def draw_bars(rows, cur, y0, group=False):
-        bar_w = s(150)
-        label_w = s(78)
-        inset = pad + s(10)
-        rh = row_h + s(2)
-        for name, value, pct in rows:
-            cy = y0 + rh / 2.0
-            short = name if len(name) <= 10 else name[:9] + "…"
-            canvas.create_text(
-                inset,
-                cy,
-                text=short,
-                anchor="w",
-                fill=_swm().FG,
-                font=(mono, 8, "bold"),
-            )
-            bx = inset + label_w
-            _swm().round_rect(
-                canvas,
-                bx,
-                y0 + s(3),
-                bx + bar_w,
-                y0 + rh - s(3),
-                s(4),
-                fill=_swm().TRACK,
-            )
-            fill_w = max(s(2), bar_w * pct / 100.0) if pct > 0 else 0
-            if fill_w:
-                _swm().round_rect(
-                    canvas,
-                    bx,
-                    y0 + s(3),
-                    bx + fill_w,
-                    y0 + rh - s(3),
-                    s(4),
-                    fill=color_for("G:" + name if group else name),
-                )
-            canvas.create_text(
-                pad + inner_w - s(10),
-                cy,
-                text="%.1f%%" % pct,
-                anchor="e",
-                fill=_swm().FG,
-                font=(mono, 8, "bold"),
-            )
-            if not hidden:
-                canvas.create_text(
-                    bx + bar_w + s(8),
-                    cy,
-                    text=fmt_money(value, cur),
-                    anchor="w",
-                    fill=_swm().DIM,
-                    font=(mono, 7),
-                )
-            y0 += rh
-        return y0
-
-    def draw_pie(rows, cur, y0):
-        size = s(108)
-        cx = pad + s(10) + size / 2.0
-        cy = y0 + size / 2.0 + s(4)
-        start = 90.0  # üstten başla
-        multi = len(rows) > 1
-        for name, _value, pct in rows:
-            extent = -360.0 * pct / 100.0  # saat yönü
-            if abs(extent) < 0.5:
-                continue
-            if pct >= 99.95:
-                # tk arc tam turu (±360) hiç çizmez; tek dilimde oval kullan
-                canvas.create_oval(
-                    cx - size / 2,
-                    cy - size / 2,
-                    cx + size / 2,
-                    cy + size / 2,
-                    fill=color_for(name),
-                    outline="",
-                )
-            else:
-                canvas.create_arc(
-                    cx - size / 2,
-                    cy - size / 2,
-                    cx + size / 2,
-                    cy + size / 2,
-                    start=start,
-                    extent=extent,
-                    fill=color_for(name),
-                    outline=_swm().RAISED if multi else "",
-                    width=3 if multi else 1,
-                    style="pieslice",
-                )
-            start += extent
-        hole = size * 0.62
-        canvas.create_oval(
-            cx - hole / 2,
-            cy - hole / 2,
-            cx + hole / 2,
-            cy + hole / 2,
-            fill=_swm().RAISED,
-            outline="",
-        )
-        top = rows[0] if rows else None
-        if top is not None:
-            canvas.create_text(
-                cx, cy - s(7), text=top[0], fill=_swm().DIM, font=("Segoe UI", 6)
-            )
-            canvas.create_text(
-                cx,
-                cy + s(6),
-                text="%.0f%%" % top[2],
-                fill=_swm().FG,
-                font=("Segoe UI", 11, "bold"),
-            )
-            # gösterge: renk chip + sembol + yüzde sağda, tutar altında
-        lx = pad + s(10) + size + s(18)
-        ly = y0 + s(5)
-        right_x = pad + inner_w - s(10)
-        for name, value, pct in rows:
-            short = name if len(name) <= 9 else name[:8] + "…"
-            _swm().round_rect(
-                canvas, lx, ly + s(3), lx + s(8), ly + s(11), s(2), fill=color_for(name)
-            )
-            canvas.create_text(
-                lx + s(13),
-                ly + s(7),
-                text=short,
-                anchor="w",
-                fill=_swm().FG,
-                font=(mono, 8, "bold"),
-            )
-            canvas.create_text(
-                right_x,
-                ly + s(7),
-                text="%.1f%%" % pct,
-                anchor="e",
-                fill=_swm().FG,
-                font=(mono, 8),
-            )
-            if not hidden:
-                canvas.create_text(
-                    lx + s(13),
-                    ly + s(15),
-                    text=fmt_money(value, cur),
-                    anchor="w",
-                    fill=_swm().DIM,
-                    font=(mono, 6),
-                )
-            ly += s(19)
-        return
-
-    draw()
     return dlg
 
 
@@ -2112,11 +1808,11 @@ def open_symbol_editor(self) -> tk.Toplevel:
     )
     entry.pack(side="left", fill="x", expand=True, ipady=s(4), ipadx=s(6))
 
-    def fit():
+    def fit() -> None:
         dlg.update_idletasks()
         dlg.geometry("%dx%d" % (s(300), dlg.winfo_reqheight()))
 
-    def rebuild_list():
+    def rebuild_list() -> None:
         for w in listf.winfo_children():
             w.destroy()
         if not self.cfg["symbols"]:
@@ -2153,7 +1849,7 @@ def open_symbol_editor(self) -> tk.Toplevel:
             )
             del_btn.pack(side="right", padx=s(2))
 
-    def do_remove(sym):
+    def do_remove(sym: str) -> None:
         if sym in self.cfg["symbols"]:
             self.cfg["symbols"].remove(sym)
             _swm().save_config(self.cfg)
@@ -2170,7 +1866,7 @@ def open_symbol_editor(self) -> tk.Toplevel:
     )
     add_seq = {"n": 0, "active": 0}
 
-    def do_add(event: tk.Event | None = None):
+    def do_add(event: tk.Event | None = None) -> None:
         raw = entry.get()
         sym = clean_symbol(raw)
         if not sym:
@@ -2198,14 +1894,14 @@ def open_symbol_editor(self) -> tk.Toplevel:
         my_seq = add_seq["n"]
         add_seq["active"] = my_seq
 
-        def worker():
+        def worker() -> None:
             found, info, error = _swm().resolve_symbol(raw)
             add_results.put((my_seq, found, info, error))
 
         threading.Thread(target=worker, daemon=True).start()
         deadline = time.time() + 90
 
-        def poll_add():
+        def poll_add() -> None:
             if not dlg.winfo_exists():
                 return
             if my_seq != add_seq["active"]:
@@ -2399,7 +2095,7 @@ def open_group_editor(self) -> tk.Toplevel:
     )
     status.pack(fill="x", padx=s(18), pady=(s(6), 0))
 
-    def save(event: tk.Event | None = None):
+    def save(event: tk.Event | None = None) -> None:
         out = {}
         for sym, entry in entries.items():
             name = (entry.get() or "").strip()
@@ -2443,7 +2139,11 @@ def open_group_editor(self) -> tk.Toplevel:
         command=dlg.destroy,
     ).pack(side="right", padx=(0, s(6)), ipadx=s(14), ipady=s(4))
     dlg.bind("<Escape>", lambda e: dlg.destroy())
-    dlg.bind("<Control-s>", lambda e: (save(), "break")[1])
+    def save_break(_event: tk.Event) -> str:
+        save()
+        return "break"
+
+    dlg.bind("<Control-s>", save_break)
     dlg.bind(
         "<Destroy>",
         lambda e: (setattr(self, "_groups_dlg", None) if e.widget is dlg else None),
@@ -2453,119 +2153,6 @@ def open_group_editor(self) -> tk.Toplevel:
     h = min(s(560), dlg.winfo_reqheight())
     sm = ctypes.windll.user32.GetSystemMetrics
     dlg.geometry("%dx%d+%d+%d" % (w, h, sm(0) // 2 - w // 2, sm(1) // 2 - h // 2))
-    return dlg
-
-
-def open_correlation_matrix(self) -> tk.Toplevel:
-    """Görünür sembollerin gün içi getiri korelasyon matrisini göster."""
-    dlg = getattr(self, "_corr_dlg", None)
-    if dlg is not None and dlg.winfo_exists():
-        dlg.deiconify()
-        dlg.lift()
-        dlg.focus_set()
-        return dlg
-    symbols = list(
-        getattr(self, "_view_symbols", None) or self.cfg.get("symbols") or []
-    )
-    s = self.s
-    dlg = tk.Toplevel(self.root)
-    self._corr_dlg = dlg
-    dlg.configure(bg=_swm().CARD)
-    dlg.attributes("-topmost", True)
-    dlg.title("Korelasyon matrisi")
-    dlg.resizable(False, False)
-    try:
-        dlg.iconbitmap(_swm().ICON_FILE)
-    except tk.TclError:
-        pass
-    _swm().dark_title_bar(dlg)
-    dlg.bind("<Escape>", lambda ev: dlg.destroy())
-
-    pad = s(12)
-    label_w = s(56)
-    cell_w = s(38)
-    cell_h = s(23)
-    n = len(symbols)
-    width = max(s(260), pad * 2 + label_w + n * cell_w)
-    height = max(s(150), pad * 2 + s(48) + n * cell_h)
-    canvas = tk.Canvas(
-        dlg, width=width, height=height, bg=_swm().CARD, highlightthickness=0, bd=0
-    )
-    canvas.pack()
-    canvas.create_text(
-        pad,
-        pad,
-        text="Gün içi getiri korelasyonu",
-        anchor="nw",
-        fill=_swm().FG,
-        font=("Segoe UI", 10, "bold"),
-    )
-    canvas.create_text(
-        pad,
-        pad + s(19),
-        text="Mevcut grafik serileriyle yerel hesap; ek API isteği yok.",
-        anchor="nw",
-        fill=_swm().DIM,
-        font=("Segoe UI", 7),
-    )
-    canvas.create_rectangle(
-        pad, pad + s(33), pad + s(58), pad + s(35), fill=_swm().ACCENT, outline=""
-    )
-    if n < 2:
-        canvas.create_text(
-            pad,
-            pad + s(48),
-            text="Matris için en az iki sembol gerekli.",
-            anchor="nw",
-            fill=_swm().MUTED,
-            font=("Segoe UI", 9),
-        )
-        return dlg
-
-    matrix = widget_features.correlation_matrix(
-        {sym: ((self.last.get(sym) or {}).get("spark") or []) for sym in symbols}
-    )
-    x0 = pad + label_w
-    y0 = pad + s(45)
-    mono = getattr(self, "mono", "Consolas")
-    for col, sym in enumerate(symbols):
-        x = x0 + col * cell_w + cell_w / 2.0
-        short = sym if len(sym) <= 6 else sym[:5] + "…"
-        canvas.create_text(
-            x, y0 - s(8), text=short, fill=_swm().DIM, font=(mono, 6, "bold")
-        )
-    for row, sym_a in enumerate(symbols):
-        y = y0 + row * cell_h
-        short_a = sym_a if len(sym_a) <= 8 else sym_a[:7] + "…"
-        canvas.create_text(
-            pad,
-            y + cell_h / 2.0,
-            text=short_a,
-            anchor="w",
-            fill=_swm().FG,
-            font=(mono, 7, "bold"),
-        )
-        for col, sym_b in enumerate(symbols):
-            x = x0 + col * cell_w
-            val = matrix.get(sym_a, {}).get(sym_b)
-            if val is None:
-                fill, text = _swm().RAISED, "—"
-            else:
-                target = _swm().GREEN if val >= 0 else _swm().RED
-                fill = _swm().blend_color(
-                    _swm().TRACK, target, min(1.0, abs(val)) * 0.72
-                )
-                text = "%+.2f" % val
-            _swm().round_rect(
-                canvas, x + 1, y + 1, x + cell_w - 2, y + cell_h - 2, s(4), fill=fill
-            )
-            canvas.create_text(
-                x + cell_w / 2.0,
-                y + cell_h / 2.0,
-                text=text,
-                fill=_swm().FG,
-                font=(mono, 6, "bold"),
-            )
     return dlg
 
 
@@ -2604,7 +2191,7 @@ def save_watchlist_dialog(self) -> None:
     status = tk.Label(dlg, text="", bg=_swm().CARD, fg=_swm().RED, font=self.f_foot)
     status.pack(anchor="w", padx=s(14), pady=(s(3), 0))
 
-    def save(event: tk.Event | None = None):
+    def save(event: tk.Event | None = None) -> Any:
         name = entry.get().strip()
         if not name or len(name) > 24 or any(ord(ch) < 32 for ch in name):
             status.config(text="1-24 karakter; kontrol karakteri olamaz.")
@@ -2638,143 +2225,3 @@ def save_watchlist_dialog(self) -> None:
     x = self.root.winfo_rootx() + self.W // 2 - dlg.winfo_reqwidth() // 2
     y = self.root.winfo_rooty() + s(80)
     dlg.geometry("+%d+%d" % (max(0, x), max(0, y)))
-
-
-def toggle_command_palette(self) -> tk.Toplevel | None:
-    """Ctrl+K komut paleti: eylemler + semboller, bulanık filtreli."""
-    existing = getattr(self, "_palette_dlg", None)
-    if existing is not None and existing.winfo_exists():
-        existing.destroy()
-        self._palette_dlg = None
-        return None
-    s = self.s
-    dlg = tk.Toplevel(self.root)
-    self._palette_dlg = dlg
-    dlg.configure(bg=_swm().CARD)
-    dlg.attributes("-topmost", True)
-    dlg.overrideredirect(True)
-    dlg.configure(highlightthickness=1, highlightbackground=_swm().ENTRY_BORDER)
-    dlg.bind(
-        "<Destroy>",
-        lambda e: (setattr(self, "_palette_dlg", None) if e.widget is dlg else None),
-    )
-
-    entry = _swm().modern_entry(
-        dlg,
-        bg=_swm().RAISED,
-        fg=_swm().FG,
-        font=("Segoe UI", 11),
-        insertbackground=_swm().FG,
-    )
-    entry.pack(fill="x", padx=s(8), pady=(s(8), s(4)), ipady=s(5))
-    entry.focus_set()
-
-    rows_frame = tk.Frame(dlg, bg=_swm().CARD)
-    rows_frame.pack(fill="both", expand=True, padx=s(4), pady=(0, s(4)))
-
-    # komut listesi: (etiket, anahtarlar, eylem)
-    def sym_action(sym):
-        return lambda: self.open_detail(sym)
-
-    commands: list[tuple[str, str, Callable[[], Any]]] = []
-    for sym in self.cfg.get("symbols") or []:
-        commands.append(("%s detay" % sym, sym, sym_action(sym)))
-    actions = [
-        ("Ayarlar", "ayarlar tercihler", self.open_settings_editor),
-        ("Sembol ekle / çıkar", "sembol ekle çıkar ticker", self.open_symbol_editor),
-        ("Gruplar", "grup düzenle", self.open_group_editor),
-        ("Portföy pozisyonları", "portföy pozisyon", self.open_portfolio_editor),
-        ("Portföy dağılımı", "dağılım pasta grafik", self.open_portfolio_allocation),
-        ("Korelasyon matrisi", "korelasyon matris", self.open_correlation_matrix),
-        ("Alarmlar", "alarm düzenle", self.open_alarm_editor),
-        ("Yenile", "yenile tazele refresh", self.refresh_now),
-        ("Ticker modu", "ticker kayan yazı", self.toggle_ticker),
-        ("Odak modu", "odak focus", self.toggle_focus),
-        ("Gizle", "gizle sakla", self.hide_window),
-        ("Çıkış", "çıkış kapat exit", self.exit_app),
-    ]
-    for label, keys, fn in actions:
-        commands.append((label, keys, fn))
-
-    state: dict[str, Any] = {"sel": 0, "matches": []}
-
-    width = s(340)
-
-    def execute(item):
-        dlg.destroy()
-        label, _keys, fn = item
-        try:
-            fn()
-        except Exception:
-            _swm().log.exception("palet komutu başarısız: %s", label)
-
-    def render():
-        for w in rows_frame.winfo_children():
-            w.destroy()
-        for idx, item in enumerate(state["matches"][:8]):
-            label, keys, _fn = item
-            sel = idx == state["sel"]
-            rowbg = _swm().ACCENT if sel else _swm().CARD
-            rowfg = "#ffffff" if sel else _swm().FG
-            row = tk.Frame(rows_frame, bg=rowbg)
-            row.pack(fill="x", pady=1)
-            tk.Label(
-                row, text=label, bg=rowbg, fg=rowfg, font=("Segoe UI", 9), anchor="w"
-            ).pack(side="left", padx=s(8), pady=s(4))
-
-            def _press(_e: tk.Event, it: Any = item) -> None:
-                execute(it)
-
-            def _hover(_e: tk.Event, i: int = idx) -> None:
-                select(i)
-
-            for widget in (row, row.winfo_children()[0]):
-                widget.bind("<Button-1>", _press)
-                widget.bind("<Enter>", _hover)
-
-    def select(idx):
-        state["sel"] = idx
-        render()
-
-    def refilter(_event=None):
-        if _event is not None and _event.keysym in ("Up", "Down", "Return", "Escape"):
-            return  # ok/enter tuşlarının bırakılması filtreyi sıfırlamasın
-        text = entry.get().strip().casefold()
-        if not text:
-            state["matches"] = list(commands)
-        else:
-            state["matches"] = [
-                c
-                for c in commands
-                if text in c[0].casefold() or text in c[1].casefold()
-            ]
-        state["sel"] = 0
-        render()
-        dlg.update_idletasks()
-        h = s(8) * 2 + s(30) + min(len(state["matches"]), 8) * s(25) + s(6)
-        x = self.root.winfo_rootx() + max(0, (self.W - width) // 2)
-        y = self.root.winfo_rooty() + s(48)
-        dlg.geometry("%dx%d+%d+%d" % (width, h, max(0, x), max(0, y)))
-
-    def on_key(event: tk.Event):
-        if event.keysym == "Down":
-            state["sel"] = min(state["sel"] + 1, len(state["matches"][:8]) - 1)
-            render()
-            return "break"
-        if event.keysym == "Up":
-            state["sel"] = max(state["sel"] - 1, 0)
-            render()
-            return "break"
-        if event.keysym == "Return":
-            if state["matches"]:
-                execute(state["matches"][:8][state["sel"]])
-            return "break"
-        if event.keysym == "Escape":
-            dlg.destroy()
-            return "break"
-        return None
-
-    entry.bind("<KeyRelease>", refilter)
-    entry.bind("<Key>", on_key, add="+")
-    refilter()
-    return dlg

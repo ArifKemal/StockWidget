@@ -16,9 +16,8 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
-from typing import Any
+from typing import Any, cast
 
-import i18n
 import widget_features
 from chart_math import (
     benchmark_symbol,
@@ -32,14 +31,12 @@ from formatting import fmt_money, fmt_volume
 from market_calendar import exchange_profile
 from market_time import SESSION_LABEL
 from news import (
-    NEWS_MAX,
     feed_is_fresh,
-    format_item_time,
     manual_refresh_allowed,
-    source_color,
-    source_initial,
 )
 from portfolio_logic import previous_close_value, reference_close
+import fundamentals_ui
+import detail_news_ui
 
 
 RESAMPLE_LANCZOS: Any
@@ -74,7 +71,7 @@ class DetailPanel:
     WIDTH = 300
     HEIGHT = 424
 
-    def __init__(self, app, symbol) -> None:
+    def __init__(self, app: Any, symbol: str) -> None:
         self.app = app
         self.symbol = symbol
         self.s = app.s
@@ -152,9 +149,11 @@ class DetailPanel:
         self._plot: dict[str, Any] | None = None
         self._chart_menu: tk.Menu | None = None
         self._alarm_dialog: tk.Toplevel | None = None
+        self._fund_dialog: tk.Toplevel | None = None
+        self._fund_rows: dict[str, Any] = {}
         self._hover_idx: int | None = None
         self._tab_geo: list[tuple[Any, ...]] = []
-        self._tab_y = (0, 0)
+        self._tab_y = (0.0, 0.0)
         self.zoom: dict[str, Any] = {}
         self._drag_mode: str | None = None
         self._zoom_sel: Any = None
@@ -223,11 +222,11 @@ class DetailPanel:
         except tk.TclError:
             return
 
-        def apply(p):
+        def apply(p: Any) -> None:
             self.win.attributes("-alpha", self._target_alpha * p)
             self.win.geometry("+%d+%d" % (bx, int(round(by + slide * (1 - p)))))
 
-        def finish():
+        def finish() -> None:
             try:
                 self.win.geometry("+%d+%d" % (bx, by))
                 self.win.attributes("-alpha", self._target_alpha)
@@ -240,7 +239,7 @@ class DetailPanel:
 
         # ---------- timeframe ----------
 
-    def set_tf(self, tf) -> None:
+    def set_tf(self, tf: str) -> None:
         if self._closed:
             return
         old = self.tf
@@ -258,12 +257,12 @@ class DetailPanel:
         self.render()
         self._animate_pill(old)
 
-    def _series_stale(self, tf) -> bool:
+    def _series_stale(self, tf: str) -> bool:
         """Önbellekteki seri TTL'i geçtiyse tazelenmeli."""
         ts = self.series_ts.get(tf)
         return ts is None or time.time() - ts > _swm().TF_TTL.get(tf, 0)
 
-    def _animate_pill(self, old_tf) -> None:
+    def _animate_pill(self, old_tf: Any) -> None:
         """Etkin sekme vurgusu eski sekmeden yenisine kayar."""
         if old_tf == self.tf or not _swm().anim_enabled() or not self._tab_geo:
             return
@@ -279,14 +278,14 @@ class DetailPanel:
         nx1, nx2 = self._tab_geo[new_i]
         y1, y2 = self._tab_y
 
-        def apply(p):
+        def apply(p: Any) -> None:
             self.canvas.coords(
                 pill[0], ox1 + (nx1 - ox1) * p, y1, ox2 + (nx2 - ox2) * p, y2
             )
 
         _swm().run_anim(self.win, _swm().ANIM_MS, apply, alive=lambda: not self._closed)
 
-    def _fetch_series(self, tf) -> None:
+    def _fetch_series(self, tf: str) -> None:
         try:
             data = _swm().fetch_series(self.symbol, tf)
         except Exception:
@@ -320,6 +319,9 @@ class DetailPanel:
                     else:
                         self.news_error = not self.news_items
                     self.render()
+                    continue
+                if tf == "fundamentals":
+                    self._fill_fundamentals(data)
                     continue
                 if isinstance(tf, str) and tf.startswith("bench:"):
                     key = tf.split(":", 1)[1]
@@ -419,7 +421,7 @@ class DetailPanel:
             return
         self._refresh_news(manual=False)
 
-    def _refresh_news(self, manual=False) -> None:
+    def _refresh_news(self, manual: bool=False) -> None:
         if self._closed or not self._show_news() or self.news_loading:
             return
         now = time.time()
@@ -452,7 +454,7 @@ class DetailPanel:
         except Exception:
             pass
 
-    def _tab_hover(self, tf, on) -> None:
+    def _tab_hover(self, tf: str, on: bool) -> None:
         if self._closed or tf == self.tf:
             return
         try:
@@ -512,7 +514,7 @@ class DetailPanel:
         except tk.TclError:
             pass
 
-    def _hover_label(self, idx) -> str:
+    def _hover_label(self, idx: int) -> str:
         p = self._plot
         if not p:
             return ""
@@ -527,7 +529,7 @@ class DetailPanel:
         except (OverflowError, OSError, ValueError):
             return ""
 
-    def _draw_hover(self, idx) -> None:
+    def _draw_hover(self, idx: int) -> None:
         if self._closed or not self._plot:
             return
         p = self._plot
@@ -741,10 +743,16 @@ class DetailPanel:
         except tk.TclError:
             pass
 
-    def close(self, animate=True) -> None:
+    def close(self, animate: bool=True) -> None:
         if self._closed:
             return
         self._closed = True
+        fund_dlg = getattr(self, "_fund_dialog", None)
+        if fund_dlg is not None:
+            try:
+                fund_dlg.destroy()
+            except tk.TclError:
+                pass
         dlg = getattr(self, "_alarm_dialog", None)
         if dlg is not None:
             try:
@@ -762,7 +770,7 @@ class DetailPanel:
             slide = self.s(_swm().ANIM_SLIDE) // 2
             start = self._target_alpha
 
-            def apply(p):
+            def apply(p: Any) -> None:
                 self.win.attributes("-alpha", start * (1.0 - p))
                 self.win.geometry("+%d+%d" % (bx, int(round(by - slide * p))))
 
@@ -780,7 +788,7 @@ class DetailPanel:
 
             # ---------- drawing ----------
 
-    def _range_bar(self, x1, x2, y, lo, hi, value, col) -> None:
+    def _range_bar(self, x1: float, x2: float, y: float, lo: float | None, hi: float | None, value: float | None, col: str) -> None:
         s = self.s
         h = s(5)
         _swm().round_rect(self.canvas, x1, y, x2, y + h, h // 2, fill=_swm().TRACK)
@@ -794,7 +802,7 @@ class DetailPanel:
             fx - s(3), y - s(2), fx + s(3), y + h + s(2), fill=_swm().FG, outline=""
         )
 
-    def _draw_tabs(self, pad, y1, y2) -> None:
+    def _draw_tabs(self, pad: float, y1: float, y2: float) -> None:
         c, s = self.canvas, self.s
         w, gap = s(34), s(5)
         geo = []
@@ -829,7 +837,7 @@ class DetailPanel:
                 tags=("tf_" + tf,),
             )
 
-    def _chart_y(self, value, plot=None) -> float | None:
+    def _chart_y(self, value: float, plot: Any=None) -> float | None:
         """Fiyatı mevcut grafik ölçeğine (log olabilir) çevirir."""
         p = plot if plot is not None else getattr(self, "_plot", None)
         if not p or value is None:
@@ -840,7 +848,7 @@ class DetailPanel:
             ratio = (value - p["raw_lo"]) / (p["rng"] or 1.0)
         return p["y2"] - ratio * (p["y2"] - p["y1"])
 
-    def _draw_chart(self, pad, x2, y1, y2, info, col) -> None:
+    def _draw_chart(self, pad: float, x2: float, y1: float, y2: float, info: dict[str, Any], col: str) -> None:
         c, s = self.canvas, self.s
         data = self._chart_data()
         spark, stamps = data["closes"], data["times"]
@@ -895,14 +903,14 @@ class DetailPanel:
             lo_t = math.log10(raw_lo)
             hi_t = math.log10(raw_hi)
 
-            def ymap(value):
+            def ymap(value: float) -> Any:
                 return y2 - (math.log10(value) - lo_t) / ((hi_t - lo_t) or 1.0) * (
                     y2 - y1
                 )
         else:
             lo_t, hi_t = raw_lo, raw_hi
 
-            def ymap(value):
+            def ymap(value: float) -> Any:
                 return y2 - (value - raw_lo) / ((raw_hi - raw_lo) or 1.0) * (y2 - y1)
 
         rng = (hi_t - lo_t) or 1.0
@@ -929,6 +937,7 @@ class DetailPanel:
                     grid=_swm().DIVIDER,
                     grid_lines=2,
                     volumes=vols,
+                    dim_color=_swm().DIM,
                 )
             photo = ImageTk.PhotoImage(img, master=self.win)
             self._chart_photo = photo
@@ -959,7 +968,7 @@ class DetailPanel:
                     pl = ymap(prev)
                     c.create_line(pad, pl, x2, pl, fill=_swm().DIM, dash=(2, 3))
                 c.create_line(
-                    *pts, fill=col, width=max(1, int(round(1.6 * self.app.S)))
+                    *cast(Any, pts), fill=col, width=max(1, int(round(1.6 * self.app.S)))
                 )
                 c.create_oval(
                     pts[-2] - s(2),
@@ -997,7 +1006,7 @@ class DetailPanel:
         self._draw_position_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
         self._draw_alarm_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
 
-    def _draw_sma(self, pad, x2, y1, y2) -> None:
+    def _draw_sma(self, pad: float, x2: float, y1: float, y2: float) -> None:
         """SMA(20) çizgisi; log ölçekte de çalışır."""
         p = self._plot
         if not p or p["n"] < 20:
@@ -1028,7 +1037,7 @@ class DetailPanel:
                 font=("Segoe UI", 6, "bold"),
             )
 
-    def _draw_benchmark(self, pad, x2, y1, y2) -> None:
+    def _draw_benchmark(self, pad: float, x2: float, y1: float, y2: float) -> None:
         """Karşılaştırma endeksini % değişim olarak ikincil ölçekte çiz."""
         p = self._plot
         key = "%s:%s" % (self._compare_target(), self.tf)
@@ -1066,7 +1075,7 @@ class DetailPanel:
             font=("Segoe UI", 6, "bold"),
         )
 
-    def _draw_event_markers(self, data, pad, x2, y1, y2) -> None:
+    def _draw_event_markers(self, data: dict[str, Any], pad: float, x2: float, y1: float, y2: float) -> None:
         """Grafik aralığındaki temettü (T) ve bölünme (B) işaretleri."""
         plot = self._plot
         if plot is None:
@@ -1104,6 +1113,15 @@ class DetailPanel:
             drawn += 1
             if drawn >= 8:
                 break
+
+    def _open_fundamentals(self) -> None:
+        fundamentals_ui.open_fundamentals_panel(self)
+
+    def _fetch_fundamentals_worker(self) -> None:
+        fundamentals_ui.fetch_fundamentals_worker(self)
+
+    def _fill_fundamentals(self, data: Any) -> None:
+        fundamentals_ui.fill_fundamentals_panel(self, data)
 
     def _on_chart_right_click(self, event: tk.Event) -> None:
         """Grafikte sağ tık: seviyeden veya elle fiyat girerek alarm kur."""
@@ -1195,6 +1213,8 @@ class DetailPanel:
                 command=self._toggle_compare_target,
             )
         menu.add_cascade(label="Karşılaştırma hedefi", menu=cmp_menu)
+        menu.add_separator()
+        menu.add_command(label="Temel veriler…", command=self._open_fundamentals)
         menu.add_command(label="Grafiği sıfırla", command=self._reset_zoom)
         try:
             menu.tk_popup(event.x_root, event.y_root)
@@ -1204,7 +1224,7 @@ class DetailPanel:
             except tk.TclError:
                 pass
 
-    def _set_chart_alarm(self, kind, price) -> None:
+    def _set_chart_alarm(self, kind: str, price: float) -> None:
         self.app.set_chart_alarm(self.symbol, kind, price)
         self.render()
 
@@ -1212,7 +1232,7 @@ class DetailPanel:
         self.app.clear_chart_alarms(self.symbol)
         self.render()
 
-    def _open_alarm_dialog(self, price=None) -> tk.Toplevel:
+    def _open_alarm_dialog(self, price: float | None = None) -> tk.Toplevel:
         """Grafik aralığından bağımsız olarak elle alarm fiyatı gir."""
         dlg = getattr(self, "_alarm_dialog", None)
         if dlg is not None and dlg.winfo_exists():
@@ -1276,7 +1296,7 @@ class DetailPanel:
         )
         error.pack(fill="x", padx=s(14), pady=(s(3), 0))
 
-        def submit(kind):
+        def submit(kind: str) -> None:
             raw = (entry.get() or "").strip().replace(",", ".")
             value = _to_float(raw)
             if value is None or value <= 0:
@@ -1325,7 +1345,11 @@ class DetailPanel:
             cursor="hand2",
             command=dlg.destroy,
         ).pack(fill="x", padx=s(14), pady=(0, s(12)), ipady=s(3))
-        dlg.bind("<Return>", lambda e: (submit("above"), "break")[1])
+        def submit_above(_event: tk.Event) -> str:
+            submit("above")
+            return "break"
+
+        dlg.bind("<Return>", submit_above)
         dlg.bind("<Escape>", lambda e: dlg.destroy())
         dlg.bind(
             "<Destroy>",
@@ -1342,7 +1366,7 @@ class DetailPanel:
         entry.select_range(0, "end")
         return dlg
 
-    def _draw_alarm_lines(self, info, lo, hi, rng, pad, x2, y1, y2) -> None:
+    def _draw_alarm_lines(self, info: dict[str, Any], lo: float, hi: float, rng: float, pad: float, x2: float, y1: float, y2: float) -> None:
         """Grafikte kayıtlı üst/alt alarm seviyelerini çiz."""
         rules = (self.app.cfg.get("alarms") or {}).get(self.symbol) or {}
         cur = info.get("currency") or "USD"
@@ -1386,7 +1410,7 @@ class DetailPanel:
                 font=("Segoe UI", 6, "bold"),
             )
 
-    def _draw_position_lines(self, info, lo, hi, rng, pad, x2, y1, y2) -> None:
+    def _draw_position_lines(self, info: dict[str, Any], lo: float, hi: float, rng: float, pad: float, x2: float, y1: float, y2: float) -> None:
         """Portföyde hedef ve ortalama maliyet varsa grafikte çizgi göster."""
         rec = (self.app.cfg.get("positions") or {}).get(self.symbol) or {}
         p = getattr(self, "_plot", None)
@@ -1412,7 +1436,7 @@ class DetailPanel:
                 font=("Segoe UI", 6),
             )
 
-    def _draw_mode_btn(self, x2, y1, y2) -> None:
+    def _draw_mode_btn(self, x2: float, y1: float, y2: float) -> None:
         label = "mum" if self.mode == "line" else "çizgi"
         self.canvas.create_text(
             x2,
@@ -1493,7 +1517,7 @@ class DetailPanel:
                 return
         self.bench_loading = key
 
-        def work():
+        def work() -> None:
             try:
                 data = _swm().fetch_series(symbol, tf)
             except Exception:
@@ -1505,7 +1529,7 @@ class DetailPanel:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _draw_axis(self, chart_x2, x2, y1, y2) -> None:
+    def _draw_axis(self, chart_x2: Any, x2: float, y1: float, y2: float) -> None:
         if not self._plot:
             return
         p = self._plot
@@ -1693,7 +1717,7 @@ class DetailPanel:
 
         c.create_line(pad, s(226), x2, s(226), fill=_swm().DIVIDER)
 
-        def pair(y, label, value, vcol=_swm().FG):
+        def pair(y: float, label: str, value: Any, vcol: Any=_swm().FG) -> None:
             c.create_text(
                 pad, y, text=label, anchor="w", fill=_swm().MUTED, font=("Segoe UI", 8)
             )
@@ -1820,259 +1844,10 @@ class DetailPanel:
             return self.s(340), self.s(624)
         return self.s(16), self.s(300)
 
-    def _draw_news(self, x1, x2, H) -> None:
-        c, s = self.canvas, self.s
-        compact = self.news_density == "compact"
-        count = len(self.news_items)
-        c.create_text(
-            x1,
-            s(20),
-            text="HABERLER",
-            anchor="w",
-            fill=_swm().MUTED,
-            font=("Segoe UI", 8, "bold"),
-            tags=("newsheader",),
-        )
-        if count:
-            c.create_text(
-                x1 + s(52),
-                s(20),
-                text=str(count),
-                anchor="w",
-                fill=_swm().DIM,
-                font=("Segoe UI", 8, "bold"),
-                tags=("newscount",),
-            )
-        c.create_text(
-            x2,
-            s(20),
-            text="↻",
-            anchor="e",
-            fill=_swm().ACCENT if not self.news_loading else _swm().DIM,
-            font=("Segoe UI", 12),
-            tags=("newsrefresh",),
-        )
-        if not getattr(self, "news_collapsed", False):
-            c.create_text(
-                x2 - s(18),
-                s(20),
-                text="›" if self.news_side == "right" else "‹",
-                anchor="e",
-                fill=_swm().DIM,
-                font=("Segoe UI", 11),
-                tags=("newscollapse",),
-            )
-        src = self.news_source or "—"
-        age = format_item_time(self.news_ts)
-        head_meta = src + ((" · " + i18n.tr(age)) if age else "")
-        c.create_text(
-            x1,
-            s(39),
-            text=head_meta,
-            anchor="w",
-            fill=_swm().DIM,
-            font=("Segoe UI", 8),
-            tags=("newssource",),
-        )
-        if self.news_loading:
-            # İskelet: gerçek başlık gelene kadar panel boş görünmesin.
-            for i in range(3):
-                yy = s(58 + i * 19)
-                _swm().round_rect(
-                    c,
-                    x1,
-                    yy,
-                    x2 - s(i * 18),
-                    yy + s(7),
-                    s(3),
-                    fill=_swm().RAISED,
-                    tags=("newsstatus",),
-                )
-            return
-        if self.news_error and not self.news_items:
-            c.create_text(
-                x1,
-                s(70),
-                text="⚠",
-                anchor="w",
-                fill=_swm().AMBER,
-                font=("Segoe UI", 12),
-            )
-            c.create_text(
-                x1 + s(20),
-                s(70),
-                text="haber bulunamadı",
-                anchor="w",
-                fill=_swm().MUTED,
-                font=("Segoe UI", 8),
-            )
-            c.create_text(
-                x1 + s(20),
-                s(90),
-                text="tekrar dene",
-                anchor="w",
-                fill=_swm().ACCENT,
-                font=("Segoe UI", 8, "underline"),
-                tags=("newsretry",),
-            )
-            return
-        if not self.news_items:
-            c.create_text(
-                x1,
-                s(70),
-                text="haber yok",
-                anchor="w",
-                fill=_swm().DIM,
-                font=("Segoe UI", 8),
-            )
-            return
+    def _draw_news(self, x1: float, x2: float, H: Any) -> None:
+        detail_news_ui.draw_news(self, x1, x2, H)
 
-        items = self.news_items[:NEWS_MAX]
-        lead_h = s(66 if not compact else 56)
-        row_h = s(52 if not compact else 44)
-        y = s(54)
-        for i, item in enumerate(items):
-            title = (item.get("title") or "").strip()
-            if not title:
-                continue
-            lead = i == 0
-            tag = "newsi%d" % i
-            bg_tag = "newsbg%d" % i
-            title_tag = "newstitle%d" % i
-            arrow_tag = "newsarrow%d" % i
-            h = lead_h if lead else row_h
-            bg = c.create_rectangle(
-                x1 - s(4),
-                y - s(2),
-                x2,
-                y + h,
-                fill=_swm().CARD,
-                outline="",
-                tags=(bg_tag, tag),
-            )
-            accent_id = c.create_rectangle(
-                x1 - s(4),
-                y - s(2),
-                x1 - s(2),
-                y + h,
-                fill=_swm().CARD,
-                outline="",
-                tags=(bg_tag, tag),
-            )
-            source = item.get("source") or ""
-            color = source_color(source)
-            logo = s(14 if lead else 11)
-            _swm().round_rect(
-                c,
-                x1,
-                y + s(1),
-                x1 + logo,
-                y + s(1) + logo,
-                s(3),
-                fill=_swm().blend_color(color, _swm().CARD, 0.72),
-                tags=(bg_tag, tag),
-            )
-            c.create_text(
-                x1 + logo / 2.0,
-                y + s(1) + logo / 2.0,
-                text=source_initial(source),
-                fill=color,
-                font=("Segoe UI", 8, "bold"),
-                tags=(bg_tag, tag),
-            )
-            tx = x1 + logo + s(7 if lead else 5)
-            tw = max(s(60), x2 - tx - s(14))
-            tid = c.create_text(
-                tx,
-                y,
-                text=title,
-                anchor="nw",
-                width=tw,
-                fill=_swm().FG,
-                font=("Segoe UI", 8, "bold" if lead else "normal"),
-                tags=(title_tag, bg_tag, tag, "newsitem"),
-            )
-            box = c.bbox(tid)
-            bottom = box[3] if box else y + (s(32) if lead else s(24))
-            stamp = i18n.tr(format_item_time(item.get("ts") or 0))
-            meta = source
-            if stamp:
-                meta = (meta + " · " + stamp).strip(" ·")
-            if meta:
-                c.create_text(
-                    tx,
-                    bottom + s(2),
-                    text=meta,
-                    anchor="nw",
-                    fill=_swm().DIM,
-                    font=("Segoe UI", 8),
-                    tags=(bg_tag, tag),
-                )
-            c.create_text(
-                x2 - s(2),
-                y + (s(21) if lead else s(15)),
-                text="›",
-                anchor="e",
-                fill=_swm().DIM,
-                font=("Segoe UI", 10),
-                tags=(arrow_tag, bg_tag, tag),
-            )
-            # Kartın tıklama/hover alanı, metnin gerçek yüksekliğini aşmasın.
-            y += (bottom - y) + (s(18) if lead else s(15))
-            url = item.get("url") or ""
-
-            def open_item(_event, u=url):
-                self._open_news(u)
-
-            def enter_item(_event, b=bg, a=accent_id, t=title_tag, ar=arrow_tag):
-                changes: tuple[tuple[int, dict[str, Any]], ...] = (
-                    (b, {"fill": _swm().RAISED}),
-                    (a, {"fill": _swm().ACCENT}),
-                    (ar, {"fill": _swm().ACCENT}),
-                )
-                for item_id, kwargs in changes:
-                    try:
-                        c.itemconfig(item_id, **kwargs)
-                    except tk.TclError:
-                        pass
-                try:
-                    c.itemconfig(t, fill=_swm().ACCENT)
-                except tk.TclError:
-                    pass
-
-            def leave_item(_event, b=bg, a=accent_id, t=title_tag, ar=arrow_tag):
-                changes: tuple[tuple[int, dict[str, Any]], ...] = (
-                    (b, {"fill": _swm().CARD}),
-                    (a, {"fill": _swm().CARD}),
-                    (ar, {"fill": _swm().DIM}),
-                )
-                for item_id, kwargs in changes:
-                    try:
-                        c.itemconfig(item_id, **kwargs)
-                    except tk.TclError:
-                        pass
-                try:
-                    c.itemconfig(t, fill=_swm().FG)
-                except tk.TclError:
-                    pass
-
-            c.tag_bind(tag, "<Button-1>", open_item)
-            c.tag_bind(tag, "<Enter>", enter_item)
-            c.tag_bind(tag, "<Leave>", leave_item)
-            if y > H - s(30):
-                break
-        footer = ("%d haber" % count) if count else ""
-        c.create_text(
-            x1,
-            H - s(16),
-            text=footer,
-            anchor="w",
-            fill=_swm().DIM,
-            font=("Segoe UI", 8),
-            tags=("newsfooter",),
-        )
-
-    def _open_news(self, url) -> None:
+    def _open_news(self, url: str) -> None:
         if not url:
             return
         try:

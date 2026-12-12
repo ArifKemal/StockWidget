@@ -46,6 +46,8 @@ class UiSmokeTest(unittest.TestCase):
     def tearDown(self):
         try:
             self.app.stop_flag.set()
+            sw.cancel_after_events(self.app.root)
+            sw.release_tk_variables(self.app)
             self.app.root.destroy()
         except Exception:
             pass

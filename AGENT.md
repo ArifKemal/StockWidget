@@ -15,13 +15,23 @@ saf veri/config/ağ mantığı ayrı modüllerde. Sembol listesi
   dağılım/korelasyon/liste kaydet); modül seviyesi fonksiyonlar ilk parametresi
   `self` olacak şekilde yazılır ve StockWidget gövdesinde metot olarak bağlanır.
   Renk/yardımcı erişimi yine `_swm()` ile
+- `dialogs_cashflow.py` — nakit bakiyesi + temettü/realize k-z editorü;
+  `dialogs.py`'den ayrılan bağımsız diyalog modülü
+- `dialogs_allocation.py` / `dialogs_correlation.py` / `dialogs_palette.py` —
+  portföy dağılım grafiği, korelasyon matrisi ve Ctrl+K komut paleti
+- `detail_news_ui.py` — detay paneli haber rayının canvas çizimi ve hover/tıklama etiketleri
+- `data_transfer_ui.py` — portföy CSV içe/dışa aktarma ve tam yedekleme/geri
+  yükleme UI akışları; path/sürüm/test patch noktalarını `_swm()` ile ana modülden okur
+- `fundamentals.py` — Yahoo temel veri yanıtlarının saf parserı ve compact sayı biçimi
+- `fundamentals_ui.py` — detay panelinin kullanıcı tetiklemeli temel veri penceresi
+- `rendering.py` — PIL sparkline/mum grafiği üretimi; Tk'den bağımsız Image döndürür
 - `menus.py` — sağ tık menü kurulumu (ana menü, grup/liste/sıralama cascadeleri,
   satır menüsü); aynı `self`-parametreli bağlama deseni
 - `config_store.py` — config şeması/doğrulama, atomik JSON yazma, snapshot ve portföy/alarm geçmişi
 - `quotes.py` — Yahoo quote ayrıştırma ve Nasdaq yedeği orkestrasyonu
 - `net.py` — ortak HTTP session, hata sınıflandırma, 429/Retry-After yardımcıları
 - `market_time.py` — NYSE takvimi, seans, veri yaşı/tazelik ve gece penceresi
-- `portfolio_logic.py` — portföy/alarm/CSV hesapları
+- `portfolio_logic.py` — portföy/alarm hesapları, CSV dışa/içe aktarma doğrulaması
 - `formatting.py` — para/hacim biçimlendirme
 - `win32_screen.py` — sanal masaüstü ve çoklu monitör pencere kırpma yardımcıları
 - `sw_types.py` — paylaşılan TypedDict şekilleri (QuoteDict/PositionDict/AlarmDict)
@@ -120,6 +130,11 @@ Klasör düzeni öncesi geri dönüş:
 - Test kancaları: `SW_SCALE` DPI ölçeğini, `SW_DISABLE_TRAY=1` tepsiyi kapatır,
   `SW_INSTANCE_SUFFIX` mutex/olay adlarını ayırır (kurulu kopya açıkken duman
   testi çalıştırmak için). Üçü de yalnızca test amaçlıdır.
+- Kapanışta bekleyen Tk zamanlayıcıları `cancel_after_events` ile iptal edilir;
+  doğrudan tutulan `tk.Variable` referansları `release_tk_variables` ile root
+  yok edilmeden bırakılır. Doğrudan `root.destroy()` yapan testler de önce bu
+  iki yardımcıyı çağırmalı; aksi hâlde `invalid command name` / Variable GC
+  gürültüsü geri gelir.
 - **Piyasa profili:** `_phase_for` ABD için `market_phase`, BIST için
   `market_calendar.tr_phase`, kripto için 24/7 kullanır. Yeni bir borsa türü
   eklerken `exchange_profile` + `_phase_for` + `_market_summary` üçlüsünü
@@ -130,7 +145,7 @@ Klasör düzeni öncesi geri dönüş:
 - **Karşılaştırma:** detay panelinde `compare_sym_var` boşsa endeks,
   doluysa izleme listesi sembolü; bench cache anahtarı `SEM:TF`. 1D'de liste
   sembolü için ağ isteği yok — mevcut spark kullanılır.
-- - **Tanılama:** `redact_config` portföy adet/maliyet ve alarm eşiklerini
+- **Tanılama:** `redact_config` portföy adet/maliyet ve alarm eşiklerini
   paketlemez; `diagnostics_info` saf fonksiyondur, test edilir.
 - Döngüler `self.stop_flag` (threading.Event) ile durur; çıkışta thread'ler daemon olduğu için
   süreç sonlanır, kaynaklar (hotkey kaydı, mutex) serbest kalır.
@@ -1009,3 +1024,180 @@ metinlerini kapsar (log/CLI hariç); SignPath/WinGet/Scoop yayını dış onay i
   ve README/LICENSE/docs içeriği OK; çıkarılan portable exe `--version` =
   `StockWidget 1.5.3`; onefile ve setup `FileVersion`/`ProductVersion` = 1.5.3;
   üç ana asset için Sigstore attestation `release.yml` signer workflow ile OK.
+
+## Portföy CSV içe aktarma (çalışma ağacı)
+
+- Portföy penceresinde ayrı **CSV içe aktar** ve **CSV dışa aktar** düğmeleri
+  var. İçe aktarma mevcut dışa aktarım biçimini okur: UTF-8 BOM/Windows-1254,
+  `;` ayraç, `Sembol;Adet;Ortalama;Hedef;Not` ilk beş kolon. Hesaplanan
+  `Fiyat/Deger/Maliyet/KarZarar/GunlukDegisim` kolonları ve `TOPLAM` bölümü
+  yok sayılır.
+- `portfolio_logic.parse_portfolio_csv_text` saf parser'dır; en fazla 500 veri
+  satırı ve 1 MB dosya kabul edilir. Nokta/virgül ondalık ve binlik grupları
+  desteklenir. Yinelenen sembol, geçersiz adet/ortalama/hedef satır numarasıyla
+  raporlanır; geçerli satırlar kullanıcı onayıyla içe aktarılabilir.
+- Mod **birleştir/güncelle**'dir: dosyada olmayan mevcut pozisyonlar korunur,
+  aynı semboller güncellenir. İçe aktarılan sembol izleme listesinde yoksa sona
+  eklenir; 20 sembol sınırına takılanlar atlanır ve önizlemede bildirilir.
+  Uygulama öncesi `askyesno` özeti gösterilir; iptal config'i değiştirmez.
+- Başarılı içe aktarmada config atomik kaydedilir, ana UI yeniden kurulur,
+  fetch döngüsü uyandırılır ve portföy penceresi güncel kayıtlarla yeniden açılır.
+- Doğrulama: parser round-trip/hata testleri, birleştirme/iptal/sembol sınırı
+  testleri, 339 unittest OK.
+
+## Hızlı teknik hijyen: Tk timer ve Actions Node 24 (çalışma ağacı)
+
+- Tk kapanış/test gürültüsünün kökü bekleyen `after` kayıtlarıydı: root destroy
+  sonrası Tcl callback adı silindiği için `invalid command name` çıkıyordu.
+  `cancel_after_events` Tcl `after info` listesini iptal eder; `exit_app` ve
+  doğrudan destroy eden test teardown'ları bunu kullanır.
+- İkinci gürültü Tk Variable nesnelerinin root destroy sonrası GC'ye kalmasıydı.
+  `release_tk_variables` doğrudan widget sahibindeki Variable referanslarını
+  root canlıyken bırakır. Sonuç: unittest ve UI matrix çıktısında
+  `invalid command name` = 0, `main thread is not in main loop` = 0.
+- GitHub Actions Node 20 deprecation için en küçük Node 24 major hattı seçildi:
+  checkout v5, setup-python v6, upload-artifact v6, attest-build-provenance v4,
+  action-gh-release v3. Kullanılan input adları upstream `action.yml`
+  dosyalarında doğrulandı; workflow'lar GitHub-hosted runner kullandığı için
+  runner >=2.327.1 gereksinimi karşılanır.
+- Doğrulama: 340 unittest OK, ruff OK, mypy 19 dosya OK, UI matrix OK,
+  workflow YAML parse OK.
+
+## Backup/restore (çalışma ağacı)
+
+Settings → Gelişmiş kartına tam kullanıcı verisi yedekleme/geri yükleme eklendi.
+`config_store.build_backup_payload` şema versiyonlu JSON üretir (`backup_version: 1`);
+config, portföy geçmişi, alarm geçmişi ve API sayaçlarını taşır. `snapshot.json`
+yeniden üretilebilir fiyat önbelleği olduğu için bilinçli olarak yedekte yoktur.
+`parse_backup_payload` yedeği strict doğrular ve config'i `normalize_config` üzerinden
+mevcut şemaya indirger; böylece eski/eksik anahtarlar güvenli varsayılanlarla açılır.
+
+Geri yükleme kullanıcı onayı ister. Onay sonrası mevcut durum `DATA_DIR` altında
+`backup-before-restore-YYYYMMDD-HHMMSS.json` güvenlik kopyasına yazılır; bu yazma
+başarısızsa geri yükleme başlamaz. Config, portfolio history, alarm history ve varsa
+API stats ayrı atomik dosyalarla yazılır. Config yazılamazsa history/alarm/API dosyalarına
+dokunulmaz ve runtime state değiştirilmez. Başarılı yüklemede alarm runtime state temizlenir,
+eski config'e bağlı diyalog/detay pencereleri kapatılır; `build_ui`, `_restore_position`,
+`refresh_now` ve settings refresh çağrılır. Dosya boyutu 5 MB ile sınırlıdır; yanlış app/version/config bölümü reddedilir.
+
+Sınırlar: multi-file restore atomik değildir (tek dosya atomicity vardır; config yazılıp
+history yazılamazsa uyarı gösterilir). Yedek portföy/sembolleri içerdiği için tanılama
+paketinden farklı olarak gizli kullanıcı verisidir ve yalnızca kullanıcının seçtiği
+konuma kaydedilir. Testler: payload roundtrip/reject, başarılı restore + safety copy,
+iptalde state korunması. Tk Variable temizliği artık DetailPanel benzeri küçük özel
+nesne ağaçlarına da derinlik sınırlı iner.
+
+## Portföy derinliği: nakit/temettü/realize (çalışma ağacı)
+
+İlk derinlik dilimi manuel defter modelidir; broker/FX entegrasyonu yoktur.
+`positions[sym].currency` isteğe bağlı explicit para birimidir; yoksa quote
+para birimi kullanılır. `cfg["cash"]` para birimi başına nakit bakiyesi,
+`cfg["dividends"]` pozitif tutarlı temettü kayıtları ve `cfg["realized"]`
+pozitif/negatif realize k-z kayıtları taşır. Hareket şeması
+`date/symbol/amount/currency/note`; `clean_cashflow_entries` tarih, para birimi,
+tutar ve 500 kayıt sınırını doğrular. FX çevirisi bilinçli yapılmaz:
+`portfolio_extras_totals` her para birimini ayrı kovada toplar.
+
+Portföy penceresindeki **Nakit/Hareket…** düğmesi nakit satırlarını ve
+temettü/realize defterini düzenler. Listbox sırası yerel `flows` listesiyle
+birebir korunur; silme index eşlemesi buna dayanır. Kaydetmede config normalize
+edilip atomik yazılır. CSV import artık `ParaBirimi` kolonunu position explicit
+currency olarak korur; allocation ve `_portfolio_by_currency` para birimini
+`position_currency` üzerinden seçer. Açık pozisyon piyasa değeri ile nakit/defter
+toplamı bilinçli birleştirilmez; maliyet/k-z anlamı bulanıklaşmasın diye ayrı
+sunulur. Backup config'i bütün olarak taşıdığı için bu alanlar yedek kapsamındadır.
+
+## Fundamentals panel (çalışma ağacı)
+
+Detay grafiği sağ tık menüsüne **Temel veriler…** eklendi. Panel kullanıcı açmadan
+istek yapılmaz; ana fiyat döngüsüne ek periyodik istek yoktur. `fetch_fundamentals`
+Yahoo `v10/finance/quoteSummary/{symbol}` kullanır ve `price,summaryDetail,
+defaultKeyStatistics,assetProfile,financialData` modüllerini ister. Böylece sektör/endüstri
+için gerekli `assetProfile` gerçek fetch yolunda da bulunur. Sembol ve crumb URL query
+encodinginden geçirilir. Bu uç crumb istediği için `yahoo_crumb` önce `fc.yahoo.com`
+cookie'si ve `v1/test/getcrumb` alır, 30 dk yeniden kullanır; crumb/cache erişimi kilitlidir.
+401/403'te crumb bir kez yenilenir. Başarılı veri 6 saat `_FUNDAMENTALS_CACHE`'te,
+hata 10 dakika `_FUNDAMENTALS_FAIL_CACHE`'te tutulur; maksimum 32 başarılı kayıt.
+
+`fundamentals.py` saf parserdır. v7 quote response ve quoteSummary şekillerini tolerate
+eder; Yahoo `raw/fmt` wrapperlarını çözer. v7 `dividendYield` yüzde puanı
+(0.31 = %0,31), quoteSummary raw alanı ise orandır (0.0031 = %0,31); parser endpoint
+anlamını heuristic yerine açıkça kullanır. Bozuk/non-dict `price` modülü parserı çökertmez.
+
+## UI type annotation tamamlama (çalışma ağacı)
+
+`stock_widget.py`, `dialogs.py`, `detail_panel.py` ve `menus.py` içindeki tüm
+fonksiyon/metot imzaları parametre ve dönüş annotation'ına kavuşturuldu; AST ölçümü
+dört dosyada eksik imza sayısını 0 verir. Mekanik geçişte belirsiz yerlerde açık
+`Any` kullanıldı; bu bilinçli bir ara katmandır, tip silme değildir. Annotation
+sonrası mypy'ın görünür hale getirdiği gerçek sözleşme hataları düzeltildi:
+opsiyonel renk/fiyat/süre parametreleri `| None`, sembol hareket indeksleri `int`,
+grafik rengi `str`, refresh profili `str`, root/fade widget tipleri Tk/Toplevel
+ayrımı, `apply_data` offline None toleransı ve Control-S handler'larının gerçek
+`break` döndürmesi. 353 unittest ve targeted mypy/ruff temiz.
+
+## Modüler parçalama dilimi (çalışma ağacı)
+
+Üç büyük UI dosyasından bağımsız sorumluluklar ayrıldı:
+
+- `stock_widget.py` → `rendering.py` (PIL sparkline/mum üretimi) ve
+  `data_transfer_ui.py` (CSV + backup/restore dosya akışları).
+- `dialogs.py` → `dialogs_cashflow.py` (nakit/temettü/realize defteri),
+  `dialogs_allocation.py` (dağılım grafiği), `dialogs_correlation.py` (korelasyon)
+  ve `dialogs_palette.py` (komut paleti).
+- `detail_panel.py` → `fundamentals_ui.py` (temel veri penceresi) ve
+  `detail_news_ui.py` (haber rayı çizimi).
+
+Bağlama deseni korunur: modül fonksiyonları ilk parametre olarak widget/panel
+örneğini alır ve ana sınıfa metot atanır. `stock_widget` eski uyumluluk cephesini
+bozmaz; `render_spark`, `render_candles`, CSV/backup metotları ve parser adları aynı
+yerden erişilebilir. `data_transfer_ui` path/sürüm ve test patch noktalarını import
+zamanında kopyalamaz, `_swm()` ile çağrı anında okur. `render_spark`'ın tema bağımlı
+referans çizgisi rengi artık açık `dim_color` parametresidir; DetailPanel güncel
+tema rengini geçer. Extraction sonrası bulunan gerçek hata da düzeltildi:
+fundamentals worker thread'i artık panel örneğini `args=(self,)` ile alır.
+
+Bu dilim dosyaları küçük hedefe indirmez; büyük monolitleri sıfırlama iddiası yoktur.
+Ama yeni özellikler artık monolitlere eklenmek yerine ayrı modüllerde durur ve mevcut
+mimari sınır testleri genişletildi. Sonraki büyük parçalama adayları: system/update/
+startup entegrasyonu, detay grafik etkileşimi ve ayarlar editorünün grup kurulumu.
+
+### Final doğrulama (2026-12-09 çalışma ağacı)
+
+- 354 unittest OK; Tk `invalid command name` ve `main thread is not in main loop` sayacı 0/0.
+- Ruff OK; mypy 28 kaynak dosyada temiz.
+- UI matrix OK; matris gürültü sayacı 0/0.
+- `SW_SMOKE` exit 0; `--version`/`--paths` çalışıyor.
+- CI/release workflow YAML parse OK; `git diff --check` temiz.
+- Modül sınır testi artık `fundamentals` ve `rendering` saf modüllerini de Tk importu
+  açısından denetliyor; worker queue regression testi var.
+
+## Review hardening düzeltmeleri (2026-12-11 çalışma ağacı)
+
+Kod incelemesinde bulunan release bloklayıcıları düzeltildi:
+
+- Restore yazma sırası değişti: config yazılamazsa portfolio history, alarm history ve
+  API stats dosyaları artık yazılmaz. Restore sonrası `_alarm_state`/alarm mesajı
+  temizlenir ve eski config'e bağlı açık diyalog/detay pencereleri kapatılır.
+- Backup okuma `RecursionError` yakalar; `created_at` ISO parse ve 64 karakter,
+  `app_version` 40 karakterle sınırlıdır.
+- Fundamentals gerçek fetch yolu v10 quoteSummary oldu; sektör/endüstri artık test
+  fixture'ında değil üretim endpoint'inde de vardır. Sembol/crumb query encoding
+  yapılır, crumb ve cache erişimi kilitlidir, 10 dk negative cache vardır.
+- Parser non-dict `price` karşısında güvenli; dividend yield endpoint semantiğiyle
+  normalize edilir, `>1` heuristic kaldırıldı.
+- CSV import geçersiz para birimini hata olarak raporlar; qty/avg/target için
+  1e12 üst sınırı CSV parser ve `clean_positions` tarafında ortaktır.
+- Korelasyon penceresi `<Destroy>` state temizler. `rendering.py` Pillow yoksa
+  `AttributeError` yerine açık `RuntimeError` verir ve saf modül annotation'ları
+  güçlendirildi.
+- README 1.6.0 örneği ve yedekleme/nakit/temettü/realize/fundamentals kullanıcı
+  özellikleriyle güncellendi.
+
+Yeni regression testleri: restore config-write failure ordering, alarm-state reset,
+metadata doğrulama, quoteSummary malformed price, URL encoding + assetProfile fetch,
+negative cache, invalid currency/magnitude, derin JSON `RecursionError` reddi.
+Son doğrulama: 361 unittest OK (Tk gürültü sayacı 0/0), UI smoke 11/11, UI matrix OK,
+Ruff OK, mypy 28 kaynak dosyada temiz, compile/diff-check/YAML parse OK. One-file
+derleme tamamlandı ve frozen smoke A/B/C senaryoları OK. Canlı tek seferlik AAPL
+quoteSummary doğrulaması sektör/endüstri dahil veri döndürdü (periodik istek yok).

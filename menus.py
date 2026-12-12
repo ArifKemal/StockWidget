@@ -226,7 +226,7 @@ def _style_menus(self) -> None:
             pass
 
 
-def _build_row_menu(self, sym) -> tk.Menu:
+def _build_row_menu(self, sym: str) -> tk.Menu:
     """Satır sağ tık menüsü: alarm, elle sıralama, kopyalama, Yahoo."""
     m = self.row_menu
     m.delete(0, "end")

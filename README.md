@@ -39,7 +39,7 @@ kalmasını istersen:
 
 ```powershell
 $env:SW_DATA_DIR = "$PWD\veri"
-.\StockWidget-1.5.3.exe
+.\StockWidget-1.6.0.exe
 ```
 
 ## Özellikler
@@ -56,11 +56,20 @@ $env:SW_DATA_DIR = "$PWD\veri"
   şirket adına göre arar, isteğe bağlı yalnız şirket haberleri ve kompakt
   yoğunluk sunar; daraltılabilir. 5 güncel başlık, başlık tarayıcıda açılır.
   Ayarlardan kapatılabilir; 30 dk önbellek, manuel yenilemede 5 dk bekleme
-  vardır.
+  vardır. Sağ tık → **Temel veriler…** F/K, ileri F/K, piyasa değeri, temettü
+  verimi, beta, sektör ve endüstriyi gösterir; istek yalnızca panel açıldığında
+  yapılır ve 6 saat önbelleklenir.
 - **Portföy:** değer, günlük değişim ve pozisyon K/Z; hedef fiyat, not, maliyet,
-  para birimi başına toplam, **CSV** ve yerel portföy geçmişi grafiği. PÖ/PS
-  açıkken değer, günlük değişim ve K/Z seans dışı fiyatı izler. Karttaki
-  göz düğmesi portföy tutarını gizler; yüzdeler görünür kalır.
+  pozisyon başına para birimi, nakit bakiyeleri, temettü ve realize K/Z defteri,
+  para birimi başına ayrı toplamlar, **CSV içe/dışa aktarma** ve yerel portföy
+  geçmişi grafiği. Kur çevirisi yapılmaz; karışık para birimleri ayrı kovada
+  raporlanır. PÖ/PS açıkken değer, günlük değişim ve K/Z seans dışı fiyatı izler.
+  Karttaki göz düğmesi portföy tutarını gizler; yüzdeler görünür kalır.
+- **Yedekleme:** Ayarlar üzerinden tam kullanıcı verisi JSON olarak dışa aktarılır
+  ve doğrulanarak geri yüklenir. Semboller, gruplar, listeler, portföy, nakit,
+  temettü/realize kayıtları, alarmlar, portföy/alarm geçmişi ve API sayaçları
+  taşınır; geçici fiyat önbelleği taşınmaz. Geri yüklemeden önce mevcut durumun
+  güvenlik kopyası alınır.
 - **Alarm ve düzen:** fiyat, günlük değişim ve maliyete göre kâr/zarar alarmı;
   detay grafiğinde sağ tıkla seviyeden veya **fiyat girerek** alarm (grafik
   aralığı dışındaki seviyeler okla gösterilir); sessiz saat, erteleme, alarm
@@ -109,6 +118,11 @@ $env:SW_DATA_DIR = "$PWD\veri"
   güncelleme denetimi.
 - **Hız:** değişmeyen satır ve mini grafik yeniden çizilmez; disk grafik önbelleği,
   son fiyat önbelleği ve yeniden kullanılan Yahoo bağlantısı.
+
+Portföy CSV içe aktarma aynı dışa aktarım biçimini kullanır. İlk beş sütun
+`Sembol;Adet;Ortalama;Hedef;Not`; fiyat/değer gibi hesaplanan sütunlar ve
+`TOPLAM` bölümü yok sayılır. İçe aktarma birleştirme modunda çalışır: dosyada
+olmayan mevcut pozisyonlar korunur, aynı semboller kullanıcı onayıyla güncellenir.
 
 ## Veri kaynağı
 

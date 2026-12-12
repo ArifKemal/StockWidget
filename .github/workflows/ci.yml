@@ -20,9 +20,9 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -44,16 +44,16 @@ jobs:
           python -m py_compile stock_widget.py
           python -m coverage run -m unittest discover -s tests -t .
           python -m coverage run --append tools/ui_matrix.py
-          python -m coverage report --include="stock_widget.py,news.py,data_sources.py,chart_math.py,data_parse.py,symbol_list.py,i18n.py,market_calendar.py,config_store.py,formatting.py,market_time.py,net.py,portfolio_logic.py,quotes.py,widget_features.py,sw_types.py,win32_screen.py,detail_panel.py,dialogs.py" --fail-under=40
+          python -m coverage report --include="stock_widget.py,news.py,data_sources.py,chart_math.py,data_parse.py,symbol_list.py,i18n.py,market_calendar.py,config_store.py,formatting.py,fundamentals.py,fundamentals_ui.py,market_time.py,net.py,portfolio_logic.py,rendering.py,quotes.py,widget_features.py,sw_types.py,win32_screen.py,detail_panel.py,detail_news_ui.py,dialogs.py,dialogs_cashflow.py,dialogs_allocation.py,dialogs_correlation.py,dialogs_palette.py,data_transfer_ui.py" --fail-under=40
           python stock_widget.py --version
 
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -71,9 +71,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -223,7 +223,7 @@ jobs:
 
       - name: Kurulum duman testi logları
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: inno-smoke-logs
           path: ${{ runner.temp }}/stockwidget-installer-smoke/*.log

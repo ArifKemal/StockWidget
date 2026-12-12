@@ -1,0 +1,107 @@
+"""Temel veri (fundamentals) yanıtlarını güvenli iç şemaya çevirir (saf, Tk yok)."""
+import math
+from typing import Any
+
+JsonDict = dict[str, Any]
+
+
+def _num(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, dict):
+        value = value.get("raw")
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(float(value)) else None
+    try:
+        return float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, dict):
+        value = value.get("fmt") or value.get("raw")
+    return str(value or "").strip()[:80]
+
+
+def _first_dict(*values: Any) -> JsonDict:
+    for value in values:
+        if isinstance(value, dict) and value:
+            return value
+    return {}
+
+
+def parse_fundamentals(payload: Any, symbol: str = "") -> JsonDict | None:
+    """Yahoo quote/quoteSummary benzeri payload'dan temel verileri çıkarır.
+
+    Hem `quoteResponse.result[0]` düz şekli hem `quoteSummary.result[0]`
+    modülleri kabul edilir. Alanların bir kısmı eksik olabilir; anlamlı hiçbir
+    temel alan yoksa None döner.
+    """
+    if not isinstance(payload, dict):
+        return None
+    row: JsonDict = {}
+    result = ((payload.get("quoteResponse") or {}).get("result")
+              if isinstance(payload.get("quoteResponse"), dict) else None)
+    if isinstance(result, list) and result and isinstance(result[0], dict):
+        row = result[0]
+    else:
+        result = ((payload.get("quoteSummary") or {}).get("result")
+                  if isinstance(payload.get("quoteSummary"), dict) else None)
+        if isinstance(result, list) and result and isinstance(result[0], dict):
+            root = result[0]
+            summary = _first_dict(root.get("summaryDetail"), root.get("price"))
+            stats = _first_dict(root.get("defaultKeyStatistics"))
+            fin = _first_dict(root.get("financialData"))
+            profile = _first_dict(root.get("assetProfile"))
+            price = _first_dict(root.get("price"))
+            row = {
+                "trailingPE": summary.get("trailingPE"),
+                "forwardPE": summary.get("forwardPE"),
+                "marketCap": (summary.get("marketCap") or stats.get("marketCap")
+                        or price.get("marketCap")),
+                "dividendYield": summary.get("dividendYield"),
+                "beta": summary.get("beta") or stats.get("beta"),
+                "currency": price.get("currency"),
+                "longName": price.get("longName"),
+                "sector": profile.get("sector"),
+                "industry": profile.get("industry"),
+                "currentPrice": fin.get("currentPrice"),
+            }
+    if not row:
+        return None
+    dividend_yield = _num(row.get("trailingAnnualDividendYield"))
+    if dividend_yield is None:
+        dividend_yield = _num(row.get("dividendYield"))
+        # v7 quote endpoint yüzde puanı verir (0.31 = %0,31); quoteSummary raw
+        # alanı ise oran verir (0.0031). Alanın endpoint anlamını kullan;
+        # büyüklük heuristic'i düşük yield'leri 100x hatalı gösterebilir.
+        if dividend_yield is not None and "quoteResponse" in payload:
+            dividend_yield /= 100.0
+    out: JsonDict = {
+        "symbol": str(row.get("symbol") or symbol or "").upper(),
+        "name": _text(row.get("longName") or row.get("shortName")),
+        "currency": _text(row.get("currency")).upper(),
+        "pe": _num(row.get("trailingPE")),
+        "forward_pe": _num(row.get("forwardPE")),
+        "market_cap": _num(row.get("marketCap")),
+        "dividend_yield": dividend_yield,
+        "beta": _num(row.get("beta")),
+        "sector": _text(row.get("sector")),
+        "industry": _text(row.get("industry")),
+    }
+    meaningful = any(out.get(key) is not None for key in
+                     ("pe", "forward_pe", "market_cap", "dividend_yield", "beta"))
+    return out if meaningful else None
+
+
+def compact_number(value: float | None, currency: str = "") -> str:
+    """Piyasa değeri için kısa 1,2B/3,4Mr/5,6Tn gösterimi."""
+    if value is None:
+        return "—"
+    absval = abs(value)
+    for limit, suffix in ((1e12, "Tn"), (1e9, "Mr"), (1e6, "Mn")):
+        if absval >= limit:
+            text = ("%.1f" % (value / limit)).replace(".", ",") + suffix
+            return (currency + " " + text).strip()
+    return (currency + " " + "%.0f" % value).strip()

@@ -28,6 +28,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "close_to_tray": True,
     "sort_mode": "manual",
     "portfolio_show_cost": False,
+    "cash": {},
+    "dividends": [],
+    "realized": [],
     "hide_portfolio_amount": False,
     "alarms": {},
     "quiet_enabled": False,
@@ -163,17 +166,89 @@ def clean_positions(value: object) -> dict[str, JsonDict]:
             continue
         qty = _to_float(rec.get("qty"))
         avg = _to_float(rec.get("avg"))
-        if qty is None or avg is None or qty <= 0 or avg < 0:
+        if (qty is None or avg is None or qty <= 0 or avg < 0
+                or qty > 1e12 or avg > 1e12):
             continue
         clean = {"qty": qty, "avg": avg}
         target = _to_float(rec.get("target"))
-        if target is not None and target > 0:
+        if target is not None and 0 < target <= 1e12:
             clean["target"] = target
+        currency = clean_currency(rec.get("currency"))
+        if currency:
+            clean["currency"] = currency
         note = rec.get("note")
         if isinstance(note, str) and note.strip():
             clean["note"] = note.strip()[:120]
         out[sym] = clean
     return out
+
+CURRENCY_RE = re.compile(r"^[A-Z0-9]{2,8}$")
+MAX_CURRENCIES = 20
+CASHFLOW_MAX_ENTRIES = 500
+
+
+def clean_currency(value: Any) -> str | None:
+    """ISO benzeri para birimi kodunu doğrular; geçersizse None."""
+    if not isinstance(value, str):
+        return None
+    cur = value.strip().upper()
+    return cur if CURRENCY_RE.match(cur) else None
+
+
+def clean_cash(value: Any) -> dict[str, float]:
+    """Para birimi başına nakit bakiyelerini doğrular."""
+    out: dict[str, float] = {}
+    if not isinstance(value, dict):
+        return out
+    for key, raw_amount in value.items():
+        cur = clean_currency(key)
+        amount = _to_float(raw_amount)
+        if not cur or amount is None or abs(amount) > 1e12:
+            continue
+        if amount:
+            out[cur] = amount
+        if len(out) >= MAX_CURRENCIES:
+            break
+    return out
+
+
+def clean_cashflow_entries(value: Any, allow_negative: bool) -> list[JsonDict]:
+    """Temettü/realize k-z hareket defterini doğrular.
+
+    Kayıt şekli: date(YYYY-MM-DD), symbol(opsiyonel), amount, currency, note.
+    Eski/bozuk satırlar atılır; tarih zorunludur çünkü defter zaman serisidir.
+    """
+    entries = value.get("entries") if isinstance(value, dict) else value
+    if not isinstance(entries, list):
+        return []
+    out: list[JsonDict] = []
+    for rec in entries:
+        if not isinstance(rec, dict):
+            continue
+        try:
+            day = datetime.date.fromisoformat(str(rec.get("date")))
+        except (TypeError, ValueError):
+            continue
+        amount = _to_float(rec.get("amount"))
+        cur = clean_currency(rec.get("currency"))
+        if amount is None or amount == 0 or abs(amount) > 1e12 or not cur:
+            continue
+        if not allow_negative and amount < 0:
+            continue
+        clean: JsonDict = {"date": day.isoformat(), "amount": amount,
+                           "currency": cur}
+        sym = clean_symbol(rec.get("symbol"))
+        if sym:
+            clean["symbol"] = sym
+        note = rec.get("note")
+        if isinstance(note, str) and note.strip():
+            clean["note"] = " ".join(note.split())[:120]
+        out.append(clean)
+        if len(out) >= CASHFLOW_MAX_ENTRIES:
+            break
+    out.sort(key=lambda item: (item["date"], item.get("symbol") or ""))
+    return out
+
 
 MAX_WATCHLISTS = 10
 def _valid_watchlist_name(name: str) -> bool:
@@ -449,6 +524,9 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
     if cfg.get("density") not in ("normal", "compact"):
         cfg["density"] = SETTINGS_DEFAULTS["density"]
     cfg["positions"] = clean_positions(cfg.get("positions"))
+    cfg["cash"] = clean_cash(cfg.get("cash"))
+    cfg["dividends"] = clean_cashflow_entries(cfg.get("dividends"), False)
+    cfg["realized"] = clean_cashflow_entries(cfg.get("realized"), True)
     cfg["alarms"] = clean_alarms(cfg.get("alarms"))
     groups = clean_symbol_groups(cfg.get("symbol_groups"))
     cfg["symbol_groups"] = {s: g for s, g in groups.items()
@@ -767,3 +845,63 @@ def merge_api_stats(base: JsonDict | None, delta_counts: Any,
     if new_429 and (merged_429 is None or new_429 > merged_429):
         merged_429 = new_429
     return {"date": today, "counts": counts, "last_429": merged_429}
+
+BACKUP_VERSION = 1
+BACKUP_APP = "StockWidget"
+
+
+def build_backup_payload(cfg: JsonDict, history: Any = None,
+                         alarm_history: Any = None, api_stats: Any = None,
+                         app_version: str = "", now: float | None = None) -> JsonDict:
+    """Şema versiyonlu tam kullanıcı verisi yedeği üretir.
+
+    Fiyat snapshot'ı bilinçli olarak yoktur: o yalnızca yeniden üretilebilir
+    önbellektir. Config; semboller, portföy, alarmlar, listeler, gruplar ve
+    görünüm tercihlerini zaten taşır.
+    """
+    stamp = datetime.datetime.fromtimestamp(
+        time.time() if now is None else now, datetime.timezone.utc)
+    return {
+        "app": BACKUP_APP,
+        "backup_version": BACKUP_VERSION,
+        "created_at": stamp.isoformat().replace("+00:00", "Z"),
+        "app_version": str(app_version or ""),
+        "config": dict(cfg or {}),
+        "history": {"entries": clean_history(history)},
+        "alarm_history": {"entries": clean_alarm_history(alarm_history)},
+        "api_stats": clean_api_stats(api_stats),
+    }
+
+
+def parse_backup_payload(data: Any, valid_themes: Any) -> tuple[JsonDict | None, str | None]:
+    """Yedek JSON'unu doğrular ve uygulama şemasına normalize eder.
+
+    Dönüş: (payload, hata). Hata varsa payload None olur. Eksik isteğe bağlı
+    tarihçe bölümleri boş kabul edilir; bozuk config yedeği reddedilir.
+    """
+    if not isinstance(data, dict):
+        return None, "Yedek kökü nesne değil."
+    if data.get("app") != BACKUP_APP:
+        return None, "Dosya StockWidget yedeği değil."
+    version = _to_int(data.get("backup_version"))
+    if version != BACKUP_VERSION:
+        return None, "Desteklenmeyen yedek sürümü: %s" % data.get("backup_version")
+    raw_cfg = data.get("config")
+    if not isinstance(raw_cfg, dict):
+        return None, "Yedekte geçerli config bölümü yok."
+    cfg = normalize_config(raw_cfg, valid_themes)
+    api_stats = clean_api_stats(data.get("api_stats"))
+    created_at = str(data.get("created_at") or "")[:64]
+    if created_at:
+        try:
+            datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        except ValueError:
+            created_at = ""
+    return {
+        "config": cfg,
+        "history": clean_history(data.get("history")),
+        "alarm_history": clean_alarm_history(data.get("alarm_history")),
+        "api_stats": api_stats,
+        "created_at": created_at,
+        "app_version": str(data.get("app_version") or "")[:40],
+    }, None

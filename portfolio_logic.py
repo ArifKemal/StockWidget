@@ -1,7 +1,10 @@
 """Portföy ve alarm hesapları (saf, Tk/ağ yok)."""
+import csv
+import io
 import math
 from typing import Any
 
+from config_store import clean_currency, clean_symbol
 from data_parse import _to_float
 from formatting import fmt_money
 from market_time import SESSION_LABEL
@@ -15,6 +18,128 @@ PORTFOLIO_CSV_HEADER = [
     "Sembol", "Adet", "Ortalama", "Hedef", "Not", "ParaBirimi",
     "Fiyat", "Deger", "Maliyet", "KarZarar", "GunlukDegisim",
 ]
+PORTFOLIO_CSV_MAX_ROWS = 500
+PORTFOLIO_CSV_MAX_BYTES = 1_000_000
+
+
+def parse_csv_number(value: Any) -> float | None:
+    """CSV sayısını çözümler; nokta ve virgül ondalığını destekler."""
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).strip().replace("\u00a0", "").replace(" ", "")
+    if text.startswith("'"):
+        text = text[1:]
+    if not text:
+        return None
+    if "," in text and "." in text:
+        if text.rfind(",") > text.rfind("."):
+            text = text.replace(".", "").replace(",", ".")
+        else:
+            text = text.replace(",", "")
+    elif "," in text:
+        if text.count(",") == 1:
+            text = text.replace(",", ".")
+        else:
+            parts = text.split(",")
+            if len(parts[0]) <= 3 and all(len(part) == 3 for part in parts[1:]):
+                text = "".join(parts)
+            else:
+                return None
+    elif text.count(".") > 1:
+        parts = text.split(".")
+        if len(parts[0]) <= 3 and all(len(part) == 3 for part in parts[1:]):
+            text = "".join(parts)
+        else:
+            return None
+    return _to_float(text)
+
+
+def csv_import_text(value: Any) -> str:
+    """Dışa aktarımdaki formül koruma apostrofunu geri alır."""
+    text = str(value or "").strip()
+    if (len(text) > 1 and text.startswith("'")
+            and text[1] in ("=", "+", "-", "@", chr(9), chr(13))):
+        return text[1:]
+    return text
+
+
+def parse_portfolio_csv_text(text: str) -> JsonDict:
+    """Portföy CSV metnini doğrular.
+
+    Dışa aktarım dosyasındaki fiyat/değer/k-z gibi hesaplanan kolonlar ve
+    TOPLAM bölümü bilinçli olarak yok sayılır. Dönüş sözlüğünde geçerli
+    `positions` ile kullanıcıya gösterilecek satır numaralı `errors` vardır;
+    hatalı satırlar geçerli satırların içe aktarılmasını engellemez.
+    """
+    positions: dict[str, JsonDict] = {}
+    errors: list[str] = []
+    rows_seen = 0
+    truncated = False
+    reader = csv.reader(io.StringIO((text or "").lstrip("\ufeff")), delimiter=";")
+    try:
+        for line_no, row in enumerate(reader, 1):
+            if rows_seen >= PORTFOLIO_CSV_MAX_ROWS:
+                truncated = True
+                break
+            cells = [str(cell or "").strip() for cell in row]
+            if not any(cells):
+                continue
+            rows_seen += 1
+            first = cells[0]
+            first_key = first.strip().lower()
+            if first_key in ("sembol", "symbol"):
+                continue
+            if first_key in ("toplam", "total"):
+                break
+            if len(cells) < 3:
+                errors.append("Satır %d: eksik sütun" % line_no)
+                continue
+            sym = clean_symbol(first)
+            if not sym:
+                errors.append("Satır %d: geçersiz sembol" % line_no)
+                continue
+            if sym in positions:
+                errors.append("Satır %d: %s yineleniyor" % (line_no, sym))
+                continue
+            qty = parse_csv_number(cells[1])
+            avg = parse_csv_number(cells[2])
+            if qty is None or qty <= 0:
+                errors.append("Satır %d: %s için geçersiz adet" % (line_no, sym))
+                continue
+            if avg is None or avg < 0:
+                errors.append("Satır %d: %s için geçersiz ortalama" % (line_no, sym))
+                continue
+            if qty > 1e12 or avg > 1e12:
+                errors.append("Satır %d: %s için sayı sınırı aşıldı" % (line_no, sym))
+                continue
+            rec: JsonDict = {"qty": qty, "avg": avg}
+            target_text = cells[3] if len(cells) > 3 else ""
+            if target_text:
+                target = parse_csv_number(target_text)
+                if target is None or target <= 0 or target > 1e12:
+                    errors.append("Satır %d: %s için geçersiz hedef" % (line_no, sym))
+                    continue
+                rec["target"] = target
+            note = csv_import_text(cells[4]) if len(cells) > 4 else ""
+            note = " ".join(note.split())
+            if note:
+                rec["note"] = note[:120]
+            if len(cells) > 5 and cells[5]:
+                currency = clean_currency(cells[5])
+                if not currency:
+                    errors.append("Satır %d: %s için geçersiz para birimi" % (line_no, sym))
+                    continue
+                rec["currency"] = currency
+            positions[sym] = rec
+    except csv.Error as exc:
+        errors.append("CSV okunamadı: %s" % exc)
+    if truncated:
+        errors.append("CSV çok uzun; ilk %d veri satırı okundu" % PORTFOLIO_CSV_MAX_ROWS)
+    return {
+        "positions": positions,
+        "errors": errors,
+        "rows": len(positions),
+    }
 
 
 def alarm_quote(info: JsonDict | None, extended: bool) -> tuple[float | None, float | None]:
@@ -72,6 +197,51 @@ def csv_safe_text(value: Any) -> str:
         return "'" + text
     return text
 
+def position_currency(rec: JsonDict | None, info: JsonDict | None,
+                      default: str = "USD") -> str:
+    """Pozisyonun para birimini seçer: explicit kayıt önce, sonra quote."""
+    explicit = clean_currency((rec or {}).get("currency"))
+    if explicit:
+        return explicit
+    quoted = clean_currency((info or {}).get("currency"))
+    return quoted or default
+
+
+def portfolio_extras_totals(cash: Any = None, dividends: Any = None,
+                            realized: Any = None) -> dict[str, JsonDict]:
+    """Nakit, temettü ve realize k/z defterlerini para birimi kovalarında toplar.
+
+    Kur çevirisi yoktur; her para birimi ayrı kalır. `total` yalnızca bu üç
+    bileşenin toplamıdır, açık pozisyonların piyasa değerini içermez.
+    """
+    out: dict[str, JsonDict] = {}
+
+    def bucket(cur: str) -> JsonDict:
+        return out.setdefault(cur, {"cash": 0.0, "dividends": 0.0,
+                                    "realized": 0.0, "total": 0.0})
+
+    if isinstance(cash, dict):
+        for raw_cur, raw_amount in cash.items():
+            cur = clean_currency(raw_cur)
+            amount = _to_float(raw_amount)
+            if cur and amount:
+                bucket(cur)["cash"] += amount
+    for entries, key in ((dividends, "dividends"), (realized, "realized")):
+        if not isinstance(entries, list):
+            continue
+        for rec in entries:
+            if not isinstance(rec, dict):
+                continue
+            cur = clean_currency(rec.get("currency"))
+            amount = _to_float(rec.get("amount"))
+            if cur and amount:
+                bucket(cur)[key] += amount
+    for rec in out.values():
+        rec["total"] = rec["cash"] + rec["dividends"] + rec["realized"]
+    return {cur: rec for cur, rec in out.items()
+            if any(rec[key] for key in ("cash", "dividends", "realized"))}
+
+
 def portfolio_csv_rows(positions: dict[str, JsonDict] | None, last: dict[str, JsonDict] | None) -> list[list[Any]]:
     """Portföyü CSV satırlarına çevirir; para birimleri ayrı kalır."""
     positions = positions or {}
@@ -94,7 +264,7 @@ def portfolio_csv_rows(positions: dict[str, JsonDict] | None, last: dict[str, Js
             csv_safe_text(sym), qty, avg,
             _to_float(rec.get("target")) or "",
             csv_safe_text(rec.get("note")),
-            csv_safe_text(info.get("currency")),
+            csv_safe_text(position_currency(rec, info)),
             price if price is not None else "",
             round(value, 4) if value is not None else "",
             round(cost, 4),
@@ -235,7 +405,7 @@ def portfolio_allocation(positions: Any, last: Any,
         price = display_price(info, extended)
         if qty is None or qty <= 0 or price is None:
             continue
-        cur = info.get("currency") or "?"
+        cur = position_currency(rec, info, "?")
         value = qty * price
         out["by_currency"][cur] = out["by_currency"].get(cur, 0.0) + value
         out["symbols"].setdefault(cur, []).append((sym, value))

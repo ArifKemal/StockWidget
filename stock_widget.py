@@ -1,7 +1,6 @@
 import os
 import re
 import sys
-import csv
 import json
 import math
 import time
@@ -31,19 +30,24 @@ import i18n
 from i18n import tr as T
 
 from formatting import fmt_money, fmt_volume  # noqa: F401
+from fundamentals import compact_number, parse_fundamentals  # noqa: F401
+from rendering import render_candles, render_spark  # noqa: F401
 from portfolio_logic import (  # noqa: F401  (eski genel API korunur)
-    PORTFOLIO_CSV_HEADER, alarm_quote, display_price, evaluate_alarm,
-    is_quiet_time, portfolio_allocation, portfolio_csv_rows,
-    previous_close_value, reference_close)
+    PORTFOLIO_CSV_HEADER, PORTFOLIO_CSV_MAX_BYTES, alarm_quote,
+    display_price, evaluate_alarm, is_quiet_time, parse_portfolio_csv_text,
+    portfolio_allocation, portfolio_csv_rows, portfolio_extras_totals,
+    position_currency, previous_close_value, reference_close)
 import widget_features
 from detail_panel import DetailPanel
 import dialogs as _dialogs
 import menus as _menus
+import data_transfer_ui as _data_transfer_ui
 from config_store import (  # noqa: F401  (eski genel API korunur)
     ALARM_HISTORY_MAX, DEFAULT_SYMBOLS, EXCHANGE_PREFIXES,
     HISTORY_MAX_ENTRIES, MAX_SYMBOLS, SETTINGS_DEFAULTS,
     SNAPSHOT_LIST_FIELDS, SNAPSHOT_NUM_FIELDS, SYMBOL_RE,
     _atomic_write_json, _cfg_bool, _to_int, append_alarm_history,
+    build_backup_payload, parse_backup_payload,
     clean_alarm_history, clean_alarms, clean_history, clean_positions,
     clean_symbol, clean_symbol_groups, clean_symbols, history_change,
     history_series, normalize_config, read_config_file, record_history,
@@ -97,7 +101,7 @@ except ImportError:
 
 RESAMPLE_LANCZOS: Any
 try:
-    from PIL import Image, ImageDraw, ImageTk, ImageChops
+    from PIL import Image, ImageDraw, ImageTk
     PIL_AVAILABLE = True
     try:
         RESAMPLE_LANCZOS = Image.Resampling.LANCZOS
@@ -125,7 +129,7 @@ def market_active() -> bool:
     return market_phase() is not None
 
 APP_NAME = "StockWidget"
-APP_VERSION = "1.5.3"
+APP_VERSION = "1.6.0"
 FROZEN = bool(getattr(sys, "frozen", False))
 
 UPDATE_URL = ("https://api.github.com/repos/ArifKemal/StockWidget/"
@@ -141,7 +145,7 @@ BASE_DIR = ASSET_DIR
 ICON_FILE = os.path.join(ASSET_DIR, "assets", "stock.ico")
 
 
-def _data_dir():
+def _data_dir() -> Any:
     """Kalıcı ayar/log dizini: %APPDATA%\\StockWidget (yazılamazsa yanına düş)."""
     override = os.environ.get("SW_DATA_DIR")
     base = override or os.path.join(
@@ -181,7 +185,7 @@ EVENT_MODIFY_STATE = 0x0002
 log = logging.getLogger("stockwidget")
 
 
-def setup_logging():
+def setup_logging() -> None:
     """pythonw.exe'de görünmeyen hataları sw.log'a yazar."""
     if log.handlers:
         return
@@ -195,7 +199,7 @@ def setup_logging():
     except OSError:
         pass
 
-def migrate_legacy_config():
+def migrate_legacy_config() -> None:
     """Eski sürümün yanındaki config.json'ı kalıcı dizine taşır (bir kez)."""
     if os.path.exists(CONFIG_FILE) or not os.path.exists(LEGACY_CONFIG):
         return
@@ -263,12 +267,12 @@ def save_config(cfg: JsonDict) -> bool:
     return ok
 
 
-def load_snapshot(symbols):
+def load_snapshot(symbols: Any) -> Any:
     """Son başarılı fiyatları okur: açılışta anında gösterim için."""
     return load_snapshot_file(SNAPSHOT_FILE, symbols)
 
 
-def save_snapshot(quotes):
+def save_snapshot(quotes: dict[str, Any]) -> None:
     """Son fiyatları diske yazar (atomik); hata uygulamayı etkilemez."""
     save_snapshot_file(SNAPSHOT_FILE, quotes)
 
@@ -350,7 +354,7 @@ RAISED = TRACK = MENU_BG = MENU_ACTIVE = BTN = BTN_HOVER = ""
 ACCENT_HOVER = ENTRY_BORDER = ""
 
 
-def apply_palette(name):
+def apply_palette(name: str) -> None:
     p = PALETTES.get(name) or PALETTES["gece"]
     g = globals()
     g["CARD"] = p["card"]
@@ -458,7 +462,7 @@ def diagnostics_info(cfg: JsonDict, last: dict[str, JsonDict] | None, history: l
     return "\n".join(lines) + "\n"
 
 
-def cleanup_stale_mei(max_age=7 * 24 * 3600):
+def cleanup_stale_mei(max_age: int=7 * 24 * 3600) -> None:
     """Çökmelerden kalan eski PyInstaller `_MEIxxxx` klasörlerini siler.
 
     Yalnızca bir haftadan eski klasörlere dokunur: aynı anda çalışan başka
@@ -490,7 +494,7 @@ def cleanup_stale_mei(max_age=7 * 24 * 3600):
             pass
 
 
-def parse_version(text):
+def parse_version(text: str) -> Any:
     """'v1.2.3' -> (1, 2, 3); geçersizse None."""
     if not isinstance(text, str):
         return None
@@ -500,7 +504,7 @@ def parse_version(text):
     return tuple(int(part or 0) for part in match.groups())
 
 
-def _latest_release_from_redirect(timeout=5):
+def _latest_release_from_redirect(timeout: int=5) -> Any:
     """API limitine takılmadan son sürüm: releases/latest yönlendirmesi.
 
     GitHub API anonim istekleri 403 ile sınırlayabiliyor; HTML yönlendirmesi
@@ -524,7 +528,7 @@ def _latest_release_from_redirect(timeout=5):
             "url": location, "ts": time.time()}
 
 
-def check_latest_release(timeout=5):
+def check_latest_release(timeout: int=5) -> Any:
     """GitHub'daki son sürümü sorar; ağ hatasında None döner.
 
     Önce `releases/latest` HTML yönlendirmesi denenir (API kotası tüketmez,
@@ -544,7 +548,7 @@ def check_latest_release(timeout=5):
         return None
     if not isinstance(data, dict):
         return None
-    version = parse_version(data.get("tag_name") or data.get("name"))
+    version = parse_version(data.get("tag_name") or data.get("name") or "")
     url = data.get("html_url")
     if not version or not isinstance(url, str):
         return None
@@ -552,7 +556,7 @@ def check_latest_release(timeout=5):
             "url": url, "ts": time.time()}
 
 
-def read_update_cache():
+def read_update_cache() -> Any:
     """Son güncelleme kontrolünün sonucu (günde 1 istek için)."""
     try:
         with open(UPDATE_FILE, "r", encoding="utf-8") as f:
@@ -562,7 +566,7 @@ def read_update_cache():
     return data if isinstance(data, dict) else None
 
 
-def write_update_cache(info):
+def write_update_cache(info: dict[str, Any]) -> None:
     try:
         with open(UPDATE_FILE, "w", encoding="utf-8") as f:
             json.dump(info, f)
@@ -631,7 +635,7 @@ def fetch_news(symbol: str, name: str, profile: str, language: str, company_only
     return None
 
 
-def startup_enabled():
+def startup_enabled() -> Any:
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
@@ -641,7 +645,7 @@ def startup_enabled():
         return False
 
 
-def app_launch_command():
+def app_launch_command() -> Any:
     """Otomatik başlatma için komut: exe ise exe, kaynak ise pythonw + script."""
     if FROZEN:
         return '"%s"' % sys.executable
@@ -651,7 +655,7 @@ def app_launch_command():
     return '"%s" "%s"' % (pyw, os.path.join(BASE_DIR, "stock_widget.py"))
 
 
-def set_startup(enabled):
+def set_startup(enabled: bool) -> Any:
     try:
         import winreg
         if enabled:
@@ -667,7 +671,7 @@ def set_startup(enabled):
         return False
 
 
-def acquire_single_instance():
+def acquire_single_instance() -> Any:
     try:
         kernel32 = ctypes.windll.kernel32
         kernel32.CreateMutexW.restype = ctypes.c_void_p
@@ -682,7 +686,7 @@ def acquire_single_instance():
         return 1
 
 
-def create_signal_event(name):
+def create_signal_event(name: str) -> Any:
     """Çalışan kopyanın dinleyeceği isimli olayı oluşturur."""
     try:
         kernel32 = ctypes.windll.kernel32
@@ -694,7 +698,7 @@ def create_signal_event(name):
         return None
 
 
-def request_signal(name, retries=20):
+def request_signal(name: str, retries: int=20) -> Any:
     """Çalışan kopyaya sinyal gönderir; olay yoksa False döner."""
     try:
         kernel32 = ctypes.windll.kernel32
@@ -717,17 +721,17 @@ def request_signal(name, retries=20):
     return False
 
 
-def request_toggle(retries=20):
+def request_toggle(retries: int=20) -> Any:
     """Çalışan kopyaya göster/gizle sinyali gönder (yoksa False)."""
     return request_signal(TOGGLE_EVENT, retries)
 
 
-def request_quit(retries=20):
+def request_quit(retries: int=20) -> Any:
     """Çalışan kopyaya temiz çıkış sinyali gönder (yoksa False)."""
     return request_signal(QUIT_EVENT, retries)
 
 
-def signal_watch_loop(targets, events, stop_flag):
+def signal_watch_loop(targets: Any, events: Any, stop_flag: Any) -> None:
     """Ana kopyada çalışır; olayları ('toggle'/'quit') kuyruğa aktarır.
 
     targets: [(handle, "toggle"), (handle, "quit")] — None handle'lar atlanır.
@@ -763,7 +767,7 @@ def signal_watch_loop(targets, events, stop_flag):
             kernel32.CloseHandle(ctypes.c_void_p(h))
 
 
-def hotkey_loop(events, stop_flag):
+def hotkey_loop(events: Any, stop_flag: Any) -> None:
     """Ctrl+Alt+S'yi sistem genelinde dinler, basılınca kuyruğa 'toggle' yazar."""
     try:
         user32 = ctypes.windll.user32
@@ -789,7 +793,7 @@ def hotkey_loop(events, stop_flag):
         events.put("unavailable")
 
 
-def dark_title_bar(win):
+def dark_title_bar(win: tk.Toplevel) -> None:
     try:
         win.update_idletasks()
         hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
@@ -947,7 +951,7 @@ def dialog_header(dlg: tk.Toplevel, title: str, pad: int = 12) -> tk.Frame:
     return head
 
 
-def round_rect(c, x1, y1, x2, y2, r, fill=None, outline=None, tags=None):
+def round_rect(c: Any, x1: float, y1: float, x2: float, y2: float, r: float, fill: str | None = None, outline: str | None = None, tags: Any = None) -> None:
     tags = tags or ()
     if fill:
         c.create_rectangle(x1 + r, y1, x2 - r, y2, fill=fill, outline="",
@@ -972,7 +976,7 @@ def round_rect(c, x1, y1, x2, y2, r, fill=None, outline=None, tags=None):
                          extent=90, style="arc", outline=outline, tags=tags)
 
 
-def _hex_rgb(color):
+def _hex_rgb(color: str) -> Any:
     h = (color or "#000000").lstrip("#")
     if len(h) == 3:
         h = "".join(c * 2 for c in h)
@@ -990,7 +994,7 @@ ANIM_FRAME_MS = 16       # ~60 fps
 ANIM_SLIDE = 10          # açılışta yukarı kayma (ölçeklenmemiş piksel)
 
 
-def anim_enabled():
+def anim_enabled() -> Any:
     """Windows'ta 'animasyonları göster' kapalıysa False döner."""
     try:
         value = ctypes.c_int(1)
@@ -1001,13 +1005,13 @@ def anim_enabled():
         return True
 
 
-def ease_out(t):
+def ease_out(t: Any) -> Any:
     """0→1 arası hızlı başlayıp yavaşlayan yumuşatma."""
     t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
     return 1.0 - (1.0 - t) ** 3
 
 
-def blend_color(src, dst, t):
+def blend_color(src: Any, dst: Any, t: Any) -> Any:
     """İki renk arasında `t` (0→1) oranında geçiş yapar."""
     a, b = _hex_rgb(src), _hex_rgb(dst)
     t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
@@ -1015,7 +1019,63 @@ def blend_color(src, dst, t):
         int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
 
 
-def run_anim(widget, ms, apply_fn, done=None, alive=None):
+def release_tk_variables(owner: Any) -> None:
+    """Kapanışta sahip nesne ağacındaki Tk Variable referanslarını bırakır.
+
+    Variable nesneleri root destroy edildikten sonra GC'ye kalırsa Tkinter
+    `main thread is not in main loop` gürültüsü üretebilir. DetailPanel gibi
+    yardımcı nesneler de Variable tuttuğu için doğrudan özniteliklerle sınırlı
+    kalmaz; yalnızca küçük özel nesne ağacında, derinlik sınırlı dolaşır.
+    Root hâlâ canlıyken referansı None yapmak Variable yıkıcısının temiz
+    çalışmasını sağlar. Yalnızca uygulama/test kapanışında çağrılmalı.
+    """
+    import types
+
+    def walk(obj: Any, depth: int, seen: Any) -> None:
+        if obj is None or id(obj) in seen or depth > 5:
+            return
+        seen.add(id(obj))
+        try:
+            attrs = list(vars(obj).items())
+        except TypeError:
+            return
+        for name, value in attrs:
+            if isinstance(value, tk.Variable):
+                try:
+                    setattr(obj, name, None)
+                except (AttributeError, tk.TclError):
+                    pass
+                continue
+            if isinstance(value, (types.ModuleType, type, types.FunctionType,
+                                  types.MethodType)):
+                continue
+            module = getattr(type(value), "__module__", "")
+            if hasattr(value, "__dict__") and module not in ("builtins", "tkinter"):
+                walk(value, depth + 1, seen)
+
+    walk(owner, 0, set())
+
+
+def cancel_after_events(widget: tk.Misc) -> None:
+    """Widget interpreter'ındaki bekleyen `after` kayıtlarını iptal eder.
+
+    Tkinter'da zamanlayıcıya bağlı Python callable, root destroy edildiğinde
+    Tcl tarafından silinir; kuyrukta kalan olay sonra "invalid command name"
+    gürültüsü üretir. Çıkış/test teardown öncesi olayları iptal etmek bunu
+    önler. Geç kalmış veya zaten ateşlenmiş kayıtlar sessizce atlanır.
+    """
+    try:
+        timer_ids = widget.tk.call("after", "info")
+    except tk.TclError:
+        return
+    for timer_id in timer_ids or ():
+        try:
+            widget.after_cancel(timer_id)
+        except tk.TclError:
+            pass
+
+
+def run_anim(widget: tk.Misc, ms: int, apply_fn: Any, done: Any=None, alive: Any=None) -> None:
     """`apply_fn(p)` çağrısını 0→1 arası karelerle yapar (p yumuşatılmış).
 
     Widget yok edilirse ya da `alive()` False dönerse sessizce durur.
@@ -1033,7 +1093,7 @@ def run_anim(widget, ms, apply_fn, done=None, alive=None):
     frames = max(4, int(round(ms / float(ANIM_FRAME_MS))))
     state = {"n": 0}
 
-    def tick():
+    def tick() -> None:
         if alive is not None and not alive():
             return
         state["n"] += 1
@@ -1050,14 +1110,14 @@ def run_anim(widget, ms, apply_fn, done=None, alive=None):
     tick()
 
 
-def fade(win, start, end, ms, done=None, alive=None):
+def fade(win: tk.Tk | tk.Toplevel, start: float, end: float, ms: int, done: Any=None, alive: Any=None) -> None:
     """Pencere opaklığını `start`tan `end`e kaydırır."""
     run_anim(win, ms,
              lambda p: win.attributes("-alpha", start + (end - start) * p),
              done=done, alive=alive)
 
 
-def pick_mono(root):
+def pick_mono(root: tk.Tk) -> Any:
     """Fiyatlar için sabit genişlikli (tabular) bir yazı tipi seçer."""
     try:
         fams = set(tkfont.families(root))
@@ -1067,123 +1127,6 @@ def pick_mono(root):
         if f in fams:
             return f
     return "Segoe UI"
-
-
-def render_spark(values, w, h, color, fill=None, ref=None, grid=None,
-                 grid_lines=0, volumes=None, ss=4, dot=True):
-    """PIL ile anti-aliased sparkline (w x h piksel) üretir."""
-    w, h = max(1, int(w)), max(1, int(h))
-    if not values or len(values) < 2:
-        return Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    vals = [v for v in values if v is not None]
-    if len(vals) < 2:
-        return Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    W, H = w * ss, h * ss
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    bounds = list(vals) + ([ref] if ref is not None else [])
-    lo, hi = min(bounds), max(bounds)
-    rng = (hi - lo) or 1.0
-    n = len(vals)
-    rgb = _hex_rgb(color)
-
-    def yy(v):
-        return (H - 1) - (v - lo) / rng * (H - 1)
-
-    pts = [(i / float(n - 1) * (W - 1), yy(v)) for i, v in enumerate(vals)]
-
-    if fill:
-        poly = pts + [(W - 1, H - 1), (0, H - 1)]
-        mask = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(mask).polygon(poly, fill=255)
-        grad = Image.new("L", (W, H))
-        gd = ImageDraw.Draw(grad)
-        for y in range(H):
-            gd.line([(0, y), (W, y)], fill=int(115 * (1.0 - y / float(H))))
-        alpha = ImageChops.multiply(mask, grad)
-        layer = Image.new("RGBA", (W, H), _hex_rgb(fill) + (0,))
-        layer.putalpha(alpha)
-        img = Image.alpha_composite(img, layer)
-        d = ImageDraw.Draw(img)
-
-    if grid and grid_lines:
-        grgb = _hex_rgb(grid)
-        for k in range(1, grid_lines + 1):
-            gy = (H - 1) * k / float(grid_lines + 1)
-            d.line([(0, gy), (W - 1, gy)], fill=grgb + (60,),
-                   width=max(1, ss // 2))
-
-    if volumes:
-        vol = list(volumes[:len(vals)])
-        vmax = max([v for v in vol if v] or [1.0])
-        vb = H * 0.22
-        bw = max(1, int(round((W - 1) / float(max(1, n)) * 0.55)))
-        vrgb = _hex_rgb(fill or color)
-        for i, v in enumerate(vol):
-            if not v:
-                continue
-            x = i / float(n - 1) * (W - 1)
-            bh = (v / float(vmax)) * vb
-            d.rectangle([x - bw, H - 1 - bh, x + bw, H - 1],
-                        fill=vrgb + (55,))
-
-    if ref is not None:
-        ry = yy(ref)
-        dash, x, drgb = max(2, ss * 2), 0, _hex_rgb(DIM)
-        while x < W:
-            d.line([(x, ry), (min(W - 1, x + dash), ry)],
-                   fill=drgb + (150,), width=max(1, ss // 2))
-            x += dash * 2
-
-    d.line(pts, fill=rgb + (255,), width=max(1, int(round(1.6 * ss))),
-           joint="curve")
-    if dot:
-        r = max(2, int(round(2 * ss)))
-        ex, ey = pts[-1]
-        d.ellipse([ex - r, ey - r, ex + r, ey + r], fill=rgb + (255,))
-    return img.resize((w, h), RESAMPLE_LANCZOS)
-
-
-def render_candles(ohlc, w, h, up_color, down_color, grid=None, grid_lines=0,
-                   ss=4):
-    """PIL ile anti-aliased mum (candlestick) grafiği."""
-    w, h = max(1, int(w)), max(1, int(h))
-    if not ohlc or len(ohlc) < 2:
-        return Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    W, H = w * ss, h * ss
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    lo = min(c[2] for c in ohlc)
-    hi = max(c[1] for c in ohlc)
-    rng = (hi - lo) or 1.0
-
-    def yy(v):
-        return (H - 1) - (v - lo) / rng * (H - 1)
-
-    if grid and grid_lines:
-        grgb = _hex_rgb(grid)
-        for k in range(1, grid_lines + 1):
-            gy = (H - 1) * k / float(grid_lines + 1)
-            d.line([(0, gy), (W - 1, gy)], fill=grgb + (60,),
-                   width=max(1, ss // 2))
-
-    n = len(ohlc)
-    slot = (W - 1) / float(n)
-    bw = max(ss, int(round(slot * 0.6)))
-    up = _hex_rgb(up_color)
-    down = _hex_rgb(down_color)
-    wick = max(1, ss // 2)
-    for i, (o, hh, ll, c) in enumerate(ohlc):
-        x = (i + 0.5) * slot
-        col = up if c >= o else down
-        d.line([(x, yy(hh)), (x, yy(ll))], fill=col + (210,), width=wick)
-        top = min(yy(o), yy(c))
-        bot = max(yy(o), yy(c))
-        if bot - top < ss:
-            bot = top + ss
-        d.rectangle([x - bw / 2.0, top, x + bw / 2.0, bot],
-                    fill=col + (230,))
-    return img.resize((w, h), RESAMPLE_LANCZOS)
 
 
 SERIES_URL = ("https://query1.finance.yahoo.com/v8/finance/chart/"
@@ -1199,7 +1142,7 @@ SERIES_CACHE_MAX = 32
 _SERIES_DISK_LOADED = False
 
 
-def load_series_disk(now=None):
+def load_series_disk(now: Any=None) -> None:
     """Disk önbelleğini TTL içindeki kayıtlarla belleğe yükler (bir kez)."""
     global _SERIES_DISK_LOADED
     if _SERIES_DISK_LOADED:
@@ -1231,7 +1174,7 @@ def load_series_disk(now=None):
             _SERIES_CACHE[(symbol, tf)] = (ts, data)
 
 
-def save_series_disk():
+def save_series_disk() -> None:
     entries = {}
     for (symbol, tf), (ts, data) in list(_SERIES_CACHE.items())[-SERIES_CACHE_MAX:]:
         clean = _series_data_clean(data)
@@ -1240,7 +1183,7 @@ def save_series_disk():
     _atomic_write_json(SERIES_CACHE_FILE, {"entries": entries})
 
 
-def fetch_series(symbol, tf):
+def fetch_series(symbol: str, tf: str) -> Any:
     """Seçilen zaman aralığı için kapanış serisi (tembel + önbellekli)."""
     load_series_disk()
     key = (symbol, tf)
@@ -1270,7 +1213,7 @@ def fetch_series(symbol, tf):
     n_raw = len(raw["close"])
     stamps = (stamps[:n_raw] if stamps else [None] * n_raw)
 
-    def _at(key, i):
+    def _at(key: str, i: Any) -> Any:
         a = raw[key]
         return a[i] if i < len(a) else None
 
@@ -1308,7 +1251,102 @@ def fetch_series(symbol, tf):
 
 
 
-def round_chart_price(price):
+FUNDAMENTALS_URL = "https://query1.finance.yahoo.com/v10/finance/quoteSummary/{s}"
+FUNDAMENTALS_MODULES = "price,summaryDetail,defaultKeyStatistics,assetProfile,financialData"
+FUNDAMENTALS_TTL = 6 * 60 * 60
+FUNDAMENTALS_FAIL_TTL = 10 * 60
+_FUNDAMENTALS_CACHE: dict[str, tuple[float, JsonDict]] = {}
+_FUNDAMENTALS_FAIL_CACHE: dict[str, float] = {}
+_FUNDAMENTALS_LOCK = threading.Lock()
+FUNDAMENTALS_CACHE_MAX = 32
+
+
+_YAHOO_CRUMB: dict[str, Any] = {"value": "", "ts": 0.0}
+_YAHOO_CRUMB_LOCK = threading.Lock()
+YAHOO_CRUMB_TTL = 30 * 60
+
+
+def yahoo_crumb(force: bool = False) -> str:
+    """Yahoo quote endpoint'i için cookie+crumb alır; 30 dk bellekte tutar.
+
+    İlk çağrıda en fazla iki ek istek doğar (`fc.yahoo.com` cookie ve
+    `getcrumb`). Bu yalnız kullanıcının temel veri panelini açtığı iş parçacığında
+    yapılır; ana fiyat döngüsüne eklenmez.
+    """
+    now = time.time()
+    with _YAHOO_CRUMB_LOCK:
+        cached = str(_YAHOO_CRUMB.get("value") or "")
+        if not force and cached and now - float(_YAHOO_CRUMB.get("ts") or 0) < YAHOO_CRUMB_TTL:
+            return cached
+        try:
+            _http_get("https://fc.yahoo.com", timeout=8)
+        except Exception:
+            # Bazı ağlarda 404/ bağlantı hatası olsa bile session cookie almış olabilir;
+            # crumb isteği yine de denenir.
+            pass
+        resp = _http_get("https://query1.finance.yahoo.com/v1/test/getcrumb",
+                         timeout=8)
+        resp.raise_for_status()
+        crumb = resp.text.strip()
+        if not crumb or len(crumb) > 80 or "<" in crumb:
+            raise ValueError("yahoo crumb unavailable")
+        _YAHOO_CRUMB["value"] = crumb
+        _YAHOO_CRUMB["ts"] = now
+        return crumb
+
+
+def fetch_fundamentals(symbol: str) -> Any:
+    """Kullanıcı aksiyonuyla temel verileri getirir; 6 saat bellek önbelleği.
+
+    Ana yenileme döngüsü bu fonksiyonu çağırmaz. Böylece sembol başına ek
+    periyodik istek oluşmaz; istek yalnızca detay panelindeki temel veri
+    aksiyonundan doğar. Yahoo quoteSummary endpoint'i crumb ister; 401/403'te
+    crumb bir kez yenilenir.
+    """
+    now = time.time()
+    with _FUNDAMENTALS_LOCK:
+        hit = _FUNDAMENTALS_CACHE.get(symbol)
+        failed_at = _FUNDAMENTALS_FAIL_CACHE.get(symbol)
+    if hit and now - hit[0] < FUNDAMENTALS_TTL:
+        return hit[1]
+    if failed_at and now - failed_at < FUNDAMENTALS_FAIL_TTL:
+        raise ValueError("fundamentals recently failed")
+    data = None
+    last_exc: Exception | None = None
+    quoted_symbol = urllib.parse.quote(str(symbol), safe="")
+    for attempt in range(2):
+        try:
+            crumb = yahoo_crumb(force=attempt > 0)
+            query = urllib.parse.urlencode({
+                "modules": FUNDAMENTALS_MODULES,
+                "crumb": crumb,
+            })
+            url = FUNDAMENTALS_URL.format(s=quoted_symbol) + "?" + query
+            resp = _http_get(url, timeout=10)
+            if resp.status_code in (401, 403) and attempt == 0:
+                continue
+            resp.raise_for_status()
+            data = parse_fundamentals(resp.json(), symbol)
+            break
+        except Exception as exc:
+            last_exc = exc
+            if attempt:
+                break
+    if data is None:
+        with _FUNDAMENTALS_LOCK:
+            _FUNDAMENTALS_FAIL_CACHE[symbol] = now
+        if last_exc is not None:
+            raise last_exc
+        raise ValueError("empty fundamentals")
+    with _FUNDAMENTALS_LOCK:
+        _FUNDAMENTALS_FAIL_CACHE.pop(symbol, None)
+        if len(_FUNDAMENTALS_CACHE) >= FUNDAMENTALS_CACHE_MAX:
+            _FUNDAMENTALS_CACHE.clear()
+        _FUNDAMENTALS_CACHE[symbol] = (now, data)
+    return data
+
+
+def round_chart_price(price: float) -> Any:
     """Grafik tıklamasını makul fiyat ondalığına yuvarlar."""
     value = _to_float(price)
     if value is None or value <= 0:
@@ -1316,7 +1354,7 @@ def round_chart_price(price):
     return round(value, 4 if value < 1 else 2)
 
 
-def set_alarm_level(alarms, symbol, kind, price):
+def set_alarm_level(alarms: dict[str, Any], symbol: str, kind: str, price: float) -> Any:
     """`above`/`below` alarm seviyesini ekler; diğer alanları korur."""
     if kind not in ("above", "below"):
         return clean_alarms(alarms)
@@ -1330,7 +1368,7 @@ def set_alarm_level(alarms, symbol, kind, price):
     return clean_alarms(rules)
 
 
-def clear_alarm_level(alarms, symbol, kind=None):
+def clear_alarm_level(alarms: dict[str, Any], symbol: str, kind: str | None = None) -> Any:
     """Tek yönü ya da sembolün tüm alarmlarını kaldırır."""
     rules = dict(alarms or {})
     rule = dict(rules.get(symbol) or {})
@@ -1350,6 +1388,7 @@ class StockWidget:
     open_settings_editor = _dialogs.open_settings_editor
     _build_settings = _dialogs._build_settings
     open_portfolio_editor = _dialogs.open_portfolio_editor
+    open_portfolio_cashflow_editor = _dialogs.open_portfolio_cashflow_editor
     open_alarm_editor = _dialogs.open_alarm_editor
     open_portfolio_allocation = _dialogs.open_portfolio_allocation
     open_symbol_editor = _dialogs.open_symbol_editor
@@ -1357,6 +1396,10 @@ class StockWidget:
     open_correlation_matrix = _dialogs.open_correlation_matrix
     save_watchlist_dialog = _dialogs.save_watchlist_dialog
     toggle_command_palette = _dialogs.toggle_command_palette
+    import_portfolio_csv = _data_transfer_ui.import_portfolio_csv
+    export_portfolio_csv = _data_transfer_ui.export_portfolio_csv
+    export_backup = _data_transfer_ui.export_backup
+    restore_backup = _data_transfer_ui.restore_backup
     _build_menu = _menus._build_menu
     _refresh_group_menu = _menus._refresh_group_menu
     _refresh_watchlist_menu = _menus._refresh_watchlist_menu
@@ -1568,7 +1611,7 @@ class StockWidget:
             base += 8
         return self.s(base)
 
-    def ro(self, v) -> int:
+    def ro(self, v: Any) -> int:
         return int(round(v * self.S * self._row_f))
 
     # ---------- ordering / shortcuts ----------
@@ -1592,12 +1635,12 @@ class StockWidget:
         if mode == "symbol":
             return sorted(symbols)
         if mode == "change":
-            def key(sym):
+            def key(sym: str) -> Any:
                 pct = _to_float((self.last.get(sym) or {}).get("change_pct"))
                 return pct if pct is not None else -math.inf
             return sorted(symbols, key=key, reverse=True)
         if mode == "value":
-            def key(sym):
+            def key(sym: str) -> Any:
                 rec = (self.cfg.get("positions") or {}).get(sym) or {}
                 qty = _to_float(rec.get("qty")) or 0.0
                 price = _to_float((self.last.get(sym) or {}).get("price"))
@@ -1605,7 +1648,7 @@ class StockWidget:
             return sorted(symbols, key=key, reverse=True)
         return symbols
 
-    def set_sort_mode(self, mode) -> None:
+    def set_sort_mode(self, mode: str) -> None:
         if mode not in ("manual", "change", "symbol", "value"):
             return
         self.cfg["sort_mode"] = mode
@@ -1615,7 +1658,7 @@ class StockWidget:
 
 
 
-    def switch_watchlist(self, name) -> None:
+    def switch_watchlist(self, name: str) -> None:
         symbols = (self.cfg.get("watchlists") or {}).get(name)
         if not symbols:
             return
@@ -1630,7 +1673,7 @@ class StockWidget:
         self._restore_position()
         self.refresh_now()
 
-    def delete_watchlist(self, name) -> None:
+    def delete_watchlist(self, name: str) -> None:
         lists = dict(self.cfg.get("watchlists") or {})
         if name not in lists:
             return
@@ -1640,7 +1683,7 @@ class StockWidget:
         self._refresh_watchlist_menu()
 
 
-    def set_group_filter(self, name) -> None:
+    def set_group_filter(self, name: str) -> None:
         self.cfg["group_filter"] = name if isinstance(name, str) else ""
         self.group_var.set(self.cfg["group_filter"])
         save_config(self.cfg)
@@ -1663,7 +1706,7 @@ class StockWidget:
         self.build_ui()
         self._restore_position()
 
-    def set_focus_symbol(self, sym) -> None:
+    def set_focus_symbol(self, sym: str) -> None:
         if sym not in (self.cfg.get("symbols") or []):
             return
         self.cfg["focus_symbol"] = sym
@@ -1673,7 +1716,7 @@ class StockWidget:
         self.build_ui()
         self._restore_position()
 
-    def _focus_step(self, delta) -> None:
+    def _focus_step(self, delta: int) -> None:
         symbols = self.cfg.get("symbols") or []
         if not symbols:
             return
@@ -1681,7 +1724,7 @@ class StockWidget:
         idx = symbols.index(cur) if cur in symbols else 0
         self.set_focus_symbol(symbols[(idx + delta) % len(symbols)])
 
-    def mute_alarms(self, minutes=60) -> None:
+    def mute_alarms(self, minutes: int=60) -> None:
         self._alarm_mute_until = time.time() + max(1, int(minutes)) * 60
         log.info("alarmlar %d dakika susturuldu", minutes)
         self._alarm_msg = "Alarmlar %d dakika susturuldu" % minutes
@@ -1695,7 +1738,7 @@ class StockWidget:
         self._alarm_until = time.time() + 5
         self._update_status()
 
-    def _move_symbol(self, sym, delta) -> None:
+    def _move_symbol(self, sym: str, delta: int) -> None:
         symbols = self.cfg.get("symbols") or []
         if sym not in symbols:
             return
@@ -1710,7 +1753,7 @@ class StockWidget:
         save_config(self.cfg)
         self.build_ui()
 
-    def _move_symbol_to_view(self, symbol, before=None) -> bool:
+    def _move_symbol_to_view(self, symbol: str, before: Any=None) -> bool:
         """Sürükle-bırak: `symbol`ü görünümde `before`un konumuna taşır."""
         new_symbols, changed = reorder_symbols(
             self.cfg.get("symbols") or [], symbol, before)
@@ -1723,7 +1766,7 @@ class StockWidget:
         save_config(self.cfg)
         return True
 
-    def _select_relative(self, delta) -> None:
+    def _select_relative(self, delta: int) -> None:
         symbols = self._view_symbols
         if not symbols:
             return
@@ -1802,7 +1845,7 @@ class StockWidget:
         # Detay paneli kendi Esc bağını kurar; burada durdurma.
         return None
 
-    def copy_text(self, text) -> None:
+    def copy_text(self, text: str) -> None:
         """Panoya kopyala; boş değer için sessizce hiçbir şey yapma."""
         if text in (None, ""):
             return
@@ -1813,13 +1856,13 @@ class StockWidget:
             pass
 
     @staticmethod
-    def open_yahoo(sym) -> None:
+    def open_yahoo(sym: str) -> None:
         webbrowser.open("https://finance.yahoo.com/quote/"
                         + urllib.parse.quote(sym, safe=""))
 
 
 
-    def set_symbol_color(self, sym, color) -> None:
+    def set_symbol_color(self, sym: str, color: str) -> None:
         colors = dict(self.cfg.get("symbol_colors") or {})
         if color:
             colors[sym] = color
@@ -1850,7 +1893,7 @@ class StockWidget:
         self.build_ui()
         self._restore_position()
 
-    def set_theme(self, key) -> None:
+    def set_theme(self, key: str) -> None:
         if key not in PALETTES or key == self.cfg.get("theme"):
             return
         apply_palette(key)
@@ -1863,7 +1906,7 @@ class StockWidget:
             self._detail.render()
         self._refresh_settings()
 
-    def _apply_opacity(self, val) -> None:
+    def _apply_opacity(self, val: float) -> None:
         self.alpha = min(1.0, max(0.6, float(val)))
         try:
             self.root.attributes("-alpha", self.alpha)
@@ -1875,12 +1918,12 @@ class StockWidget:
             except tk.TclError:
                 pass
 
-    def set_opacity(self, val) -> None:
+    def set_opacity(self, val: float) -> None:
         self._apply_opacity(val)
         self.cfg["opacity"] = self.alpha
         save_config(self.cfg)
 
-    def set_density(self, key) -> None:
+    def set_density(self, key: str) -> None:
         if key not in ("normal", "compact"):
             return
         self.density = key
@@ -1893,7 +1936,7 @@ class StockWidget:
             self._detail.reposition()
         self._refresh_settings()
 
-    def set_always_on_top(self, value) -> None:
+    def set_always_on_top(self, value: float) -> None:
         self.cfg["always_on_top"] = bool(value)
         save_config(self.cfg)
         try:
@@ -1901,21 +1944,21 @@ class StockWidget:
         except tk.TclError:
             pass
 
-    def set_pause_when_closed(self, value) -> None:
+    def set_pause_when_closed(self, value: float) -> None:
         self.cfg["pause_when_closed"] = bool(value)
         save_config(self.cfg)
         self.wake.set()
 
-    def set_night_pause(self, value) -> None:
+    def set_night_pause(self, value: float) -> None:
         self.cfg["night_pause"] = bool(value)
         save_config(self.cfg)
         self.wake.set()
 
-    def set_close_to_tray(self, value) -> None:
+    def set_close_to_tray(self, value: float) -> None:
         self.cfg["close_to_tray"] = bool(value)
         save_config(self.cfg)
 
-    def set_extended_hours(self, value) -> None:
+    def set_extended_hours(self, value: float) -> None:
         self.cfg["extended_hours"] = bool(value)
         save_config(self.cfg)
         self.wake.set()
@@ -1935,7 +1978,7 @@ class StockWidget:
             return "güncelleniyor…"
         return _rel_seconds(time.time() - self._data_ts)
 
-    def _ellipsize(self, text, font, max_w) -> str:
+    def _ellipsize(self, text: str, font: Any, max_w: float) -> str:
         try:
             if font.measure(text) <= max_w:
                 return text
@@ -1982,7 +2025,7 @@ class StockWidget:
             if price is None:
                 continue
             ok = True
-            sym_cur = info.get("currency")
+            sym_cur = position_currency(p, info)
             if cur is None:
                 cur = sym_cur
             elif sym_cur and cur and sym_cur != cur:
@@ -2007,7 +2050,7 @@ class StockWidget:
             ref = reference_close(info, extended)
             if qty is None or qty <= 0 or avg is None or price is None:
                 continue
-            cur = info.get("currency") or "USD"
+            cur = position_currency(rec, info)
             bucket = out.setdefault(cur, {"value": 0.0, "cost": 0.0,
                                           "day": 0.0})
             bucket["value"] += qty * price
@@ -2016,7 +2059,7 @@ class StockWidget:
                 bucket["day"] += qty * (price - ref)
         return out
 
-    def _draw_portfolio(self, y) -> None:
+    def _draw_portfolio(self, y: float) -> None:
         c = self.canvas
         w = self.W
         mid = y + self.s(9)
@@ -2074,11 +2117,13 @@ class StockWidget:
             return
         try:
             self.canvas.delete("pf")
-            self._draw_portfolio(self._pf_y)
+            pf_y = self._pf_y
+            if pf_y is not None:
+                self._draw_portfolio(pf_y)
         except tk.TclError:
             pass
 
-    def _set_privacy_color(self, color) -> None:
+    def _set_privacy_color(self, color: str) -> None:
         try:
             self.canvas.itemconfig(self.privacy_id, fill=color)
         except (tk.TclError, AttributeError):
@@ -2092,7 +2137,7 @@ class StockWidget:
         except (tk.TclError, AttributeError):
             pass
 
-    def set_portfolio_privacy(self, hidden) -> None:
+    def set_portfolio_privacy(self, hidden: bool) -> None:
         self.cfg["hide_portfolio_amount"] = bool(hidden)
         save_config(self.cfg)
         var = getattr(self, "privacy_var", None)
@@ -2107,17 +2152,17 @@ class StockWidget:
 
     # ---------- geometry helpers ----------
 
-    def s(self, v) -> int:
+    def s(self, v: Any) -> int:
         return int(round(v * self.S))
 
-    def _round_rect(self, x1, y1, x2, y2, r, fill=None, outline=None,
-                    tags=None) -> None:
+    def _round_rect(self, x1: float, y1: float, x2: float, y2: float, r: float, fill: str | None = None, outline: str | None = None,
+                    tags: Any = None) -> None:
         round_rect(self.canvas, x1, y1, x2, y2, r, fill, outline, tags)
 
-    def _row_y(self, index) -> int:
+    def _row_y(self, index: int) -> int:
         return self.HEADER_H + index * self.ROW_H
 
-    def _set_refresh_color(self, color) -> None:
+    def _set_refresh_color(self, color: str) -> None:
         try:
             self.canvas.itemconfig("refresh_btn", fill=color)
         except tk.TclError:
@@ -2145,7 +2190,7 @@ class StockWidget:
 
     # ---------- UI ----------
 
-    def _draw_heatmap_strip(self, y) -> None:
+    def _draw_heatmap_strip(self, y: float) -> None:
         """Değişim yüzdesine göre renklenen tıklanabilir mini sembol matrisi."""
         c = self.canvas
         symbols = list(self._view_symbols or [])
@@ -2171,7 +2216,7 @@ class StockWidget:
             c.create_text((x1 + x2) / 2.0, y1 + cell_h / 2.0, text=label,
                           fill=FG, font=("Segoe UI", 6, "bold"), tags=(tag,))
 
-            def open_cell(_event, symbol=sym):
+            def open_cell(_event: Any, symbol: str=sym) -> None:
                 self.root.after(0, self.open_detail, symbol)
 
             c.tag_bind(tag, "<Button-1>", open_cell)
@@ -2187,7 +2232,7 @@ class StockWidget:
         self.build_ui()
         self._restore_position()
 
-    def _ticker_text_for(self, sym) -> tuple[str, str]:
+    def _ticker_text_for(self, sym: str) -> tuple[str, str]:
         """Tek sembollük kayan yazı parçası ve rengi."""
         info = self.last.get(sym) or {}
         price = _to_float(info.get("price"))
@@ -2281,7 +2326,7 @@ class StockWidget:
         c.tag_raise("close_btn")
         c.tag_raise("market_dot")
 
-    def _ticker_symbol_at(self, x) -> str | None:
+    def _ticker_symbol_at(self, x: float) -> str | None:
         for it in getattr(self, "_ticker_items", None) or []:
             if it["x"] <= x <= it["x"] + it["w"]:
                 return it["sym"]
@@ -2297,7 +2342,7 @@ class StockWidget:
             pass
         return False
 
-    def _ticker_advance(self, dx=None) -> None:
+    def _ticker_advance(self, dx: float | None = None) -> None:
         items = getattr(self, "_ticker_items", None)
         if not items:
             return
@@ -2321,7 +2366,7 @@ class StockWidget:
         if root is None:
             return
 
-        def step():
+        def step() -> None:
             if gen != getattr(self, "_ticker_gen", 0):
                 return
             if not self.cfg.get("ticker_mode"):
@@ -2442,7 +2487,7 @@ class StockWidget:
         self.cfg["x"], self.cfg["y"] = x, y
         self.root.geometry("%dx%d+%d+%d" % (W, H, x, y))
 
-    def _render_row(self, sym, info) -> None:
+    def _render_row(self, sym: str, info: dict[str, Any]) -> None:
         c = self.canvas
         it = self.items.get(sym)
         if not it:
@@ -2627,7 +2672,7 @@ class StockWidget:
             self._notify_alarms(events)
         return events
 
-    def _notify_alarms(self, events) -> None:
+    def _notify_alarms(self, events: Any) -> None:
         for message in events:
             log.warning("alarm: %s", message)
         text = events[0]
@@ -2798,7 +2843,8 @@ class StockWidget:
             pass
         self._refresh_source_footer()
 
-    def apply_data(self, results, offline) -> None:
+    def apply_data(self, results: dict[str, Any], offline: bool | None) -> None:
+        offline = bool(offline)
         self.offline = offline
         if results:
             # Durum satırı istek zamanını değil verinin saatini göstersin:
@@ -2970,7 +3016,7 @@ class StockWidget:
                                 fill=ACCENT, width=2, tags=("drop_line",))
         self.canvas.tag_raise("drop_line")
 
-    def _move_row_ghost(self, y) -> None:
+    def _move_row_ghost(self, y: float) -> None:
         state = self._drag_state
         if state is None:
             return
@@ -2996,12 +3042,12 @@ class StockWidget:
         state["last_y"] = y
         state["offset"] = state.get("offset", 0.0) + delta
 
-    def _drop_index(self, y) -> int:
+    def _drop_index(self, y: float) -> int:
         count = len(self._view_symbols)
         rel = (y - self.HEADER_H) / float(self.ROW_H)
         return max(0, min(count, int(round(rel))))
 
-    def _update_drop_line(self, y) -> None:
+    def _update_drop_line(self, y: float) -> None:
         state = self._drag_state
         if state is None:
             return
@@ -3017,7 +3063,7 @@ class StockWidget:
         self.canvas.delete("drop_line")
         self.canvas.config(cursor="hand2")
 
-    def _slide_row(self, sym, start_y, ms=None) -> None:
+    def _slide_row(self, sym: str, start_y: Any, ms: int | None = None) -> None:
         """Bırakılan satırı bırakma noktasından yeni yerine kaydır.
 
         Satır, kart zeminiyle birlikte tek başına hareket eder; diğer satırlar
@@ -3044,20 +3090,20 @@ class StockWidget:
         self.canvas.tag_raise(tag)
         state = {"p": 0.0}
 
-        def apply(p):
+        def apply(p: Any) -> None:
             step = p - state["p"]
             state["p"] = p
             self.canvas.move(tag, 0, -delta * step)
             self.canvas.move("anim_bg", 0, -delta * step)
 
-        def done():
+        def done() -> None:
             if gen == self._slide_gen:
                 self.canvas.delete("anim_bg")
 
         run_anim(self.canvas, ms or (ANIM_HOVER_MS + 70), apply,
                  done=done, alive=lambda: gen == self._slide_gen)
 
-    def _row_index_at(self, y) -> int | None:
+    def _row_index_at(self, y: float) -> int | None:
         for i, (y1, y2) in enumerate(self.row_bounds):
             if y1 <= y < y2:
                 return i
@@ -3084,13 +3130,13 @@ class StockWidget:
             else:
                 self.canvas.itemconfig(hid, fill="")
 
-    def _fade_item(self, item_id, target, gen) -> None:
+    def _fade_item(self, item_id: Any, target: str, gen: Any) -> None:
         """Satır vurgusunu kısa bir renk geçişiyle açar."""
         if not anim_enabled():
             self.canvas.itemconfig(item_id, fill=target)
             return
 
-        def apply(p):
+        def apply(p: Any) -> None:
             self.canvas.itemconfig(item_id,
                                    fill=blend_color(CARD, target, p))
 
@@ -3129,7 +3175,7 @@ class StockWidget:
                 pass
 
 
-    def _set_target_alarm(self, sym) -> None:
+    def _set_target_alarm(self, sym: str) -> None:
         rec = (self.cfg.get("positions") or {}).get(sym) or {}
         target = _to_float(rec.get("target"))
         if target is None or target <= 0:
@@ -3146,9 +3192,9 @@ class StockWidget:
         self.build_ui()
         log.info("%s için hedef alarmı kuruldu: %s", sym, target)
 
-    def set_chart_alarm(self, sym, kind, price) -> None:
+    def set_chart_alarm(self, sym: str, kind: str, price: float) -> None:
         self.cfg["alarms"] = set_alarm_level(
-            self.cfg.get("alarms"), sym, kind, price)
+            self.cfg.get("alarms") or {}, sym, kind, price)
         save_config(self.cfg)
         self._alarm_state.pop(sym, None)
         getattr(self, "_render_keys", {}).pop(sym, None)
@@ -3157,9 +3203,9 @@ class StockWidget:
             self._render_row(sym, info)
         log.info("%s grafik alarmı %s: %s", sym, kind, price)
 
-    def clear_chart_alarms(self, sym) -> None:
+    def clear_chart_alarms(self, sym: str) -> None:
         self.cfg["alarms"] = clear_alarm_level(
-            self.cfg.get("alarms"), sym)
+            self.cfg.get("alarms") or {}, sym)
         save_config(self.cfg)
         self._alarm_state.pop(sym, None)
         getattr(self, "_render_keys", {}).pop(sym, None)
@@ -3194,7 +3240,7 @@ class StockWidget:
 
     # ---------- detail panel ----------
 
-    def open_detail(self, sym) -> None:
+    def open_detail(self, sym: str) -> None:
         if sym not in self.cfg["symbols"]:
             return
         if self._detail is not None and self._detail.symbol == sym:
@@ -3205,11 +3251,11 @@ class StockWidget:
             self._detail.close(animate=False)
         self._detail = DetailPanel(self, sym)
 
-    def close_detail(self, animate=True) -> None:
+    def close_detail(self, animate: bool=True) -> None:
         if self._detail is not None:
             self._detail.close(animate=animate)
 
-    def apply_startup(self, value) -> None:
+    def apply_startup(self, value: float) -> None:
         set_startup(bool(value))
         if self.tray_icon:
             try:
@@ -3220,7 +3266,7 @@ class StockWidget:
     # ---------- symbol editor ----------
 
 
-    def remove_symbol(self, sym) -> None:
+    def remove_symbol(self, sym: str) -> None:
         if sym in self.cfg["symbols"]:
             self.cfg["symbols"].remove(sym)
             save_config(self.cfg)
@@ -3239,55 +3285,18 @@ class StockWidget:
     # ---------- portfolio editor ----------
 
 
-    def _set_portfolio_show_cost(self, value) -> None:
+    def _set_portfolio_show_cost(self, value: float) -> None:
         self.cfg["portfolio_show_cost"] = bool(value)
         save_config(self.cfg)
         self.build_ui()
         self._restore_position()
 
-    def export_portfolio_csv(self) -> None:
-        dlg = getattr(self, "_portfolio_dlg", None)
-        parent = dlg if dlg is not None and dlg.winfo_exists() else self.root
-        path = filedialog.asksaveasfilename(
-            parent=parent, title="Portföyü CSV'ye aktar",
-            defaultextension=".csv",
-            initialfile="portfoy-%s.csv" % datetime.date.today().strftime(
-                "%Y%m%d"),
-            filetypes=[("CSV", "*.csv"), ("Tüm dosyalar", "*.*")])
-        if not path:
-            return
-        rows = portfolio_csv_rows(self.cfg.get("positions") or {}, self.last)
-        try:
-            with open(path, "w", encoding="utf-8-sig", newline="") as f:
-                writer = csv.writer(f, delimiter=";")
-                writer.writerow(PORTFOLIO_CSV_HEADER)
-                writer.writerows(rows)
-                totals = self._portfolio_by_currency()
-                if totals:
-                    writer.writerow([])
-                    writer.writerow(["TOPLAM", "", "", "", "", "", "",
-                                     "Deger", "Maliyet", "KarZarar",
-                                     "GunlukDegisim"])
-                    for ccode, bucket in sorted(totals.items()):
-                        writer.writerow(["", "", "", "", "", ccode, "",
-                                         round(bucket["value"], 4),
-                                         round(bucket["cost"], 4),
-                                         round(bucket["value"]
-                                               - bucket["cost"], 4),
-                                         round(bucket["day"], 4)])
-        except OSError as exc:
-            log.warning("CSV yazılamadı: %s", exc)
-            messagebox.showwarning("Portföy", "CSV yazılamadı:\n%s" % exc,
-                                   parent=parent)
-            return
-        log.info("portföy CSV: %s (%d satır)", path, len(rows))
-        messagebox.showinfo("Portföy", "CSV kaydedildi:\n%s" % path,
-                            parent=parent)
+
 
     # ---------- settings ----------
 
 
-    def _settings_destroyed(self, event: tk.Event, dlg) -> None:
+    def _settings_destroyed(self, event: tk.Event, dlg: Any) -> None:
         if event.widget is not dlg:
             return
         self._settings_dlg = None
@@ -3307,14 +3316,14 @@ class StockWidget:
         except tk.TclError:
             pass
 
-    def _rebuild_settings(self, dlg) -> None:
+    def _rebuild_settings(self, dlg: Any) -> None:
         try:
             if dlg.winfo_exists():
                 self._build_settings(dlg, center=False)
         except tk.TclError:
             pass
 
-    def _settings_note(self, text, color=None) -> None:
+    def _settings_note(self, text: str, color: str | None = None) -> None:
         self._settings_pending = (text, color or DIM)
         lbl = self._settings_status_lbl
         if lbl is None:
@@ -3335,13 +3344,13 @@ class StockWidget:
         except tk.TclError:
             pass
 
-    def _pick_theme(self, key) -> None:
+    def _pick_theme(self, key: str) -> None:
         if key == self.cfg.get("theme"):
             return
         self.set_theme(key)
         self._settings_note("Tema: %s." % THEME_LABEL.get(key, key))
 
-    def _pick_language(self, key) -> None:
+    def _pick_language(self, key: str) -> None:
         if key not in ("tr", "en") or key == self.cfg.get("language"):
             return
         self.cfg["language"] = key
@@ -3380,40 +3389,40 @@ class StockWidget:
         self._settings_note("Dil: %s" % ("English" if key == "en"
                                          else "Türkçe"))
 
-    def _pick_density(self, key) -> None:
+    def _pick_density(self, key: str) -> None:
         if key == self.cfg.get("density"):
             return
         self.set_density(key)
         self._settings_note("Yoğunluk: %s."
                             % ("Normal" if key == "normal" else "Kompakt"))
 
-    def _pick_always_on_top(self, value) -> None:
+    def _pick_always_on_top(self, value: float) -> None:
         self.set_always_on_top(value)
         self._settings_note("Her zaman üstte %s."
                             % ("açık" if value else "kapalı"))
 
-    def _pick_pause_when_closed(self, value) -> None:
+    def _pick_pause_when_closed(self, value: float) -> None:
         self.set_pause_when_closed(value)
         self._settings_note("Piyasa kapalıyken yenileme %s."
                             % ("duruyor" if value else "sürüyor"))
 
-    def _pick_night_pause(self, value) -> None:
+    def _pick_night_pause(self, value: float) -> None:
         self.set_night_pause(value)
         self._settings_note("Gece isteği %s."
                             % ("duruyor" if value else "sürüyor"))
 
-    def _pick_extended_hours(self, value) -> None:
+    def _pick_extended_hours(self, value: float) -> None:
         self.set_extended_hours(value)
         self._settings_note("Piyasa öncesi/sonrası veri %s."
                             % ("gösteriliyor" if value else "kapalı"))
 
-    def _pick_close_to_tray(self, value) -> None:
+    def _pick_close_to_tray(self, value: float) -> None:
         self.set_close_to_tray(value)
         self._settings_note("✕ %s."
                             % ("tepsiye gizler" if value else "uygulamayı "
                                "kapatır"))
 
-    def _pick_startup(self, value) -> None:
+    def _pick_startup(self, value: float) -> None:
         self.apply_startup(value)
         actual = startup_enabled()
         if actual != bool(value):
@@ -3422,7 +3431,7 @@ class StockWidget:
             self._settings_note("Otomatik başlatma %s."
                                 % ("açık" if actual else "kapalı"))
 
-    def _pick_news_enabled(self, value) -> None:
+    def _pick_news_enabled(self, value: float) -> None:
         self.cfg["news_enabled"] = bool(value)
         save_config(self.cfg)
         if self._detail is not None:
@@ -3430,7 +3439,7 @@ class StockWidget:
         self._settings_note("Haberler %s."
                             % ("açık" if value else "kapalı"))
 
-    def _pick_news_side(self, value) -> None:
+    def _pick_news_side(self, value: float) -> None:
         if value not in ("left", "right"):
             return
         self.cfg["news_side"] = value
@@ -3440,7 +3449,7 @@ class StockWidget:
         self._settings_note("Haber tarafı: %s."
                             % ("Sol" if value == "left" else "Sağ"))
 
-    def _pick_news_company_only(self, value) -> None:
+    def _pick_news_company_only(self, value: float) -> None:
         self.cfg["news_company_only"] = bool(value)
         save_config(self.cfg)
         if self._detail is not None:
@@ -3448,7 +3457,7 @@ class StockWidget:
         self._settings_note("Yalnız şirket haberleri %s."
                             % ("açık" if value else "kapalı"))
 
-    def _pick_news_density(self, value) -> None:
+    def _pick_news_density(self, value: float) -> None:
         if value not in ("comfortable", "compact"):
             return
         self.cfg["news_density"] = value
@@ -3458,25 +3467,25 @@ class StockWidget:
         self._settings_note("Haber yoğunluğu: %s."
                             % ("Kompakt" if value == "compact" else "Rahat"))
 
-    def _pick_heatmap(self, value) -> None:
+    def _pick_heatmap(self, value: float) -> None:
         if bool(value) != bool(self.cfg.get("heatmap_mode")):
             self.toggle_heatmap()
         self._settings_note("Mini heatmap %s."
                             % ("açık" if value else "kapalı"))
 
-    def _pick_ticker(self, value) -> None:
+    def _pick_ticker(self, value: float) -> None:
         if bool(value) != bool(self.cfg.get("ticker_mode")):
             self.toggle_ticker()
         self._settings_note("Ticker modu %s."
                             % ("açık" if value else "kapalı"))
 
-    def _pick_accessibility_large(self, value) -> None:
+    def _pick_accessibility_large(self, value: float) -> None:
         if bool(value) != bool(self.cfg.get("accessibility_large")):
             self.toggle_accessibility_large()
         self._settings_note("Büyük metin %s."
                             % ("açık" if value else "kapalı"))
 
-    def _pick_refresh_profile(self, value) -> None:
+    def _pick_refresh_profile(self, value: str) -> None:
         if value not in ("auto", "sakin", "normal", "aktif"):
             return
         self.cfg["refresh_profile"] = value
@@ -3487,7 +3496,7 @@ class StockWidget:
         self._settings_note("Yenileme profili: %s · açık piyasa %d dk."
                             % (labels[value], self._refresh_minutes(True)))
 
-    def _pick_dock_snap(self, value) -> None:
+    def _pick_dock_snap(self, value: bool) -> None:
         self.cfg["dock_snap"] = bool(value)
         save_config(self.cfg)
         self._settings_note("Kenara yapışma %s."
@@ -3506,7 +3515,7 @@ class StockWidget:
             except tk.TclError:
                 pass
 
-    def set_refresh(self, key, minutes) -> None:
+    def set_refresh(self, key: str, minutes: int) -> None:
         if key not in ("refresh_open", "refresh_closed"):
             return
         self.cfg[key] = int(minutes)
@@ -3568,6 +3577,8 @@ class StockWidget:
             log.exception("ayar klasörü açılamadı")
             self._settings_note("Klasör açılamadı.", RED)
 
+
+
     def export_diagnostics(self) -> None:
         dlg = self._settings_dlg
         parent = dlg if dlg is not None and dlg.winfo_exists() else self.root
@@ -3613,7 +3624,7 @@ class StockWidget:
 
     # ---------- data loop ----------
 
-    def _set_hotkey_hint(self, ok) -> None:
+    def _set_hotkey_hint(self, ok: Any) -> None:
         self.hotkey_ok = ok
         lbl = getattr(self, "_settings_hotkey_lbl", None)
         if lbl is None:
@@ -3657,7 +3668,7 @@ class StockWidget:
                 except tk.TclError:
                     pass
 
-    def _phase_for(self, sym) -> str | None:
+    def _phase_for(self, sym: str) -> str | None:
         info = self.last.get(sym) or {}
         profile = exchange_profile(info, sym)
         if profile == "generic" and not info:
@@ -3720,7 +3731,7 @@ class StockWidget:
         n = len(self.cfg.get("symbols") or []) or 1
         return min(45, max(15, math.ceil(2 * n / 5.0) * 5))
 
-    def _refresh_minutes(self, is_open) -> int:
+    def _refresh_minutes(self, is_open: Any) -> int:
         if is_open:
             profile = self.cfg.get("refresh_profile", "normal")
             if profile == "sakin":
@@ -3806,7 +3817,7 @@ class StockWidget:
         self.queue.put((results, offline))
         return interval
 
-    def _fallback_quote(self, sym, extended) -> QuoteDict | None:
+    def _fallback_quote(self, sym: str, extended: bool) -> QuoteDict | None:
         """Yedek kaynak kapalıysa/başarısızsa None döner."""
         if not getattr(self, "_fallback_enabled", False):
             return None
@@ -3815,7 +3826,7 @@ class StockWidget:
         except Exception:
             return None
 
-    def _fetch_symbols(self, symbols, extended) -> tuple[dict[str, QuoteDict], int, int, float | None]:
+    def _fetch_symbols(self, symbols: Any, extended: bool) -> tuple[dict[str, QuoteDict], int, int, float | None]:
         """Sembolleri sırayla çeker; 429 gelirse kalanları atlar."""
         results = {}
         failures = attempted = 0
@@ -3868,11 +3879,11 @@ class StockWidget:
     # ---------- güncelleme ----------
 
     @staticmethod
-    def _newer_release(info) -> bool:
+    def _newer_release(info: dict[str, Any]) -> bool:
         """Yanıttaki sürüm çalışan sürümden yeniyse True."""
         if not isinstance(info, dict):
             return False
-        latest = parse_version(info.get("version"))
+        latest = parse_version(info.get("version") or "")
         current = parse_version(APP_VERSION)
         if not latest or not current:
             return False
@@ -3888,7 +3899,7 @@ class StockWidget:
         except tk.TclError:
             pass
 
-    def check_updates(self, silent=False) -> None:
+    def check_updates(self, silent: Any=False) -> None:
         """GitHub'daki son sürümü denetler; önbellek sayesinde günde 1 istek."""
         if self._update_busy or self.stop_flag.is_set():
             return
@@ -3896,7 +3907,7 @@ class StockWidget:
         threading.Thread(target=self._update_worker,
                          args=(bool(silent),), daemon=True).start()
 
-    def _update_worker(self, silent) -> None:
+    def _update_worker(self, silent: Any) -> None:
         info = read_update_cache()
         try:
             fresh = (silent and time.time() - float(info.get("ts") or 0)
@@ -3916,7 +3927,7 @@ class StockWidget:
         except (tk.TclError, RuntimeError):
             self._update_busy = False
 
-    def _update_done(self, info, silent) -> None:
+    def _update_done(self, info: dict[str, Any], silent: Any) -> None:
         self._update_busy = False
         if self._newer_release(info):
             log.info("yeni sürüm bulundu: %s", info["version"])
@@ -3947,7 +3958,7 @@ class StockWidget:
                                 "En son sürümü kullanıyorsunuz (%s)."
                                 % APP_VERSION, parent=self.root)
 
-    def _set_update_hint(self, info) -> None:
+    def _set_update_hint(self, info: dict[str, Any]) -> None:
         """Menüdeki güncelleme satırını yeni sürüme işaretle."""
         idx = getattr(self, "_menu_update_index", None)
         if idx is None:
@@ -3957,7 +3968,7 @@ class StockWidget:
         except (tk.TclError, TypeError):
             pass
 
-    def _notify_update(self, info) -> None:
+    def _notify_update(self, info: dict[str, Any]) -> None:
         """Aynı sürüm için her açılışta değil, yalnızca bir kez tepsi uyarısı."""
         if info.get("notified") == info["version"]:
             return
@@ -3989,7 +4000,7 @@ class StockWidget:
         original = pystray_win32.ChangeWindowMessageFilterEx
         state = {"warned": False}
 
-        def tolerant(*args, **kwargs):
+        def tolerant(*args: Any, **kwargs: Any) -> Any:
             try:
                 return original(*args, **kwargs)
             except OSError:
@@ -4104,7 +4115,7 @@ class StockWidget:
             self._tray_ok = False
             log.exception("tepsi simgesi başlatılamadı")
 
-    def toggle_visibility(self, icon=None, item=None) -> None:
+    def toggle_visibility(self, icon: Any=None, item: Any=None) -> None:
         if self.root.winfo_viewable():
             self.hide_window()
         else:
@@ -4125,7 +4136,7 @@ class StockWidget:
              done=lambda: self._end_fade(gen),
              alive=lambda: gen == self._fade_gen)
 
-    def _end_fade(self, gen) -> None:
+    def _end_fade(self, gen: Any) -> None:
         if gen != getattr(self, "_fade_gen", 0):
             return
         try:
@@ -4155,7 +4166,7 @@ class StockWidget:
              done=lambda: self._finish_hide(gen),
              alive=lambda: gen == self._fade_gen)
 
-    def _finish_hide(self, gen) -> None:
+    def _finish_hide(self, gen: Any) -> None:
         if gen != getattr(self, "_fade_gen", 0):
             return
         try:
@@ -4187,6 +4198,8 @@ class StockWidget:
                 self.tray_icon.stop()
             except Exception:
                 pass
+        cancel_after_events(self.root)
+        release_tk_variables(self)
         try:
             self.root.destroy()
         except tk.TclError:
@@ -4195,7 +4208,7 @@ class StockWidget:
 
 
 
-def main():
+def main() -> None:
     setup_logging()
     if "--version" in sys.argv:
         try:
