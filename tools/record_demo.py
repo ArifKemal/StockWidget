@@ -185,11 +185,17 @@ def main():
         assemble()
 
     def assemble():
-        ratio = FINAL_W / CAP_W
-        size = (FINAL_W, int(CAP_H * ratio))
+        crop_w = 1008 - 60 + 2
+        crop_h = 526 - 80 + 2
+        size = (crop_w, crop_h)  # resize yok: capture zaten final olcekte
         frame_ms = int(state["end_elapsed"] / max(1, len(frames)))
+        # Pencere gölgesi halkasının hapsettiği backdrop'u kes: içerik
+        # birleşimi (60,80)-(1008,526) ekran koordinatı, capture (44,64).
+        crop = (60 - CAP_X - 1, 80 - CAP_Y - 1,
+                1008 - CAP_X + 1, 526 - CAP_Y + 1)
         paletted = []
         for frame in frames:
+            frame = frame.crop(crop)
             if size != frame.size:
                 frame = frame.resize(size, Image.LANCZOS)
             rgba = shot.key_out_backdrop(frame)

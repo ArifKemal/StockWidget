@@ -239,6 +239,14 @@ def grab(app, tk, boxes, name, top=None):
         except tk.TclError:
             pass
         return False
+    # Pencere gölgesi/border'ı kapalı bir opak halka oluşturup backdrop'u
+    # içeride hapsediyor (flood-fill ulaşamıyor). Önce içerik birleşimine
+    # sıkı kırp — halka kesilir, kalan ince zemin key'lenir.
+    cx1 = max(0, min(b[0] for b in boxes) - x1 - 1)
+    cy1 = max(0, min(b[1] for b in boxes) - y1 - 1)
+    cx2 = min(image.width, max(b[0] + b[2] for b in boxes) - x1 + 1)
+    cy2 = min(image.height, max(b[1] + b[3] for b in boxes) - y1 + 1)
+    image = image.crop((cx1, cy1, cx2, cy2))
     key_out_backdrop(image).save(os.path.join(SHOT_DIR, name))
     print("yazıldı: docs/%s" % name)
     try:

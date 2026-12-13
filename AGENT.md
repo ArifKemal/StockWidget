@@ -1277,4 +1277,9 @@ temiz çalışır; kod değişikliği yok.
   kontrolü tarayıcıda yapılmalı, PIL çıktısına güvenme.
 - `record_demo.py` kayıtta `optimize=False` + `disposal=2` kullanır: kareler tam
   boyut, saydam bölgeler birikim yapmaz.
+- Pencere gölgesi/border'ı kapalı opak halkadır ve backdrop'u içeride hapseder
+  (flood-fill ulaşamaz, beyaz çerçeve sanılır). Çözüm: yakalamayı pencere
+  rect'ine sıkı kırpmak (pad ~1px) — halka tamamen kesilir. Hem `screenshot.py`
+  hem `record_demo.py` böyle çalışır; kayıt SW_SCALE=1.0'da yapılır çünkü
+  resize interpolasyonu metin kenarlarını bozar.
 

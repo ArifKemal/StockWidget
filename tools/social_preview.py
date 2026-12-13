@@ -9,7 +9,7 @@ Kullanım:  python tools/social_preview.py
 import os
 import sys
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -38,12 +38,16 @@ def paste_card(canvas, shot, box, border=DIVIDER):
     """
     x, y, w, h = box
     shot = shot.convert("RGBA").resize((w, h), Image.LANCZOS)
+    # Yarı saydam açık kenar pikselleri koyu zeminde beyaz çerçeve gibi
+    # görünüyor — önce zemin rengiyle flatten et, kenar karanlığa karışsın.
+    flat = Image.new("RGBA", shot.size, BG)
+    flat.alpha_composite(shot)
+    shot = flat.convert("RGB")
     mask = Image.new("L", (w, h), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w, h), radius=14, fill=255)
-    mask = ImageChops.multiply(mask, shot.getchannel("A"))
     frame = Image.new("RGB", (w + 2, h + 2), border)
     canvas.paste(frame, (x - 1, y - 1))
-    canvas.paste(shot.convert("RGB"), (x, y), mask)
+    canvas.paste(shot, (x, y), mask)
 
 
 def main():
