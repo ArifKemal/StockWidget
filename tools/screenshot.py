@@ -14,7 +14,7 @@ import shutil
 import sys
 import time
 
-from PIL import Image, ImageChops, ImageGrab, ImageStat
+from PIL import Image, ImageGrab, ImageStat
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
