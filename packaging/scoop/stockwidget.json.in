@@ -27,6 +27,9 @@
       "64bit": {
         "url": "https://github.com/ArifKemal/StockWidget/releases/download/v$version/StockWidget-$version-portable.zip"
       }
+    },
+    "hash": {
+      "url": "https://github.com/ArifKemal/StockWidget/releases/download/v$version/SHA256SUMS.txt"
     }
   }
 }

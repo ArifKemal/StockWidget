@@ -1283,3 +1283,19 @@ temiz çalışır; kod değişikliği yok.
   hem `record_demo.py` böyle çalışır; kayıt SW_SCALE=1.0'da yapılır çünkü
   resize interpolasyonu metin kenarlarını bozar.
 
+### Özel Scoop bucket (2026-12-13)
+
+- ScoopInstaller/Extras reddedildi (100 star / 50 fork şartı); çözüm: ana repo
+  kendisi bucket. `bucket/stockwidget.json` repoda durur, kullanıcı
+  `scoop bucket add stockwidget https://github.com/ArifKemal/StockWidget` ile ekler.
+- `packaging/scoop/stockwidget.json.in` şablonuna `autoupdate.hash` eklendi —
+  release'in SHA256SUMS.txt dosyası sha256sum formatında, scoop excavator
+  hash'i otomatik çıkarır.
+- `release.yml` son adımı: render edilen scoop manifestini `bucket/` altına
+  kopyalar, değişiklik varsa `[skip ci]` ile main'e pushlar (github-actions bot
+  kimliği). Böylece her tag'de bucket kendiliğinden güncellenir; excavator
+  kurmaya gerek yok. Push main ilerlediyse fail eder — elle senkronla.
+- Winget için `microsoft/winget-pkgs` singleton kabul etmez: manifest üç
+  dosyaya bölünür (version / defaultLocale / installer), her birine kendi
+  schema header'ı yazılır. İlk submission'da CLA imzası gerekir:
+  PR'a `@microsoft-github-policy-service agree` yorumu.
