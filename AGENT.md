@@ -56,6 +56,12 @@ saf veri/config/ağ mantığı ayrı modüllerde. Sembol listesi
   kısayol thread'i "registered" ile değiştirilir; boş yakalarsa mevcut
   dosyayı silmez, sıfırdan farklı çıkış kodu verir)
 - `tools/ui_matrix.py` — tema × yoğunluk × `SW_SCALE` GUI matrisi (ağsız, traysiz)
+- `tools/record_demo.py` — README demo GIF'ini gerçek uygulamadan kaydeder
+  (screenshot.py ile aynı sahte veri düzeneği; `DATA_DIR` onun diziniyle
+  aynı olmalı yoksa varsayılan 5 sembol yüklenir; senaryo adımları ms bazlı,
+  kare süresi gerçek geçen süreden hesaplanır)
+- `tools/social_preview.py` — GitHub sosyal önizleme görselini (1280x640)
+  mevcut ekran görüntülerinden üretir; repo Settings'e elle yüklenir
 - `tools/render_manifests.py` — Winget/Scoop şablonlarını sürüm+hash ile doldurur
 - `packaging/winget`, `packaging/scoop` — ücretsiz dağıtım manifest şablonları
 - `.github/dependabot.yml` — pip ve GitHub Actions güncellemesi; şu an
@@ -1240,3 +1246,35 @@ yok ve `<Destroy>`/`<Escape>` `"break"` eksikliği kök bağlama ulaşmıyor
 `dialogs.py` ile aynı konvansiyon, açık temada kontrastı korur.
 
 Doğrulama: 361 unittest OK, ruff OK, mypy 28 dosyada temiz.
+
+## Tanıtım varlıkları (2026-12-13 çalışma ağacı)
+
+- README'ye İngilizce özet bölümü eklendi (indirme, özellikler, veri kaynağı);
+  Türkçe doküman aynen korunuyor.
+- `tools/record_demo.py` ile `docs/demo.gif` üretildi ve README başına gömüldü
+  (palet → NVDA detay → 1A/1Y → mum + hover → kapanış; ~13 s, içerik
+  birleşimine kırpık, SW_SCALE=1.0 resize'sız). README'deki sabit PNG
+  görselleri kaldırıldı — tek görsel GIF; `ekran-*.png` dosyaları
+  `social_preview.py` girdisi olarak repoda kalır.
+- `tools/social_preview.py` ile `docs/social-preview.png` (1280x640) üretildi;
+  GitHub API'si sosyal önizleme yüklemeyi desteklemez, Settings'den elle seçilir.
+- Repo konuları genişletildi: borsa, bist, trading, investing, finance,
+  system-tray, windows-app, stock-ticker eklendi.
+
+Doğrulama: `python tools/record_demo.py` ve `python tools/social_preview.py`
+temiz çalışır; kod değişikliği yok.
+
+### Saydam zemin turu (2026-12-13)
+
+- Ekran görüntüleri ve demo GIF artık saydam zeminli: `screenshot.key_out_backdrop`
+  düz backdrop rengini mesafe-bazlı alfa kanalına çevirir (chroma-key);
+  `hi`/`lo` eşikleri yumuşak kenar verir. GIF tek bit alfa istediği için
+  yarım tonlar ikilileştirilir ve palette index 254 `transparency` olarak yazılır.
+- Pillow tuzakları (deneyle doğrulandı): `out.palette = q.palette` ataması
+  convert/save'de uygulanmaz — `putpalette` zorunlu; `quantize` varsayılanı
+  Floyd-Steinberg dithering'dir, ürün çekiminde `dither=Image.Dither.NONE` şart;
+  PIL'in GIF kare extraction'ı disposal compositing'i eksik uygular — kalite
+  kontrolü tarayıcıda yapılmalı, PIL çıktısına güvenme.
+- `record_demo.py` kayıtta `optimize=False` + `disposal=2` kullanır: kareler tam
+  boyut, saydam bölgeler birikim yapmaz.
+

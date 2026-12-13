@@ -14,7 +14,7 @@ import shutil
 import sys
 import time
 
-from PIL import ImageGrab, ImageStat
+from PIL import Image, ImageChops, ImageGrab, ImageStat
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -168,6 +168,44 @@ def make_news(symbol, name, profile, language, company_only=False):
     }
 
 
+def key_out_backdrop(image, color=BACKDROP, lo=8, hi=44):
+    """Düz backdrop rengini alfa kanalına çevirir (flood-fill chroma-key).
+
+    Saf renk-uzaklığına bakmak yetmez: beyaz metnin anti-alias pikselleri
+    backdrop'a yakın tondadır ve içeride key'lenir (GIF'te bozuk font).
+    Bu yüzden yalnızca görüntü kenarına BAĞLI backdrop bölgesi saydamlaşır;
+    içeride kalan yakın-ton pikseller opak kalır. Kenar geçişi (lo..hi)
+    yalnızca dış bölgeye komşu piksellerde yumuşatılır.
+    """
+    import numpy as np
+    from scipy import ndimage
+
+    rgb = np.array(image.convert("RGB")).astype(np.int16)
+    bg = np.array(Image.new("RGB", (1, 1), color).getpixel((0, 0)),
+                  dtype=np.int16)
+    dist = np.abs(rgb - bg).max(axis=2)
+    near = dist <= lo
+    mid = (dist > lo) & (dist < hi)
+
+    labels, _n = ndimage.label(near)
+    border = np.unique(np.concatenate([
+        labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]]))
+    border = border[border != 0]
+    outside = np.isin(labels, border)
+
+    alpha = np.full(dist.shape, 255, dtype=np.uint8)
+    alpha[outside] = 0
+    # Yumuşak kenar yalnızca dış bölgenin 1-2 px çevresinde; içerisi hep opak.
+    edge = ndimage.binary_dilation(outside, iterations=2) & mid
+    if edge.any():
+        frac = (dist[edge] - lo) / float(hi - lo)
+        alpha[edge] = np.clip(frac * 255.0, 0, 255).astype(np.uint8)
+
+    out = image.convert("RGB").convert("RGBA")
+    out.putalpha(Image.fromarray(alpha, mode="L"))
+    return out
+
+
 def grab(app, tk, boxes, name, top=None):
     """boxes: [(x, y, w, h), ...]; birleşimi arka planla birlikte kırpar."""
     x1 = min(b[0] for b in boxes) - MARGIN
@@ -201,7 +239,7 @@ def grab(app, tk, boxes, name, top=None):
         except tk.TclError:
             pass
         return False
-    image.save(os.path.join(SHOT_DIR, name))
+    key_out_backdrop(image).save(os.path.join(SHOT_DIR, name))
     print("yazıldı: docs/%s" % name)
     try:
         backdrop.destroy()

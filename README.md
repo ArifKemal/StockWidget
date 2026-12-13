@@ -6,12 +6,45 @@ Yahoo hatasında Nasdaq'ın anahtarsız verisi (gerçek zamanlı ya da gecikmeli
 devreye girer — API anahtarı, hesap, abonelik gerekmez. Arayüz Türkçe/English.
 
 <p align="center">
-  <img src="docs/ekran-ana.png" width="360" alt="StockWidget kartı — piyasa sonrası (PS) fiyatları">
+  <img src="docs/demo.gif" width="880" alt="Demo: komut paleti, detay paneli, mum grafiği ve haberler">
 </p>
 
-<p align="center">
-  <img src="docs/ekran-detay.png" width="720" alt="Detay paneli — grafik, teknik özet ve haberler">
-</p>
+## English
+
+A small always-on-top stock ticker that sits in the corner of your Windows
+desktop. Python + Tkinter; data comes from Yahoo Finance's free chart endpoint,
+with an automatic keyless Nasdaq fallback — no API key, account or
+subscription. UI in Turkish/English.
+
+**[Download](https://github.com/ArifKemal/StockWidget/releases/latest)** —
+grab `StockWidget-<version>.exe`, double-click, done. No install needed.
+Windows 10/11 64-bit. Press **Ctrl+Alt+S** anywhere to show/hide.
+
+Highlights:
+
+- **Compact card:** price, daily change, sparkline, pre/post-market badges;
+  drag to move, right-click for everything else.
+- **Detail panel:** 1D/1W/1M/1Y line or candle charts with volume,
+  dividend/split markers, drag-to-zoom, log scale, SMA20, benchmark overlay
+  (SPY / XU100), symbol comparison, technical summary (RSI/MACD/VWAP/ATR),
+  position bars, and a news rail — all computed locally, no extra API cost.
+- **Portfolio tracking:** positions with cost basis, targets, notes, cash
+  balances, dividends and realized P/L ledger, per-currency totals, CSV
+  import/export, allocation charts, correlation matrix, full JSON backup.
+- **Alarms:** price, daily-change and P/L alarms with quiet hours, snooze,
+  volume-spike, RSI and SMA-cross conditions; tray notifications.
+- **Markets:** US (with pre/post market), BIST (Istanbul) and 24/7 crypto
+  profiles; holiday calendars and session-aware refresh pacing.
+- **Nice extras:** ticker tape mode (Ctrl+T), command palette (Ctrl+K),
+  instant search (Ctrl+F), heatmap tiles, themes, opacity, compact density,
+  multi-monitor edge docking, global hotkey, single instance.
+- **Polite by design:** one HTTP request per symbol per cycle, exponential
+  backoff, 429-aware pacing, refresh profiles; roughly 300 requests/day for
+  5 symbols. Delayed data — not investment advice.
+
+MIT licensed. Turkish documentation continues below.
+
+---
 
 ## İndir
 
