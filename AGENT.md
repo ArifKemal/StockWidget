@@ -1299,3 +1299,13 @@ temiz çalışır; kod değişikliği yok.
   dosyaya bölünür (version / defaultLocale / installer), her birine kendi
   schema header'ı yazılır. İlk submission'da CLA imzası gerekir:
   PR'a `@microsoft-github-policy-service agree` yorumu.
+
+### Bucket inceleme düzeltmeleri (2026-12-14)
+
+- Scoop `autoupdate.hash` şemasına `type` alanı **deprecated** (hex uzunluğundan
+  otomatik belirlenir; sha256sum formatı nativ) — manifest ve şablona eklenmedi,
+  eklendiyse geri alınmalı.
+- `release.yml` bucket adımı: her git komutunun exit kodu ayrı denetlenir
+  (add/diff/commit/push); `git diff --cached --quiet` kodu >1 gerçek hatadır.
+- README'de scoop komutu aktif, winget komutu "incelemede" olarak ayrıştırıldı —
+  kullanıcı henüz yayında olmayan winget paketini deneyip hata almasın.

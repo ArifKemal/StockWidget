@@ -20,13 +20,15 @@ subscription. UI in Turkish/English.
 grab `StockWidget-<version>.exe`, double-click, done. No install needed.
 Windows 10/11 64-bit. Press **Ctrl+Alt+S** anywhere to show/hide.
 
-Prefer a package manager?
+Prefer a package manager? Scoop works today:
 
 ```
-winget install ArifKemal.StockWidget      # once accepted into winget-pkgs
 scoop bucket add stockwidget https://github.com/ArifKemal/StockWidget
 scoop install stockwidget
 ```
+
+Winget is pending review in winget-pkgs — once accepted:
+`winget install ArifKemal.StockWidget`
 
 Highlights:
 
@@ -65,13 +67,15 @@ MIT licensed. Turkish documentation continues below.
 [Releases](https://github.com/ArifKemal/StockWidget/releases/latest) sayfasından
 indir. 64-bit Windows 10/11 hedeflenir.
 
-Paket yöneticisi tercih edersen:
+Paket yöneticisi tercih edersen — Scoop bugün çalışıyor:
 
 ```
-winget install ArifKemal.StockWidget      # winget-pkgs kabul edilince
 scoop bucket add stockwidget https://github.com/ArifKemal/StockWidget
 scoop install stockwidget
 ```
+
+Winget ise winget-pkgs incelemesinde — kabul edilince:
+`winget install ArifKemal.StockWidget`
 
 > **SmartScreen:** Dosyalar kod imzalı değil. "Windows korumalı bilgisayarınızı
 > korudu" derse **Ek bilgi → Yine de çalıştır** deyin. Kendiniz derlerseniz uyarı
