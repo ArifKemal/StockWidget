@@ -350,6 +350,86 @@ class UiSmokeTest(unittest.TestCase):
         finally:
             i18n.set_language(prev_lang)
 
+    def test_cashflow_editor_opens_and_reuses_window(self):
+        """Nakit ve temettü/realize defteri diyaloğu mevcut kayıtlarla açılır."""
+        self.app.cfg["cash"] = {"USD": 1250.0, "TRY": 5000.0}
+        self.app.cfg["dividends"] = [
+            {"date": "2026-12-01", "symbol": "AAPL", "amount": 25.0, "currency": "USD"}
+        ]
+        self.app.cfg["realized"] = [
+            {"date": "2026-12-02", "symbol": "MSFT", "amount": 120.5, "currency": "USD"}
+        ]
+        dlg = self.app.open_portfolio_cashflow_editor()
+        self.pump(6)
+        self.assertGreater(dlg.winfo_width(), 200)
+        # İkinci çağrı aynı pencereyi öne getirir
+        same = self.app.open_portfolio_cashflow_editor()
+        self.assertIs(same, dlg)
+        dlg.destroy()
+
+    def test_fundamentals_panel_opens_and_fills(self):
+        """Temel veri penceresi ağa çıkmadan açılır, veri ve hata durumlarını doldurur."""
+        sample = {
+            "currency": "USD",
+            "pe": 31.4,
+            "forward_pe": 27.2,
+            "market_cap": 3_400_000_000_000,
+            "dividend_yield": 0.0048,
+            "beta": 1.24,
+            "sector": "Technology",
+            "industry": "Consumer Electronics",
+        }
+        self.app.build_ui()
+        self.pump()
+        self.app.open_detail("AAPL")
+        panel = self.app._detail
+        self.assertIsNotNone(panel)
+        with mock.patch.object(sw, "fetch_fundamentals", return_value=sample):
+            panel._open_fundamentals()
+            self.pump(4)
+            # İkinci çağrı mevcut diyaloğu öne getirir
+            panel._open_fundamentals()
+            panel._fill_fundamentals(sample)
+            self.assertEqual(panel._fund_rows["pe"].cget("text"), "31.40")
+            self.assertEqual(panel._fund_rows["beta"].cget("text"), "1.24")
+            self.assertEqual(panel._fund_rows["sector"].cget("text"), "Technology")
+            panel._fill_fundamentals(None)
+            self.assertEqual(panel._fund_rows["pe"].cget("text"), "—")
+            if panel._fund_dialog and panel._fund_dialog.winfo_exists():
+                panel._fund_dialog.destroy()
+        panel.close(animate=False)
+
+    def test_theme_dataclass_and_chart_overlay_persistence(self):
+        """Tipli Theme nesnesi senkron kalır ve grafik katmanı tercihleri hatırlanır."""
+        self.app.set_theme("blade")
+        self.assertIsInstance(self.app.theme, sw.Theme)
+        self.assertEqual(self.app.theme.card, sw.PALETTES["blade"]["card"])
+        self.assertEqual(self.app.theme.accent, sw.ACCENT)
+
+        self.app.build_ui()
+        self.pump()
+        self.app.open_detail("AAPL")
+        panel = self.app._detail
+        self.assertIsNotNone(panel)
+        self.assertFalse(panel.vwap_var.get())
+        self.assertFalse(panel.osc_rsi_var.get())
+        panel.vwap_var.set(True)
+        panel._toggle_overlay()
+        panel.osc_rsi_var.set(True)
+        panel._toggle_osc()
+        self.assertTrue(self.app.cfg["chart_vwap"])
+        self.assertTrue(self.app.cfg["chart_osc_rsi"])
+        panel.close(animate=False)
+
+        # Yeniden açılınca tercihler geri yüklenir
+        self.app.open_detail("AAPL")
+        panel2 = self.app._detail
+        self.assertIsNotNone(panel2)
+        self.assertTrue(panel2.vwap_var.get())
+        self.assertTrue(panel2.osc_rsi_var.get())
+        self.assertFalse(panel2.osc_macd_var.get())
+        panel2.close(animate=False)
+
     def test_volume_spike_badge_draws(self):
         """Hacim spike'ı olan satırda H rozeti ve mini barlar çizilir."""
         self.app.build_ui()

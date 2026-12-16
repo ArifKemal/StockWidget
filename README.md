@@ -35,9 +35,11 @@ Highlights:
 - **Compact card:** price, daily change, sparkline, pre/post-market badges;
   drag to move, right-click for everything else.
 - **Detail panel:** 1D/1W/1M/1Y line or candle charts with volume,
-  dividend/split markers, drag-to-zoom, log scale, SMA20, benchmark overlay
-  (SPY / XU100), symbol comparison, technical summary (RSI/MACD/VWAP/ATR),
-  position bars, and a news rail — all computed locally, no extra API cost.
+  dividend/split markers, drag-to-zoom, log scale, SMA20, intraday VWAP curve,
+  US pre/post-market session bands, optional Wilder RSI & MACD oscillator
+  sub-panels, benchmark overlay (SPY / XU100), symbol comparison, technical
+  strip (RSI/MACD/VWAP/ATR), range bars with open/prev-close/cost/target ticks,
+  and a news rail — all computed locally, no extra API cost.
 - **Portfolio tracking:** positions with cost basis, targets, notes, cash
   balances, dividends and realized P/L ledger, per-currency totals, CSV
   import/export, allocation charts, correlation matrix, full JSON backup.
@@ -46,7 +48,8 @@ Highlights:
 - **Markets:** US (with pre/post market), BIST (Istanbul) and 24/7 crypto
   profiles; holiday calendars and session-aware refresh pacing.
 - **Nice extras:** ticker tape mode (Ctrl+T), command palette (Ctrl+K),
-  instant search (Ctrl+F), heatmap tiles, themes, opacity, compact density,
+  instant search (Ctrl+F), heatmap tiles, 9 themes (including 4 cyberpunk
+  palettes: Neon, Cyber, Synth, Blade), opacity, compact density,
   multi-monitor edge docking, global hotkey, single instance.
 - **Polite by design:** one HTTP request per symbol per cycle, exponential
   backoff, 429-aware pacing, refresh profiles; roughly 300 requests/day for

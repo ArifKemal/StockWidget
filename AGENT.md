@@ -1439,3 +1439,26 @@ temiz çalışır; kod değişikliği yok.
   dosyasına `AAPL/MSFT/NVDA` yazmıştı. `tests/__init__.py` import öncesi geçici
   `SW_DATA_DIR` tanımlar (`atexit` temizli) ve `UiSmokeTest.setUp` her testte
   tüm `sw.*_FILE`/`DATA_DIR` yollarını taze temp dizine yönlendirir.
+
+### Mimari, kalite ve kapsam iyileştirme paketi (2026-12-16)
+
+- **`dialogs.py` parçalandı:** Büyük diyaloglar `dialogs_settings.py` (ayarlar),
+  `dialogs_portfolio.py` (portföy editörü) ve `dialogs_alarms.py` (alarm editörü)
+  modüllerine ayrıldı; `dialogs.py` ~510 satıra indi ve geriye dönük uyumluluk
+  için tüm fonksiyonları yeniden dışa aktarır. `mypy.ini` (31 modül) ve CI
+  coverage listesi güncellendi.
+- **Tipli `Theme` dataclass (`sw_types.py`, `stock_widget.py`):** `apply_palette`
+  artık modül globallerine ek olarak `THEME: Theme` nesnesini günceller;
+  `StockWidget.theme` özelliği tipli tema erişimi sağlar.
+- **Grafik katmanı kalıcılığı (`config_store.py`, `detail_panel.py`):**
+  `chart_log`, `chart_sma`, `chart_vwap`, `chart_session_bands`, `chart_osc_rsi`,
+  `chart_osc_macd` ayarları eklendi — tümü varsayılan `False` (proje kuralı
+  korunur), kullanıcı açtığında oturumlar arası hatırlanır.
+- **`pyproject.toml` & CI coverage eşiği:** `ruff` (`E/F/W/B` bugbear dahil) ve
+  `coverage` ayarları `pyproject.toml` altında toplandı; `news.py` yinelenen
+  `"CEO"` ve `dialogs.py` kullanılmayan döngü değişkeni temizlendi. CI
+  `--fail-under` eşiği `%40`'tan `%65`'e çıkarıldı.
+- **Hata yakalama & test kapsamı:** `data_transfer_ui.py`, `detail_panel.py` ve
+  `win32_screen.py`'deki geniş `except Exception: pass` blokları daraltıldı.
+  `test_ui_smoke.py`'ye `dialogs_cashflow`, `fundamentals_ui`, `Theme` ve grafik
+  katmanı kalıcılığı testleri eklendi; `README.md` İngilizce özeti güncellendi.

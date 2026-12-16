@@ -4,7 +4,34 @@ Quote anahtarları `quotes.fetch_quote` çıktısıyla birebir aynıdır. Nasdaq
 yedekleri ve snapshot'tan dönen kayıtlar eksik alanlar içerebildiği için
 tüm anahtarlar isteğe bağlıdır (total=False).
 """
+from dataclasses import dataclass
 from typing import Any, TypedDict
+
+
+@dataclass(frozen=True)
+class Theme:
+    """Tipli tema renk paleti; `apply_palette` tarafından güncellenir."""
+
+    card: str
+    fg: str
+    muted: str
+    dim: str
+    divider: str
+    hover: str
+    green: str
+    green_dim: str
+    red: str
+    red_dim: str
+    amber: str
+    accent: str
+    raised: str
+    track: str
+    menu_bg: str
+    menu_active: str
+    btn: str
+    btn_hover: str
+    accent_hover: str
+    entry_border: str
 
 
 class QuoteDict(TypedDict, total=False):

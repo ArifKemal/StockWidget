@@ -14,12 +14,12 @@ def virtual_screen() -> tuple[int, int, int, int]:
         w, h = int(sm(78)), int(sm(79))     # SM_CX/CYVIRTUALSCREEN
         if w > 0 and h > 0:
             return x, y, w, h
-    except Exception:
+    except (AttributeError, OSError, ValueError):
         pass
     try:
         sm = ctypes.windll.user32.GetSystemMetrics
         return 0, 0, int(sm(0)), int(sm(1))
-    except Exception:
+    except (AttributeError, OSError, ValueError):
         return 0, 0, 1920, 1080
 
 
@@ -47,7 +47,7 @@ def monitor_work_area(x: int, y: int) -> tuple[int, int, int, int]:
         if ctypes.windll.user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
             rc = info.rcWork
             return int(rc.left), int(rc.top), int(rc.right - rc.left), int(rc.bottom - rc.top)
-    except Exception:
+    except (AttributeError, OSError, ValueError):
         pass
     return virtual_screen()
 

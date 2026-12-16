@@ -36,7 +36,7 @@ _TICKER_IGNORE = {
     "AI", "CEO", "CFO", "COO", "CTO", "IPO", "ETF", "GDP", "CPI", "SEC",
     "FDA", "FED", "EV", "USA", "US", "UK", "EU", "ABD", "TL", "TRY",
     "USD", "EUR", "GBP", "Q1", "Q2", "Q3", "Q4", "YTD", "EPS", "ROI",
-    "ESG", "SPAC", "NFT", "API", "CPU", "GPU", "RAM", "SSD", "CEO",
+    "ESG", "SPAC", "NFT", "API", "CPU", "GPU", "RAM", "SSD",
 }
 # Genel piyasa bültenleri / çoklu hisse özetleri şirket haber rayına girmesin.
 _NOISE_RE = re.compile(

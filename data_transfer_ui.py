@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import sys
+import tkinter as tk
 from tkinter import filedialog, messagebox
 from typing import Any
 
@@ -273,7 +274,7 @@ def restore_backup(self) -> None:
     if detail is not None:
         try:
             detail.close(animate=False)
-        except Exception:
+        except tk.TclError:
             pass
     for attr in ("_editor", "_portfolio_dlg", "_cashflow_dlg", "_alarms_dlg",
                  "_alloc_dlg", "_corr_dlg", "_groups_dlg", "_palette_dlg"):
@@ -282,7 +283,7 @@ def restore_backup(self) -> None:
             continue
         try:
             child.destroy()
-        except Exception:
+        except tk.TclError:
             pass
         setattr(self, attr, None)
     self.build_ui()

@@ -155,12 +155,18 @@ class DetailPanel:
         self._zoom_sel: Any = None
         self.compare_var = tk.BooleanVar(self.win, value=False)
         self.compare_sym_var = tk.StringVar(self.win, value="")
-        self.log_var = tk.BooleanVar(self.win, value=False)
-        self.sma_var = tk.BooleanVar(self.win, value=False)
-        self.vwap_var = tk.BooleanVar(self.win, value=False)
-        self.session_bands_var = tk.BooleanVar(self.win, value=False)
-        self.osc_rsi_var = tk.BooleanVar(self.win, value=False)
-        self.osc_macd_var = tk.BooleanVar(self.win, value=False)
+        self.log_var = tk.BooleanVar(self.win, value=bool(app.cfg.get("chart_log", False)))
+        self.sma_var = tk.BooleanVar(self.win, value=bool(app.cfg.get("chart_sma", False)))
+        self.vwap_var = tk.BooleanVar(self.win, value=bool(app.cfg.get("chart_vwap", False)))
+        self.session_bands_var = tk.BooleanVar(
+            self.win, value=bool(app.cfg.get("chart_session_bands", False))
+        )
+        self.osc_rsi_var = tk.BooleanVar(
+            self.win, value=bool(app.cfg.get("chart_osc_rsi", False))
+        )
+        self.osc_macd_var = tk.BooleanVar(
+            self.win, value=bool(app.cfg.get("chart_osc_macd", False))
+        )
         self._ody = 0.0
         self.bench: dict[str, Any] = {}
         self.bench_ts: dict[str, Any] = {}
@@ -399,9 +405,41 @@ class DetailPanel:
         self.WIDTH = 640 if show else 300
         self.HEIGHT = (446 if show else 424) + 32 * self._osc_count()
 
+    def _save_chart_prefs(self) -> None:
+        """Grafik katmanı tercihlerini kalıcı olarak kaydeder (ilk kurulum kapalı)."""
+        cfg = getattr(self.app, "cfg", None)
+        if not isinstance(cfg, dict):
+            return
+        mapping = (
+            ("chart_log", self.log_var),
+            ("chart_sma", self.sma_var),
+            ("chart_vwap", self.vwap_var),
+            ("chart_session_bands", self.session_bands_var),
+            ("chart_osc_rsi", self.osc_rsi_var),
+            ("chart_osc_macd", self.osc_macd_var),
+        )
+        changed = False
+        for key, var in mapping:
+            try:
+                val = bool(var.get())
+            except tk.TclError:
+                continue
+            if cfg.get(key) != val:
+                cfg[key] = val
+                changed = True
+        if changed:
+            _swm().save_config(cfg)
+
+    def _toggle_overlay(self) -> None:
+        if self._closed:
+            return
+        self._save_chart_prefs()
+        self.render()
+
     def _toggle_osc(self) -> None:
         if self._closed:
             return
+        self._save_chart_prefs()
         self._apply_news_size()
         self.reposition()
         self.render()
@@ -1612,12 +1650,16 @@ class DetailPanel:
         menu.add_checkbutton(
             label="Log ölçek", variable=self.log_var, command=self._toggle_log
         )
-        menu.add_checkbutton(label="SMA 20", variable=self.sma_var, command=self.render)
-        menu.add_checkbutton(label="VWAP", variable=self.vwap_var, command=self.render)
+        menu.add_checkbutton(
+            label="SMA 20", variable=self.sma_var, command=self._toggle_overlay
+        )
+        menu.add_checkbutton(
+            label="VWAP", variable=self.vwap_var, command=self._toggle_overlay
+        )
         menu.add_checkbutton(
             label="Seans bantları",
             variable=self.session_bands_var,
-            command=self.render,
+            command=self._toggle_overlay,
         )
         menu.add_checkbutton(
             label="RSI paneli", variable=self.osc_rsi_var, command=self._toggle_osc
@@ -1941,6 +1983,7 @@ class DetailPanel:
     def _toggle_log(self) -> None:
         if self._closed:
             return
+        self._save_chart_prefs()
         self._hover_idx = None
         self.render()
 
@@ -2337,5 +2380,5 @@ class DetailPanel:
             return
         try:
             webbrowser.open(url)
-        except Exception:
-            pass
+        except (OSError, webbrowser.Error) as exc:
+            log.debug("haber tarayıcıda açılamadı: %s", exc)

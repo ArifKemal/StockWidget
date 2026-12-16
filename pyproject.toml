@@ -1,0 +1,39 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = [
+    ".git",
+    ".mypy_cache",
+    ".ruff_cache",
+    "build",
+    "dist",
+    "dist-onefile",
+    "Output",
+    "target",
+    "__pycache__",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = [
+    "E501",  # uzun Türkçe mesajlar ve URL'ler
+    "B008",
+    "B009",  # Pillow <9.1 uyumluluk fallback'i (getattr(Image, "LANCZOS"))
+    "B023",  # Tk lambda/callback döngü bağlamaları mevcut kodda bilinçli
+    "B905",  # zip(xs, xs[1:]) gibi bilinçli farklı uzunlukta dilimler
+]
+
+[tool.coverage.run]
+branch = false
+source = ["."]
+omit = [
+    "tests/*",
+    "tools/*",
+    "build/*",
+    "dist/*",
+    "dist-onefile/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false

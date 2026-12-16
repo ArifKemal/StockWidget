@@ -54,6 +54,12 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "ticker_mode": False,
     "dock_snap": True,
     "accessibility_large": False,
+    "chart_log": False,
+    "chart_sma": False,
+    "chart_vwap": False,
+    "chart_session_bands": False,
+    "chart_osc_rsi": False,
+    "chart_osc_macd": False,
 }
 
 DEFAULT_SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN"]
@@ -577,6 +583,15 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
         cfg["refresh_profile"] = SETTINGS_DEFAULTS["refresh_profile"]
     cfg["dock_snap"] = _cfg_bool(cfg, "dock_snap", True)
     cfg["accessibility_large"] = _cfg_bool(cfg, "accessibility_large", False)
+    for key in (
+        "chart_log",
+        "chart_sma",
+        "chart_vwap",
+        "chart_session_bands",
+        "chart_osc_rsi",
+        "chart_osc_macd",
+    ):
+        cfg[key] = _cfg_bool(cfg, key, False)
     for key in ("refresh_open", "refresh_closed"):
         minutes = _to_int(cfg.get(key), SETTINGS_DEFAULTS[key])
         if minutes is None:

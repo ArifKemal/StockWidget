@@ -60,7 +60,7 @@ from quotes import (  # noqa: F401  (eski genel API korunur)
     API_URL, is_us_exchange, quote_url)
 from quotes import fetch_quote as _fetch_quote_impl
 from quotes import fetch_fallback_quote as _fetch_fallback_quote_impl
-from sw_types import QuoteDict  # noqa: F401
+from sw_types import QuoteDict, Theme  # noqa: F401
 from net import (  # noqa: F401  (eski genel API ve test kancaları korunur)
     HEADERS, INTERVAL_CLOSED, INTERVAL_OPEN, INTERVAL_RETRY,
     RETRY_BACKOFF_MAX, THROTTLE_429, _HTTP, _HTTP_LOCK, _http_get,
@@ -416,11 +416,13 @@ CARD = FG = MUTED = DIM = DIVIDER = HOVER = ""
 GREEN = GREEN_DIM = RED = RED_DIM = AMBER = ACCENT = ""
 RAISED = TRACK = MENU_BG = MENU_ACTIVE = BTN = BTN_HOVER = ""
 ACCENT_HOVER = ENTRY_BORDER = ""
+THEME: Theme = Theme(**PALETTES["gece"])
 
 
 def apply_palette(name: str) -> None:
     p = PALETTES.get(name) or PALETTES["gece"]
     g = globals()
+    g["THEME"] = Theme(**p)
     g["CARD"] = p["card"]
     g["FG"] = p["fg"]
     g["MUTED"] = p["muted"]
@@ -1448,6 +1450,10 @@ def clear_alarm_level(alarms: dict[str, Any], symbol: str, kind: str | None = No
 
 
 class StockWidget:
+    @property
+    def theme(self) -> Theme:
+        """Etkin tipli tema paleti."""
+        return THEME
     # Diyaloglar dialogs.py modülünde tanımlı; burada metot olarak bağlanır.
     open_settings_editor = _dialogs.open_settings_editor
     _build_settings = _dialogs._build_settings
