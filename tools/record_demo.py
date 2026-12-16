@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image, ImageGrab
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "src"))
 
 import tools.screenshot as shot  # noqa: E402  (sahte veri düzeneği)
 

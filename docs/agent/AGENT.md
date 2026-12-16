@@ -1462,3 +1462,13 @@ temiz çalışır; kod değişikliği yok.
   `win32_screen.py`'deki geniş `except Exception: pass` blokları daraltıldı.
   `test_ui_smoke.py`'ye `dialogs_cashflow`, `fundamentals_ui`, `Theme` ve grafik
   katmanı kalıcılığı testleri eklendi; `README.md` İngilizce özeti güncellendi.
+
+### `src/` klasör düzeni (2026-12-16)
+
+- Kök dizindeki 32 Python modülünün tamamı `git mv` ile `src/` altına taşındı;
+  `AGENT.md` → `docs/agent/AGENT.md` taşındı; `mypy.ini` ayarları
+  `pyproject.toml` (`[tool.mypy]`) içine alınarak kaldırıldı.
+- `src/stock_widget.py` `_asset_dir()` kaynak modunda `assets/` dizinini kök
+  dizinden çözer; `tests/__init__.py`, `tools/{ui_matrix,screenshot,record_demo,bump_version}.py`,
+  `packaging/StockWidget*.spec` ve `.github/workflows/{ci,release}.yml` `src/`
+  yoluna güncellendi. Kök vitrin ~15 satıra indi.

@@ -14,7 +14,7 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "src"))
 os.environ["SW_DISABLE_TRAY"] = "1"
 
 DATA = tempfile.mkdtemp(prefix="sw-ui-matrix-")

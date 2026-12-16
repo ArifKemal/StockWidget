@@ -14,8 +14,8 @@ for extra in ("LICENSE", "README.md"):
         datas.append((path, "."))
 
 a = Analysis(
-    [os.path.join(ROOT, "stock_widget.py")],
-    pathex=[ROOT],
+    [os.path.join(ROOT, "src", "stock_widget.py")],
+    pathex=[os.path.join(ROOT, "src")],
     binaries=[],
     datas=datas,
     hiddenimports=["pystray._win32", "PIL._tkinter_finder"],

@@ -41,7 +41,7 @@ jobs:
 
       - name: Testler
         run: |
-          python -m py_compile stock_widget.py
+          python -m py_compile src/stock_widget.py
           python -m unittest discover -s tests -t .
 
       - name: Portatif derleme (onedir, ZIP için)

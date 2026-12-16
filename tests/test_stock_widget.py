@@ -1513,7 +1513,7 @@ class ResetConfirmTest(unittest.TestCase):
 
 class VersionSyncTest(unittest.TestCase):
     def test_version_files_match(self):
-        root = os.path.dirname(os.path.abspath(sw.__file__))
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         packaging = os.path.join(root, "packaging")
         with open(os.path.join(packaging, "version_info.txt"),
                   encoding="utf-8") as f:

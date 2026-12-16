@@ -139,8 +139,17 @@ UPDATE_TTL = 24 * 3600          # güncelleme kontrolü: günde en fazla 1 istek
 VERSION_RE = re.compile(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?")
 
 # PyInstaller: kod _MEIPASS'e açılır, kalıcı veri oraya yazılamaz.
-ASSET_DIR = (getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
-             if FROZEN else os.path.dirname(os.path.abspath(__file__)))
+def _asset_dir() -> str:
+    if FROZEN:
+        return getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
+    here = os.path.dirname(os.path.abspath(__file__))
+    if os.path.isdir(os.path.join(here, "assets")):
+        return here
+    parent = os.path.dirname(here)
+    return parent if os.path.isdir(os.path.join(parent, "assets")) else here
+
+
+ASSET_DIR = _asset_dir()
 BASE_DIR = ASSET_DIR
 ICON_FILE = os.path.join(ASSET_DIR, "assets", "stock.ico")
 

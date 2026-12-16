@@ -23,7 +23,7 @@ def main():
         parts.append(0)
     tuple_s = "(%s)" % ", ".join(str(p) for p in parts)
 
-    app_path = os.path.join(ROOT, "stock_widget.py")
+    app_path = os.path.join(ROOT, "src", "stock_widget.py")
     with io.open(app_path, encoding="utf-8", newline="") as f:
         src = f.read()
     src, count = re.subn(r'APP_VERSION = "[^"]*"',

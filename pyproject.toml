@@ -23,9 +23,25 @@ ignore = [
     "B905",  # zip(xs, xs[1:]) gibi bilinçli farklı uzunlukta dilimler
 ]
 
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+files = ["src"]
+explicit_package_bases = true
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unused_configs = true
+show_error_codes = true
+pretty = true
+
+[[tool.mypy.overrides]]
+module = ["pystray", "pystray.*"]
+ignore_missing_imports = true
+
 [tool.coverage.run]
 branch = false
-source = ["."]
+source = ["src"]
 omit = [
     "tests/*",
     "tools/*",

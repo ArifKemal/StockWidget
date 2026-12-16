@@ -17,7 +17,7 @@ import time
 from PIL import Image, ImageGrab, ImageStat
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "src"))
 
 SHOT_DIR = os.path.join(ROOT, "docs")
 DATA_DIR = os.path.join(ROOT, "build", "shot-data")
