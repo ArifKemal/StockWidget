@@ -7,12 +7,29 @@ scriptlerinin otomatikleşmiş halidir; coverage'ın UI tarafını besler.
 """
 
 import os
+import shutil
+import tempfile
 import unittest
+from unittest import mock
 
+_SMOKE_IMPORT_DIR = tempfile.mkdtemp(prefix="sw-ui-smoke-init-")
+os.environ.setdefault("SW_DATA_DIR", _SMOKE_IMPORT_DIR)
 os.environ.setdefault("SW_DISABLE_TRAY", "1")
 os.environ.setdefault("SW_INSTANCE_SUFFIX", "testsmoke")
 
 import stock_widget as sw  # noqa: E402
+
+_PATH_FILES = (
+    ("CONFIG_FILE", "config.json"),
+    ("LOG_FILE", "sw.log"),
+    ("SNAPSHOT_FILE", "snapshot.json"),
+    ("UPDATE_FILE", "update.json"),
+    ("HISTORY_FILE", "portfolio-history.json"),
+    ("ALARM_HISTORY_FILE", "alarm-history.json"),
+    ("API_STATS_FILE", "api_stats.json"),
+    ("SERIES_CACHE_FILE", "series-cache.json"),
+    ("LEGACY_CONFIG", "legacy-config.json"),
+)
 
 
 def _app():
@@ -42,8 +59,21 @@ def _app():
     return app
 
 
+def tearDownModule():
+    shutil.rmtree(_SMOKE_IMPORT_DIR, ignore_errors=True)
+
+
 class UiSmokeTest(unittest.TestCase):
     def setUp(self):
+        # Gerçek %APPDATA%\StockWidget yapılandırmasına asla dokunma!
+        self._tmp_dir = tempfile.mkdtemp(prefix="sw-ui-smoke-")
+        self._patches = [mock.patch.object(sw, "DATA_DIR", self._tmp_dir)]
+        for attr, fname in _PATH_FILES:
+            self._patches.append(
+                mock.patch.object(sw, attr, os.path.join(self._tmp_dir, fname))
+            )
+        for p in self._patches:
+            p.start()
         self.app = _app()
 
     def tearDown(self):
@@ -54,6 +84,9 @@ class UiSmokeTest(unittest.TestCase):
             self.app.root.destroy()
         except Exception:
             pass
+        for p in reversed(self._patches):
+            p.stop()
+        shutil.rmtree(self._tmp_dir, ignore_errors=True)
 
     def pump(self, rounds=4):
         for _ in range(rounds):
@@ -176,6 +209,146 @@ class UiSmokeTest(unittest.TestCase):
         items = panel.canvas.find_all()
         self.assertTrue(items)
         panel.close(animate=False)
+
+    def test_detail_panel_oscillators_default_off_and_short_zoom(self):
+        """Osilatörler varsayılan kapalı; açılıp <20 bara zoomlanınca da çizilir."""
+        import i18n
+
+        closes = [150.0 + (i % 9) * 0.4 - (i % 4) * 0.2 for i in range(60)]
+        self.app.last["AAPL"]["spark"] = closes
+        self.app.last["AAPL"]["spark_times"] = [1_700_000_000 + i * 300 for i in range(60)]
+        self.app.last["AAPL"]["spark_volumes"] = [100 + i * 5 for i in range(60)]
+        self.app.build_ui()
+        self.pump()
+        self.app.open_detail("AAPL")
+        panel = self.app._detail
+        self.assertIsNotNone(panel)
+        self.assertFalse(panel.osc_rsi_var.get())
+        self.assertFalse(panel.osc_macd_var.get())
+        base_h = panel.HEIGHT
+
+        panel.osc_rsi_var.set(True)
+        panel.osc_macd_var.set(True)
+        panel._toggle_osc()
+        self.assertEqual(panel.HEIGHT, base_h + 64)
+
+        # Kısa zoom (<20 görünür bar): tam seriden hesaplanan RSI/MACD çizilmeli.
+        panel.zoom["1D"] = (0.85, 1.0)
+        panel.render()
+        self.pump(4)
+        self.assertIsNotNone(panel._plot)
+        self.assertLess(panel._plot["n"], 20)
+        texts = [
+            panel.canvas.itemcget(iid, "text")
+            for iid in panel.canvas.find_all()
+            if panel.canvas.type(iid) == "text"
+        ]
+        self.assertIn("RSI", texts)
+        self.assertIn("MACD", texts)
+        # Osilatör açıkken hover okuma çubuğu eksen bandında (chov) çizilir
+        panel._draw_hover(1)
+        self.assertTrue(panel.canvas.find_withtag("chov"))
+        # İngilizce çeviriler tanımlı
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language("en")
+            self.assertEqual(i18n.tr("RSI paneli"), "RSI panel")
+            self.assertEqual(i18n.tr("MACD paneli"), "MACD panel")
+            self.assertEqual(i18n.tr("Seans bantları"), "Session bands")
+            self.assertEqual(i18n.tr("↑ hedef $250.00"), "↑ target $250.00")
+            self.assertEqual(i18n.tr("↓ maliyet $185.40"), "↓ cost $185.40")
+        finally:
+            i18n.set_language(prev_lang)
+        panel.close(animate=False)
+
+    def test_detail_panel_visual_overlays_candle_and_ticks(self):
+        """VWAP/seans bantları varsayılan kapalı; açılınca + mumda SMA/prev + tikler ve dış hedef okları çizilir."""
+        import datetime
+        from zoneinfo import ZoneInfo
+
+        et = ZoneInfo("America/New_York")
+        base_dt = datetime.datetime(2026, 12, 15, 8, 30, tzinfo=et)
+        closes = [150.0 + (i % 10) * 0.5 for i in range(40)]
+        ohlc = [(c - 0.2, c + 0.4, c - 0.4, c) for c in closes]
+        times = [(base_dt + datetime.timedelta(minutes=15 * i)).timestamp() for i in range(40)]
+        vols = [1000 + i * 50 for i in range(40)]
+        self.app.last["AAPL"].update({
+            "exchange": "NasdaqGS",
+            "timezone": "America/New_York",
+            "prev_close": 151.0,
+            "open": 150.5,
+            "day_low": 149.0,
+            "day_high": 155.5,
+            "low_52w": 120.0,
+            "high_52w": 200.0,
+            "spark": closes,
+            "spark_ohlc": ohlc,
+            "spark_times": times,
+            "spark_volumes": vols,
+        })
+        self.app.cfg["positions"] = {
+            "AAPL": {"qty": 5, "avg": 130.0, "target": 180.0}
+        }
+        self.app.build_ui()
+        self.pump()
+        self.app.open_detail("AAPL")
+        panel = self.app._detail
+        self.assertIsNotNone(panel)
+        # Kural gereği yeni katmanlar varsayılan kapalı
+        self.assertFalse(panel.vwap_var.get())
+        self.assertFalse(panel.session_bands_var.get())
+        # Range bar tikleri + aralık dışı maliyet/hedef okları çizilir
+        self.assertTrue(panel.canvas.find_withtag("rangetick"))
+        pos_texts = [
+            panel.canvas.itemcget(iid, "text")
+            for iid in panel.canvas.find_withtag("posline")
+            if panel.canvas.type(iid) == "text"
+        ]
+        self.assertTrue(any(t.startswith("↑ hedef") for t in pos_texts))
+        self.assertTrue(any(t.startswith("↓ maliyet") for t in pos_texts))
+
+        # Mum modunda VWAP + Seans bantları + SMA20 + önceki kapanış çizgisi
+        panel.mode = "candle"
+        panel.sma_var.set(True)
+        panel.vwap_var.set(True)
+        panel.session_bands_var.set(True)
+        panel.render()
+        self.pump(4)
+        self.assertTrue(panel.canvas.find_withtag("sessionband"))
+        self.assertTrue(panel.canvas.find_withtag("prevclose"))
+        self.assertTrue(panel.canvas.find_withtag("smaline"))
+        self.assertTrue(panel.canvas.find_withtag("vwapline"))
+        panel.close(animate=False)
+
+    def test_cyberpunk_themes_registered_and_render_in_settings(self):
+        """Neon/Siber/Synth/Blade temaları tam palet anahtarlı, Ayarlar'da görünür ve uygulanır."""
+        import i18n
+
+        base_keys = set(sw.PALETTES["gece"].keys())
+        for key in ("neon", "siber", "synth", "blade"):
+            self.assertIn(key, sw.PALETTES)
+            self.assertIn(key, sw.THEME_ORDER)
+            self.assertIn(key, sw.THEME_LABEL)
+            self.assertEqual(set(sw.PALETTES[key].keys()), base_keys)
+            self.app.set_theme(key)
+            self.assertEqual(self.app.cfg["theme"], key)
+            self.assertEqual(sw.CARD, sw.PALETTES[key]["card"])
+            self.assertEqual(sw.ACCENT, sw.PALETTES[key]["accent"])
+
+        dlg = self.app.open_settings_editor()
+        self.pump(6)
+        self.assertLessEqual(dlg.winfo_reqwidth(), dlg.winfo_width() + 1)
+        dlg.destroy()
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language("en")
+            self.assertEqual(i18n.tr("Neon"), "Neon")
+            self.assertEqual(i18n.tr("Siber"), "Cyber")
+            self.assertEqual(i18n.tr("Synth"), "Synth")
+            self.assertEqual(i18n.tr("Blade"), "Blade")
+        finally:
+            i18n.set_language(prev_lang)
 
     def test_volume_spike_badge_draws(self):
         """Hacim spike'ı olan satırda H rozeti ve mini barlar çizilir."""

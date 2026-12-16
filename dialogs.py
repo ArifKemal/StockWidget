@@ -191,31 +191,63 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
             tk.Frame(card, bg=_swm().DIVIDER, height=1).pack(fill="x", padx=s(11))
         return row, hint_lbl
 
-    def segmented(parent: Any, options: Any, getter: Any, on_pick: Any) -> Any:
+    def segmented(
+        parent: Any,
+        options: Any,
+        getter: Any,
+        on_pick: Any,
+        cols: int | None = None,
+        swatches: dict[str, str] | None = None,
+    ) -> Any:
         box = tk.Frame(parent, bg=_swm().RAISED)
         cells = {}
-        for label, value in options:
-            cell = tk.Frame(box, bg=_swm().RAISED)
-            cell.pack(side="left", padx=(s(1), 0))
-            btn = _swm().modern_button(
-                cell,
-                text=label,
-                bd=0,
-                relief="flat",
-                bg=_swm().RAISED,
-                fg=_swm().MUTED,
-                activebackground=_swm().RAISED,
-                activeforeground=_swm().FG,
-                font=("Segoe UI", 8),
-                cursor="hand2",
-                padx=s(5),
-                pady=s(2),
-                command=partial(on_pick, value),
-            )
-            btn.pack()
-            line = tk.Frame(cell, bg=_swm().RAISED, height=s(2))
-            line.pack(fill="x", padx=s(3))
-            cells[value] = (btn, line)
+        rows = (
+            [options[i : i + cols] for i in range(0, len(options), cols)]
+            if cols and len(options) > cols
+            else [options]
+        )
+        for r_idx, chunk in enumerate(rows):
+            line_box = tk.Frame(box, bg=_swm().RAISED)
+            line_box.pack(anchor="e", pady=(s(2) if r_idx else 0, 0))
+            for label, value in chunk:
+                cell = tk.Frame(line_box, bg=_swm().RAISED)
+                cell.pack(side="left", padx=(s(2), 0))
+                top = tk.Frame(cell, bg=_swm().RAISED)
+                top.pack()
+                if swatches and value in swatches:
+                    dot = tk.Frame(
+                        top,
+                        bg=swatches[value],
+                        width=s(5),
+                        height=s(5),
+                        cursor="hand2",
+                    )
+                    dot.pack_propagate(False)
+                    dot.pack(side="left", padx=(s(2), 0))
+
+                    def _on_dot(_e: tk.Event, v: Any = value) -> Any:
+                        return on_pick(v)
+
+                    dot.bind("<Button-1>", _on_dot)
+                btn = _swm().modern_button(
+                    top,
+                    text=label,
+                    bd=0,
+                    relief="flat",
+                    bg=_swm().RAISED,
+                    fg=_swm().MUTED,
+                    activebackground=_swm().RAISED,
+                    activeforeground=_swm().FG,
+                    font=("Segoe UI", 8),
+                    cursor="hand2",
+                    padx=s(4 if swatches else 5),
+                    pady=s(2),
+                    command=partial(on_pick, value),
+                )
+                btn.pack(side="left")
+                line = tk.Frame(cell, bg=_swm().RAISED, height=s(2))
+                line.pack(fill="x", padx=s(3))
+                cells[value] = (btn, line)
         cur = getter()
         for value, (btn, line) in cells.items():
             sel = value == cur
@@ -290,7 +322,9 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
         [(_swm().THEME_LABEL[k], k) for k in _swm().THEME_ORDER],
         lambda: self.cfg["theme"],
         self._pick_theme,
-    ).pack(side="right", padx=(0, s(9)))
+        cols=5,
+        swatches={k: _swm().PALETTES[k]["accent"] for k in _swm().THEME_ORDER},
+    ).pack(side="right", padx=(0, s(9)), pady=s(4))
 
     row, _ = add_row(card, "Dil / Language")
     segmented(

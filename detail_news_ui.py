@@ -24,7 +24,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
     c, s = self.canvas, self.s
     compact = self.news_density == "compact"
     count = len(self.news_items)
-    c.create_text(
+    hdr_id = c.create_text(
         x1,
         s(20),
         text="HABERLER",
@@ -34,8 +34,10 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
         tags=("newsheader",),
     )
     if count:
+        hbox = c.bbox(hdr_id)
+        cx = (hbox[2] + s(6)) if hbox else (x1 + s(58))
         c.create_text(
-            x1 + s(52),
+            cx,
             s(20),
             text=str(count),
             anchor="w",
@@ -200,8 +202,9 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
         meta = source
         if stamp:
             meta = (meta + " · " + stamp).strip(" ·")
+        item_bottom = bottom
         if meta:
-            c.create_text(
+            mid = c.create_text(
                 tx,
                 bottom + s(2),
                 text=meta,
@@ -210,17 +213,25 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
                 font=("Segoe UI", 8),
                 tags=(bg_tag, tag),
             )
+            mbox = c.bbox(mid)
+            if mbox:
+                item_bottom = max(item_bottom, mbox[3])
+            else:
+                item_bottom = bottom + s(14)
+        card_bottom = item_bottom + s(3)
+        c.coords(bg, x1 - s(4), y - s(2), x2, card_bottom)
+        c.coords(accent_id, x1 - s(4), y - s(2), x1 - s(2), card_bottom)
         c.create_text(
             x2 - s(2),
-            y + (s(21) if lead else s(15)),
+            (y + item_bottom) / 2.0,
             text="›",
             anchor="e",
             fill=_swm().DIM,
             font=("Segoe UI", 10),
             tags=(arrow_tag, bg_tag, tag),
         )
-        # Kartın tıklama/hover alanı, metnin gerçek yüksekliğini aşmasın.
-        y += (bottom - y) + (s(18) if lead else s(15))
+        # Bir sonraki kartın arka planı meta satırını kesmesin.
+        y = card_bottom + (s(7) if lead else s(5 if not compact else 3))
         url = item.get("url") or ""
 
         def open_item(_event: Any, u: Any=url) -> None:

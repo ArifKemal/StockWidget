@@ -332,7 +332,8 @@ PALETTES = {
         "menu_active": "#e8eefc", "btn": "#e9ecf1",
         "btn_hover": "#dde3ec", "accent_hover": "#1565d8",
         "entry_border": "#c9ced8",
-    },    "kontrast": {
+    },
+    "kontrast": {
         "card": "#000000", "fg": "#ffffff", "muted": "#e0e0e0",
         "dim": "#c0c0c0", "divider": "#ffffff", "hover": "#222222",
         "green": "#00ff66", "green_dim": "#003314",
@@ -343,10 +344,73 @@ PALETTES = {
         "btn_hover": "#333333", "accent_hover": "#66e5ff",
         "entry_border": "#ffffff",
     },
+    "neon": {
+        "card": "#0b0a14", "fg": "#f3f1ff", "muted": "#a198cc",
+        "dim": "#6b6296", "divider": "#271f47", "hover": "#151226",
+        "green": "#00f5a0", "green_dim": "#093326",
+        "red": "#ff3366", "red_dim": "#3b0f22",
+        "amber": "#fcee0a", "accent": "#d91b8a",
+        "raised": "#121022", "track": "#221c3d", "menu_bg": "#100e1f",
+        "menu_active": "#261f47", "btn": "#1b1733",
+        "btn_hover": "#29224d", "accent_hover": "#f02da0",
+        "entry_border": "#3a2d6b",
+    },
+    "siber": {
+        "card": "#090e14", "fg": "#ecfbff", "muted": "#82a9bd",
+        "dim": "#4e7387", "divider": "#162d3d", "hover": "#101b26",
+        "green": "#00ff9f", "green_dim": "#073324",
+        "red": "#ff2e63", "red_dim": "#380e1f",
+        "amber": "#f7d002", "accent": "#0088b8",
+        "raised": "#0f1822", "track": "#182b3a", "menu_bg": "#0d151e",
+        "menu_active": "#172c3d", "btn": "#142330",
+        "btn_hover": "#1d3346", "accent_hover": "#00a3db",
+        "entry_border": "#1f3e54",
+    },
+    "synth": {
+        "card": "#120b1a", "fg": "#fdf2ff", "muted": "#b494c9",
+        "dim": "#78588f", "divider": "#2f1c42", "hover": "#1c1129",
+        "green": "#38f2af", "green_dim": "#0f332c",
+        "red": "#ff4d6d", "red_dim": "#3d1324",
+        "amber": "#ff9e00", "accent": "#7b2cbf",
+        "raised": "#190f24", "track": "#29183b", "menu_bg": "#160d20",
+        "menu_active": "#2d1a42", "btn": "#221433",
+        "btn_hover": "#311c4a", "accent_hover": "#9d4edd",
+        "entry_border": "#442663",
+    },
+    "blade": {
+        "card": "#09090b", "fg": "#fff7ed", "muted": "#b89f8c",
+        "dim": "#756154", "divider": "#2b1d14", "hover": "#1a1614",
+        "green": "#00f59b", "green_dim": "#073022",
+        "red": "#ff2e4c", "red_dim": "#380d16",
+        "amber": "#ff9e1b", "accent": "#d45000",
+        "raised": "#111114", "track": "#241a14", "menu_bg": "#0e0c0b",
+        "menu_active": "#291a10", "btn": "#1c1410",
+        "btn_hover": "#2b1e16", "accent_hover": "#ff7315",
+        "entry_border": "#4a2914",
+    },
 }
-THEME_LABEL = {"gece": "Gece", "slate": "Slate",
-               "grafit": "Grafit", "acik": "Açık", "kontrast": "Kontrast"}
-THEME_ORDER = ("gece", "slate", "grafit", "acik", "kontrast")
+THEME_LABEL = {
+    "gece": "Gece",
+    "slate": "Slate",
+    "grafit": "Grafit",
+    "acik": "Açık",
+    "kontrast": "Kontrast",
+    "neon": "Neon",
+    "siber": "Siber",
+    "synth": "Synth",
+    "blade": "Blade",
+}
+THEME_ORDER = (
+    "gece",
+    "slate",
+    "grafit",
+    "acik",
+    "kontrast",
+    "neon",
+    "siber",
+    "synth",
+    "blade",
+)
 
 CARD = FG = MUTED = DIM = DIVIDER = HOVER = ""
 GREEN = GREEN_DIM = RED = RED_DIM = AMBER = ACCENT = ""

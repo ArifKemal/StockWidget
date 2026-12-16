@@ -47,6 +47,81 @@ class TechnicalIndicatorTest(unittest.TestCase):
         self.assertIn("ATR", text)
 
 
+class IndicatorMathTest(unittest.TestCase):
+    """RSI/MACD hesaplarinin endustri standardi referanslari."""
+
+    STOCKCHARTS_SERIES = [44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10,
+                          45.42, 45.84, 46.08, 45.89, 46.03, 45.61, 46.28,
+                          46.28, 46.00, 46.03, 46.41, 46.22, 45.64]
+
+    def test_rsi_is_wilder(self):
+        # StockCharts klasik RSI(14) ornegi ~57.9; Cutler varyanti farkli verir
+        val = wf.rsi(self.STOCKCHARTS_SERIES)
+        self.assertAlmostEqual(val, 57.92, delta=0.5)
+
+    def test_rsi_series_shape_and_edges(self):
+        series = wf.rsi_series(self.STOCKCHARTS_SERIES)
+        # ilk RSI period+1. kapanista olusur: 20 kapanis - 14 = 6 deger
+        self.assertEqual(len(series), len(self.STOCKCHARTS_SERIES) - 14)
+        self.assertTrue(all(0.0 <= v <= 100.0 for v in series))
+        # yalniz yukselen seride 100, yalniz dususte 0, yatay seride 50
+        self.assertEqual(wf.rsi([float(i) for i in range(20)]), 100.0)
+        self.assertAlmostEqual(wf.rsi([float(20 - i) for i in range(20)]), 0.0, delta=0.01)
+        self.assertEqual(wf.rsi([100.0] * 20), 50.0)
+        self.assertIsNone(wf.rsi([1.0, 2.0]))
+        self.assertEqual(wf.rsi_series([1.0, 2.0]), [])
+        # sıfır/negatif periyot ZeroDivisionError değil boş seri verir
+        self.assertEqual(wf.rsi_series(self.STOCKCHARTS_SERIES, period=0), [])
+        self.assertEqual(wf.rsi_series(self.STOCKCHARTS_SERIES, period=-3), [])
+        self.assertIsNone(wf.rsi(self.STOCKCHARTS_SERIES, period=0))
+
+    def test_macd_series_matches_scalar(self):
+        closes = [float(100 + (i % 7) - 3) * 1.01 for i in range(60)]
+        hist = wf.macd_series(closes)
+        scalar = wf.macd(closes)
+        self.assertTrue(hist)
+        self.assertIsNotNone(scalar)
+        self.assertAlmostEqual(hist[-1], scalar[2], places=9)
+        # kisa seri bos/None
+        self.assertEqual(wf.macd_series([1.0] * 10), [])
+        self.assertIsNone(wf.macd([1.0] * 10))
+
+    def test_vwap_series_matches_scalar_and_handles_zero_vol(self):
+        ohlc = [
+            (10.0, 12.0, 9.0, 11.0),
+            (11.0, 14.0, 10.0, 12.0),
+            (12.0, 15.0, 11.0, 14.0),
+        ]
+        vols = [0, 100, 300]
+        series = wf.vwap_series(ohlc, vols)
+        self.assertEqual(len(series), 3)
+        self.assertIsNone(series[0])
+        self.assertAlmostEqual(series[1], 12.0, places=6)
+        self.assertAlmostEqual(series[2], wf.vwap(ohlc, vols), places=9)
+        self.assertEqual(wf.vwap_series([], []), [])
+
+    def test_us_session_spans_pre_regular_post_and_early_close(self):
+        # 2026-11-27 (Day after Thanksgiving) erken kapanış: 13:00 ET regular sonu, 17:00 ET post sonu
+        from zoneinfo import ZoneInfo
+
+        et = ZoneInfo("America/New_York")
+
+        def ts(y, m, d, hh, mm):
+            return datetime.datetime(y, m, d, hh, mm, tzinfo=et).timestamp()
+
+        stamps = [
+            ts(2026, 11, 27, 8, 0),   # pre (0)
+            ts(2026, 11, 27, 9, 0),   # pre (1)
+            ts(2026, 11, 27, 10, 0),  # regular (2)
+            ts(2026, 11, 27, 12, 30), # regular (3)
+            ts(2026, 11, 27, 13, 30), # post on early close (4)
+            ts(2026, 11, 27, 16, 0),  # post (5)
+        ]
+        spans = wf.us_session_spans(stamps)
+        self.assertEqual(spans, [("pre", 0, 1), ("post", 4, 5)])
+        self.assertEqual(wf.us_session_spans([]), [])
+
+
 class CorrelationTest(unittest.TestCase):
     def test_correlation_perfect_positive_and_negative(self):
         a = [1, 2, 3, 4, 5]

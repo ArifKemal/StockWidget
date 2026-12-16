@@ -261,12 +261,12 @@ def _build_row_menu(self, sym: str) -> tk.Menu:
 
     for name, color in (
         ("Otomatik", None),
-        ("Mavi", "#4c8dff"),
-        ("Amber", "#e8b13f"),
-        ("Mor", "#9b7bff"),
-        ("Turkuaz", "#23c6a8"),
-        ("Pembe", "#ff7a90"),
-        ("Yeşil", "#8bd450"),
+        ("Mavi", "#0095ff"),
+        ("Amber", "#ffbe0b"),
+        ("Mor", "#b44cff"),
+        ("Turkuaz", "#00e8c6"),
+        ("Pembe", "#ff2a7a"),
+        ("Yeşil", "#22f06a"),
     ):
         color_menu.add_command(label=name, command=color_command(color))
     m.add_cascade(label="Satır rengi", menu=color_menu)

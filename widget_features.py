@@ -6,34 +6,53 @@ from typing import Any
 
 from data_parse import _to_float
 from market_calendar import TR_MARKET_CLOSE, TR_MARKET_OPEN, tr_half_days, tr_holidays
-from market_time import early_closes, is_market_holiday
+from market_time import ET_TZ, early_closes, is_market_holiday, market_phase
 
 JsonDict = dict[str, Any]
 
 
-def rsi(closes: Any, period: int = 14) -> float | None:
+def rsi_series(closes: Any, period: int = 14) -> list[float]:
+    """Wilder RSI serisi: ilk `period` değişim ortalaması, sonra üstel yumuşatma.
+
+    İlk RSI değeri `period + 1` kapanışta oluşur. Dönen liste yalnızca
+    hesaplanabilen son kısmı kapsar: uzunluğu `len(kapanışlar) - period`'dur
+    ve `out[i]` kapanış dizisindeki `period + i` indeksine karşılık gelir.
+    """
     vals = [_to_float(v) for v in (closes or [])]
     vals = [v for v in vals if v is not None]
-    if len(vals) <= period:
-        return None
+    if period <= 0 or len(vals) <= period:
+        return []
     gains, losses = [], []
-    for a, b in zip(vals[-period - 1 : -1], vals[-period:]):
+    for a, b in zip(vals[:-1], vals[1:]):
         diff = b - a
         gains.append(max(0.0, diff))
         losses.append(max(0.0, -diff))
-    avg_gain = sum(gains) / period
-    avg_loss = sum(losses) / period
-    if avg_loss == 0:
-        return 100.0
-    return 100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+
+    def rsi_val(ag: float, al: float) -> float:
+        if al == 0:
+            return 50.0 if ag == 0 else 100.0
+        return 100.0 - 100.0 / (1.0 + ag / al)
+
+    out = [rsi_val(avg_gain, avg_loss)]
+    for gain, loss in zip(gains[period:], losses[period:]):
+        avg_gain = (avg_gain * (period - 1) + gain) / period
+        avg_loss = (avg_loss * (period - 1) + loss) / period
+        out.append(rsi_val(avg_gain, avg_loss))
+    return out
 
 
-def volume_spike(volumes: Any, mult: float = 2.0, window: int = 20) -> float | None:
+def rsi(closes: Any, period: int = 14) -> float | None:
+    series = rsi_series(closes, period)
+    return series[-1] if series else None
+
+
+def volume_spike(volumes: Any, window: int = 20) -> float | None:
     """Son barın hacmi önceki `window` bar ortalamasının kaç katı.
 
-    Veri yetersizse veya ortalama sıfırsa None döner. `mult` parametresi
-    çağıran tarafça eşik olarak kullanılır; bu fonksiyon yalnızca oranı
-    hesaplar.
+    Veri yetersizse veya ortalama sıfırsa None döner. Eşik kararı çağıranın
+    sorumluluğundadır; bu fonksiyon yalnızca oranı hesaplar.
     """
     vals = [_to_float(v) for v in (volumes or [])]
     vals = [v for v in vals if v is not None and v >= 0]
@@ -58,32 +77,107 @@ def _ema(vals: list[float], period: int) -> list[float]:
     return out
 
 
-def macd(closes: Any) -> tuple[float, float, float] | None:
+def macd_lines(closes: Any) -> tuple[list[float], list[float], list[float]]:
+    """MACD line, signal ve histogram serileri (aynı uzunlukta, sağa hizalı).
+
+    `_ema` ilk değerden tohumlandığı için seriler kapanışla aynı uzunluktadır;
+    ilk ~26 bar EMA warmup'tır. Veri yetersizse üç boş liste döner.
+    """
     vals = [_to_float(v) for v in (closes or [])]
     vals = [v for v in vals if v is not None]
     if len(vals) < 35:
-        return None
+        return [], [], []
     fast, slow = _ema(vals, 12), _ema(vals, 26)
     line = [f - s for f, s in zip(fast[-len(slow) :], slow)]
     signal = _ema(line, 9)
-    return line[-1], signal[-1], line[-1] - signal[-1]
+    hist = [li - si for li, si in zip(line, signal)]
+    return line, signal, hist
+
+
+def macd_series(closes: Any) -> list[float]:
+    """MACD histogram serisi (line − signal); veri yetersizse boş liste."""
+    return macd_lines(closes)[2]
+
+
+def macd(closes: Any) -> tuple[float, float, float] | None:
+    line, signal, hist = macd_lines(closes)
+    if not line:
+        return None
+    return line[-1], signal[-1], hist[-1]
+
+
+def vwap_series(ohlc: Any, volumes: Any) -> list[float | None]:
+    """Bar-bar kümülatif VWAP serisi (`ohlc` ile aynı uzunlukta).
+
+    Geçerli pozitif hacim görülene kadar `None` döner; sonrasında her bar için
+    tipik fiyat ((H+L+C)/3) hacim ağırlıklı ortalaması taşınır.
+    """
+    rows = list(ohlc or [])
+    vols = list(volumes or [])
+    out: list[float | None] = []
+    total = volume_total = 0.0
+    for i, row in enumerate(rows):
+        vol_raw = vols[i] if i < len(vols) else None
+        if isinstance(row, (list, tuple)) and len(row) >= 4:
+            o, h, lo, c = (_to_float(row[k]) for k in range(4))
+            vol = _to_float(vol_raw)
+            if (
+                o is not None
+                and h is not None
+                and lo is not None
+                and c is not None
+                and vol is not None
+                and vol > 0
+            ):
+                typical = (h + lo + c) / 3.0
+                total += typical * vol
+                volume_total += vol
+        out.append(total / volume_total if volume_total > 0 else None)
+    return out
 
 
 def vwap(ohlc: Any, volumes: Any) -> float | None:
-    rows = list(ohlc or [])
-    vols = list(volumes or [])
-    total = volume_total = 0.0
-    for row, vol_raw in zip(rows, vols):
-        if not isinstance(row, (list, tuple)) or len(row) < 4:
-            continue
-        o, h, lo, c = (_to_float(row[i]) for i in range(4))
-        vol = _to_float(vol_raw)
-        if o is None or h is None or lo is None or c is None or not vol or vol <= 0:
-            continue
-        typical = (h + lo + c) / 3.0
-        total += typical * vol
-        volume_total += vol
-    return total / volume_total if volume_total else None
+    series = vwap_series(ohlc, volumes)
+    for val in reversed(series):
+        if val is not None:
+            return val
+    return None
+
+
+def us_session_spans(stamps: Any) -> list[tuple[str, int, int]]:
+    """ABD seans dışı (pre/post) bitişik indeks aralıklarını döndürür.
+
+    Her öğe `(phase, start_idx, end_idx)` şeklindedir (`phase` ∈ {'pre', 'post'}).
+    Normal seans (`regular`) ve kapalı aralıklar döndürülmez; erken kapanış
+    günleri (13:00/17:00 ET) `market_time.market_phase` üzerinden izlenir.
+    """
+    items = list(stamps or [])
+    spans: list[tuple[str, int, int]] = []
+    cur_phase: str | None = None
+    start_idx = 0
+    for idx, raw in enumerate(items):
+        ts = _to_float(raw)
+        phase: str | None = None
+        if ts is not None:
+            try:
+                et = (
+                    datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
+                    .astimezone(ET_TZ)
+                    .replace(tzinfo=None)
+                )
+                p = market_phase(et)
+                if p in ("pre", "post"):
+                    phase = p
+            except (OverflowError, OSError, ValueError):
+                phase = None
+        if phase != cur_phase:
+            if cur_phase is not None:
+                spans.append((cur_phase, start_idx, idx - 1))
+            cur_phase = phase
+            start_idx = idx
+    if cur_phase is not None:
+        spans.append((cur_phase, start_idx, len(items) - 1))
+    return spans
 
 
 def atr(ohlc: Any, period: int = 14) -> float | None:
@@ -181,7 +275,14 @@ def heat_color(pct: Any, card: str, green: str, red: str) -> str:
     return blend(card, target, min(1.0, abs(p) / 5.0) * 0.55)
 
 
-SYMBOL_COLOR_PALETTE = ("#4c8dff", "#e8b13f", "#9b7bff", "#23c6a8", "#ff7a90", "#8bd450")
+SYMBOL_COLOR_PALETTE = (
+    "#0095ff",  # elektrik mavi
+    "#ffbe0b",  # canlı amber
+    "#b44cff",  # elektrik mor
+    "#00e8c6",  # canlı turkuaz
+    "#ff2a7a",  # neon pembe
+    "#22f06a",  # canlı yeşil
+)
 
 
 def symbol_color(symbol: str, group: str = "") -> str:

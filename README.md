@@ -132,8 +132,9 @@ $env:SW_DATA_DIR = "$PWD\veri"
 - **Piyasalar:** ABD, BIST ve 7/24 kripto profilleri; BIST tatilleri, ₺ biçimi ve
   çoklu piyasa durumu. PÖ/PS yalnızca ABD borsalarında gösterilir; erken
   kapanış günlerinde seans sınırları 13:00/17:00 ET'ye göre hesaplanır.
-- **Görünüm ve tepsi:** Gece / Slate / Grafit / Açık / Kontrast, %60–100 opaklık,
-  normal/kompakt, kısa geçişler; **Türkçe/English**, tepsi ve otomatik başlatma.
+- **Görünüm ve tepsi:** Gece / Slate / Grafit / Açık / Kontrast ve cyberpunk
+  paletleri (**Neon / Siber / Synth / Blade**), %60–100 opaklık, normal/kompakt,
+  kısa geçişler; **Türkçe/English**, tepsi ve otomatik başlatma.
 - **Ticker modu (Ctrl+T):** liste yerine tek satır kayan yazı; sembol parçasına
   tıklayınca detay açılır, imleç üzerindeyken kayma durur. Ayarlar → Görünüm
   altında anahtarlanır.

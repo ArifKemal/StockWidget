@@ -1309,3 +1309,133 @@ temiz çalışır; kod değişikliği yok.
   (add/diff/commit/push); `git diff --cached --quiet` kodu >1 gerçek hatadır.
 - README'de scoop komutu aktif, winget komutu "incelemede" olarak ayrıştırıldı —
   kullanıcı henüz yayında olmayan winget paketini deneyip hata almasın.
+
+### RSI Wilder düzeltmesi + teknik gösterge şeridi (2026-12-14)
+
+- `rsi()` Cutler (basit ortalama) varyantıydı ve endüstri standardından sapıyordu
+  (örnek seride ~12 puan). Artık **Wilder yumuşatmalı** RSI: ilk 14 değişimin
+  ortalaması, sonra üstel yineleme. `rsi_series()` tam seriyi döndürür.
+  StockCharts klasik örneğiyle sabitlendi (RSI(14) ≈ 57.9). Alarm eşikleri
+  (`rsi_above`/`rsi_below`) aynı fonksiyonu kullandığı için artık TradingView/
+  Yahoo ile tutarlı tetiklenir — davranış değişikliği bilinçli.
+- `macd_series()` histogram serisini (line − signal) döndürür; skaler `macd()`
+  ile aynı matematik (EMA12/26, signal EMA9), referansla birebir doğrulandı.
+- Detay panelinde düz metin `technical_summary` satırı yerine `_tech_strip`:
+  tek satırda RSI gauge'ı (0–100, 30/70 aşırı satım/alım bölgeleri `GREEN_DIM`/
+  `RED_DIM`, iğne + sayı), MACD mini histogramı (son 16 bar, yeşil/kırmızı,
+  sıfır çizgisi, son bar çerçeveli), VWAP sapma oku (▲/▼ + %), ATR değeri.
+  Göstergeler 5 dk'lık gün içi spark üzerinde — kısa vadeli momentumdur,
+  günlük RSI değildir.
+- Testler `tests/test_widget_features.py`'de `IndicatorMathTest`: Wilder referans
+  değeri, seri şekli/sınır durumları, macd seri-skaler tutarlılığı.
+
+### RSI/MACD osilatör alt panelleri (2026-12-15)
+
+- Detay panelinde fiyat grafiğinin altına gerçek osilatör panelleri eklendi:
+  RSI (0–100 sabit ölçek, 30/70 kesikli seviyeler, sağ eksende güncel değer) ve
+  MACD (histogram çubukları + line/signal çizgileri, sıfır çizgisi, simetrik
+  ölçek). Paneller fiyat grafiğiyle x-hizalı ve zoom dilimini izler; hesaplama
+  ayrıntısı için aşağıdaki 2026-12-15 inceleme düzeltmeleri bölümüne bak.
+- `osc_rsi_var`/`osc_macd_var` BooleanVar **varsayılan kapalı** (2026-12-15
+  kullanıcı düzeltmesi: indikatörler default açık olmasın); grafik sağ tık
+  menüsünden açılabilir. Panel yüksekliği dinamik: açık panel başına 32
+  birim `(424/446) + 32*n` — haber rayının WIDTH deseninin HEIGHT hali.
+  Etkinleştirince `_apply_news_size` + `reposition` + `render` zinciri
+  (`_toggle_osc`) çalışır.
+- Osilatör bandı grafiğin altına oturur (RSI 218–244, MACD 250–276); alttaki
+  tüm satırlar (divider, pair satırları, range barlar, meta, tech strip,
+  korelasyon) ve hover okuma çubuğu `ody` kadar kayar. Yeni dikey ofset
+  eklerken grafiğin altındaysa `ody` eklemeyi unutma.
+- `macd_lines()` (line, signal, hist) seri üçlüsünü döndürür; `macd_series`
+  onun hist kısmıdır. Seriler kapanışın sonuyla sağa hizalanır; grafikte
+  x ofseti `n - len(seri)` ile hesaplanır.
+- 5 dk'lık intraday veriyle MACD line ilk ~26 bar warmup'tır — panelin sol
+  kısmı yatay görünür; bu veri sınırıdır, hata değil.
+
+### Osilatör inceleme düzeltmeleri (2026-12-15, kod review turu)
+
+- **Tam seri üzerinden hesap:** Osilatör panelleri göstergeyi artık zoom/
+  downsample öncesi tam kapanış serisinden hesaplar. `_draw_chart` her çizim
+  noktasının zoom-öncesi indeksini `src_idx` olarak `_plot`'a yazar (çizgi
+  modda `first+i`; mum modunda kovanın son barı `first+b-1`,
+  `downsample_ohlc_with_times` ile aynı kova mantığı). `_draw_oscillators`
+  tam seriden RSI/MACD hesaplayıp görünen noktaları bu eşlemeyle örnekler —
+  zoom seviyesi gösterge değerini değiştirmez, kısa zoomlarda MACD kaybolmaz.
+  Seri None içeriyorsa hizalama güvenli olmadığı için paneller çizilmez.
+- **MACD ölçek tutarlılığı:** Histogram çubukları 2x güçlendirmeyle çizilir
+  ve `peak` hesabı aynı güçlendirmeyi içerir; önceki kod peak'i 2x ile şişirip
+  çubuğu 1x çizdiği için histogram yarım ölçekte kalıyordu.
+- **Hover çakışması:** Osilatörler açıkken (`ody > 0`) hover okuma çubuğu
+  panellerin üzerine biniyordu. Bu durumda eksen-etiket bandı (hover'da zaten
+  gizlenen) kompakt tek satırlık okumaya dönüşür: zaman solda, fiyat ortada,
+  yüzde sağda. Osilatör kapalıyken özgün 20px bar korunur.
+- **Şerit taşma koruması:** `_tech_strip` VWAP/ATR metinlerini çizmeden önce
+  `font_pct.measure` ile panel sınırına sığmayı denetler; sığmayan segment
+  atlanır (dar 300px panelde ATR taşabiliyordu).
+- `widget_features` hijyeni: `rsi_series` docstring'i gerçek uzunlukla
+  (`len - period`) uyumlu; `period <= 0` boş seri döner (ZeroDivisionError
+  yok); skaler `macd()` artık `macd_lines()`'i çağırır (tek hesap noktası);
+  `volume_spike`'ın hiç kullanılmayan `mult` parametresi kaldırıldı — eşik
+  kararı çağıranlarda (`stock_widget`, `portfolio_logic`).
+
+### İnceleme tamamlama düzeltmeleri (2026-12-16)
+
+- **Kısa zoom osilatör düzeltmesi:** `_draw_oscillators` içindeki `p["n"] < 20`
+  eşiği `p["n"] < 2` yapıldı; böylece 20 barın altına zoomlandığında tam
+  seriden hesaplanan RSI/MACD panelleri kaybolmuyor. `src_closes` için
+  `math.isfinite` denetimi eklendi.
+- **Hover eksen bandı konumu:** Osilatörler açıkken (`ody > 0`) kompakt hover
+  okuması gerçek eksen-etiket bandına (`s(210)`, `sy2=202..osc=218`) taşındı ve
+  `mono 8 bold` ile sığdırıldı.
+- **Yatay seri RSI:** `rsi_series()` içinde `avg_gain == 0 and avg_loss == 0`
+  durumu 100.0 (aşırı alım) yerine nötr `50.0` döndürür.
+- **i18n:** `i18n.py`'ye `"RSI paneli"` → `"RSI panel"` ve `"MACD paneli"` →
+  `"MACD panel"` eklendi.
+- **Haber rayı yerleşimi (`detail_news_ui.py`):** `HABERLER` sayacı başlık
+  `bbox`'ına göre konumlanıyor (`HABERLER5` çakışması giderildi); her kartın
+  `bg`/`accent` yüksekliği ve sonraki `y` ofseti `meta` metninin gerçek
+  `bbox`'ından hesaplanıyor (alt satır kırpılması giderildi).
+- **Depo hijyeni:** Değişen metin dosyaları LF'ye çekildi; geçici `pip-*`
+  klasörleri ve `nul` temizlendi; `docs/ekran-*.png` güncel varsayılan
+  görünümle yeniden üretildi.
+
+### Grafik üstü görsel paket (2026-12-16)
+
+- **VWAP eğrisi (1G, varsayılan kapalı):** `widget_features.vwap_series()`
+  eklendi (`vwap()` tek kaynak üzerinden onu kullanır). Grafik sağ tık
+  menüsündeki **VWAP** anahtarı (`vwap_var=False`) 1G'de tam seriden hesaplanıp
+  `src_idx` ile örneklenen kümülatif VWAP çizgisini çizer (çizgi/mum ve log
+  ölçek uyumlu).
+- **Seans bantları (ABD 1G, varsayılan kapalı):** `widget_features.us_session_spans()`
+  `market_time.market_phase` üzerinden erken kapanış dahil PÖ/PS aralıklarını
+  çıkarır. **Seans bantları** anahtarı (`session_bands_var=False`) grafik
+  arkasına yumuşak PÖ/PS gölgelendirme ekler (`PIL` RGBA şeffaf olduğu için
+  çizgi/mum gerisinde kalır).
+- **Konum çubuğu tikleri:** `_range_bar(..., ticks=...)` ile `Gün aralığı`
+  çubuğunda açılış + önceki kapanış, `52 hafta` çubuğunda portföy maliyet +
+  hedef için dikey tik çizilir.
+- **Mum modu & aralık dışı pozisyon çizgileri:** Önceki kapanış çizgisi ve tam
+  seriden hesaplanan `SMA 20` artık mum modunda da çizilir. `_draw_position_lines`
+  grafik aralığı dışındaki `hedef`/`maliyet` seviyelerini sağ kenarda istifli
+  `↑`/`↓` oklarla gösterir (`i18n.py` çeviri kuralları eklendi).
+
+### Cyberpunk tema seçenekleri (2026-12-16)
+
+- `stock_widget.py` `PALETTES`/`THEME_LABEL`/`THEME_ORDER` içine dört cyberpunk
+  teması eklendi: **Neon** (`neon`, gece moru + neon macenta/camgöbeği/sarı),
+  **Siber** (`siber`, derin karbon + elektrik camgöbeği/altın), **Synth**
+  (`synth`, outrun mor + gün batımı turuncusu) ve **Blade** (`blade`, siyah +
+  turuncu/kehribar). Tüm vurgular beyaz düğme metniyle yüksek kontrastlıdır;
+  `i18n.py`'ye `"Neon"`, `"Siber"` (`Cyber`), `"Synth"`, `"Blade"` eklendi.
+- `dialogs.py` Ayarlar → Görünüm → Tema seçicisi 2 satıra (üst satır 5 klasik,
+  alt satır 4 cyberpunk; `cols=5`) ve her tema için aksan renk örneği noktasına
+  (`swatches`) geçirildi; 9 tema tüm DPI ölçeklerinde taşmadan sığar.
+- `widget_features.SYMBOL_COLOR_PALETTE` ve `menus.py` `Satır rengi` paleti
+  daha canlı, yüksek doygunluklu tonlara güncellendi (`#0095ff`, `#ffbe0b`,
+  `#b44cff`, `#00e8c6`, `#ff2a7a`, `#22f06a`).
+- **Test veri izolasyonu (`tests/__init__.py`, `tests/test_ui_smoke.py`):**
+  `test_ui_smoke.py` `SW_DATA_DIR` / `sw.CONFIG_FILE` yalıtımı olmadan çalıştığı
+  için `set_theme()` çağrısı gerçek `%APPDATA%\StockWidget\config.json`
+  dosyasına `AAPL/MSFT/NVDA` yazmıştı. `tests/__init__.py` import öncesi geçici
+  `SW_DATA_DIR` tanımlar (`atexit` temizli) ve `UiSmokeTest.setUp` her testte
+  tüm `sw.*_FILE`/`DATA_DIR` yollarını taze temp dizine yönlendirir.

@@ -157,6 +157,11 @@ class DetailPanel:
         self.compare_sym_var = tk.StringVar(self.win, value="")
         self.log_var = tk.BooleanVar(self.win, value=False)
         self.sma_var = tk.BooleanVar(self.win, value=False)
+        self.vwap_var = tk.BooleanVar(self.win, value=False)
+        self.session_bands_var = tk.BooleanVar(self.win, value=False)
+        self.osc_rsi_var = tk.BooleanVar(self.win, value=False)
+        self.osc_macd_var = tk.BooleanVar(self.win, value=False)
+        self._ody = 0.0
         self.bench: dict[str, Any] = {}
         self.bench_ts: dict[str, Any] = {}
         self.bench_loading: str | None = None
@@ -379,10 +384,27 @@ class DetailPanel:
             and not getattr(self, "news_collapsed", False)
         )
 
+    def _osc_count(self) -> int:
+        n = 0
+        for var in (getattr(self, "osc_rsi_var", None), getattr(self, "osc_macd_var", None)):
+            try:
+                if var is not None and var.get():
+                    n += 1
+            except tk.TclError:
+                pass
+        return n
+
     def _apply_news_size(self) -> None:
         show = self._show_news()
         self.WIDTH = 640 if show else 300
-        self.HEIGHT = 446 if show else 424
+        self.HEIGHT = (446 if show else 424) + 32 * self._osc_count()
+
+    def _toggle_osc(self) -> None:
+        if self._closed:
+            return
+        self._apply_news_size()
+        self.reposition()
+        self.render()
 
     def _toggle_news_collapsed(self) -> None:
         if self._closed or not self.has_news:
@@ -592,6 +614,41 @@ class DetailPanel:
             else _swm().FG
         )
 
+        lbl = self._hover_label(idx)
+        price_txt = fmt_money(price, p.get("cur"))
+        if self._ody:
+            # Osilatör panelleri açıkken sabit bar panellerin üzerine binerdi;
+            # eksen-etiket bandı (sy2=202..osc=218, hover'da gizli) kompakt
+            # okumaya dönüşür.
+            mid = s(210)
+            c.create_text(
+                x1 + s(4),
+                mid,
+                text=lbl,
+                anchor="w",
+                fill=_swm().MUTED,
+                font=("Segoe UI", 7),
+                tags=("chov",),
+            )
+            pct_txt = "%+.2f%%" % pct if pct is not None else ""
+            c.create_text(
+                x2 - s(4),
+                mid,
+                text=pct_txt,
+                anchor="e",
+                fill=tcol,
+                font=("Segoe UI", 7, "bold"),
+                tags=("chov",),
+            )
+            c.create_text(
+                (x1 + x2) / 2.0,
+                mid,
+                text=price_txt,
+                fill=_swm().FG,
+                font=(self.app.mono, 8, "bold"),
+                tags=("chov",),
+            )
+            return
         # grafiğin altında belirgin okuma çubuğu
         by1, by2 = s(205), s(225)
         mid = (by1 + by2) / 2.0
@@ -606,7 +663,6 @@ class DetailPanel:
             outline=_swm().DIVIDER,
             tags=("chov",),
         )
-        lbl = self._hover_label(idx)
         c.create_text(
             x1 + s(10),
             mid,
@@ -616,7 +672,6 @@ class DetailPanel:
             font=("Segoe UI", 7),
             tags=("chov",),
         )
-        price_txt = fmt_money(price, p.get("cur"))
         if pct is not None:
             pct_txt = "%+.2f%%" % pct
             pw = self.app.font_pct.measure(pct_txt) + s(14)
@@ -821,7 +876,17 @@ class DetailPanel:
 
             # ---------- drawing ----------
 
-    def _range_bar(self, x1: float, x2: float, y: float, lo: float | None, hi: float | None, value: float | None, col: str) -> None:
+    def _range_bar(
+        self,
+        x1: float,
+        x2: float,
+        y: float,
+        lo: float | None,
+        hi: float | None,
+        value: float | None,
+        col: str,
+        ticks: Any = None,
+    ) -> None:
         s = self.s
         h = s(5)
         _swm().round_rect(self.canvas, x1, y, x2, y + h, h // 2, fill=_swm().TRACK)
@@ -831,9 +896,111 @@ class DetailPanel:
         fx = x1 + (x2 - x1) * (v - lo) / (hi - lo)
         if fx - x1 > s(2):
             _swm().round_rect(self.canvas, x1, y, fx, y + h, h // 2, fill=col)
+        tick_w = max(1, int(round(self.app.S)))
+        for raw_val, tcol in (ticks or ()):
+            tv = _to_float(raw_val)
+            if tv is None or not (lo <= tv <= hi):
+                continue
+            tx = x1 + (x2 - x1) * (tv - lo) / (hi - lo)
+            self.canvas.create_line(
+                tx,
+                y - s(1.5),
+                tx,
+                y + h + s(1.5),
+                fill=tcol,
+                width=tick_w,
+                tags=("rangetick",),
+            )
         self.canvas.create_oval(
             fx - s(3), y - s(2), fx + s(3), y + h + s(2), fill=_swm().FG, outline=""
         )
+
+    def _tech_strip(self, x1: float, x2: float, y: float, info: Any, price: float | None) -> None:
+        """RSI gauge + MACD mini histogram + VWAP/ATR tek satırda görsel şerit."""
+        c, s = self.canvas, self.s
+        font7 = ("Segoe UI", 7)
+        spark = info.get("spark")
+        x = x1
+        center = y + s(4)
+
+        r = widget_features.rsi(spark)
+        if r is not None:
+            c.create_text(x, y, text="RSI", anchor="w", fill=_swm().DIM, font=font7)
+            x += s(20)
+            bw, bh = s(40), s(5)
+            ytop = center - bh / 2.0
+            zone_l = x + bw * 0.30
+            zone_r = x + bw * 0.70
+            # 0-30 aşırı satım, 70-100 aşırı alım; orta bant nötr
+            c.create_rectangle(x, ytop, zone_l, ytop + bh, fill=_swm().GREEN_DIM, outline="")
+            c.create_rectangle(zone_l, ytop, zone_r, ytop + bh, fill=_swm().TRACK, outline="")
+            c.create_rectangle(zone_r, ytop, x + bw, ytop + bh, fill=_swm().RED_DIM, outline="")
+            if r <= 30:
+                ncol = _swm().GREEN
+            elif r >= 70:
+                ncol = _swm().RED
+            else:
+                ncol = _swm().FG
+            nx = x + bw * min(100.0, max(0.0, r)) / 100.0
+            c.create_line(nx, ytop - s(1), nx, ytop + bh + s(1), fill=ncol, width=2)
+            c.create_text(
+                x + bw + s(4), y, text="%.0f" % r, anchor="w", fill=ncol, font=font7
+            )
+            x += bw + s(26)
+
+        hist = widget_features.macd_series(spark)
+        if hist:
+            c.create_text(x, y, text="MACD", anchor="w", fill=_swm().DIM, font=font7)
+            x += s(32)
+            tail = hist[-16:]
+            bw = s(2)
+            gap = 1.0
+            hw = len(tail) * (bw + gap)
+            hh = s(11)
+            ymid = center
+            peak = max((abs(v) for v in tail), default=0.0) or 1.0
+            c.create_line(x, ymid, x + hw, ymid, fill=_swm().DIVIDER)
+            bx = x
+            for i, val in enumerate(tail):
+                mag = abs(val) / peak * (hh / 2.0)
+                col = _swm().GREEN if val >= 0 else _swm().RED
+                ytop = ymid - mag if val >= 0 else ymid
+                ybot = ymid if val >= 0 else ymid + mag
+                c.create_rectangle(bx, ytop, bx + bw, ybot, fill=col, outline="")
+                if i == len(tail) - 1:
+                    # son bar çerçeveli: güncel histogram değeri belirgin
+                    c.create_rectangle(bx - 1, ytop - 1, bx + bw + 1, ybot + 1, outline=col)
+                bx += bw + gap
+            last = hist[-1]
+            ncol = _swm().GREEN if last >= 0 else _swm().RED
+            c.create_text(
+                x + hw + s(4), y, text="%+.2f" % last, anchor="w", fill=ncol, font=font7
+            )
+            x += hw + s(38)
+
+        def fits(cx: float, text: str) -> bool:
+            """Metin panel sınırını aşmadan çizilebilir mi (güvenli üstten ölçüm)."""
+            return cx + self.app.font_pct.measure(text) <= x2 - s(2)
+
+        vwap = widget_features.vwap(info.get("spark_ohlc"), info.get("spark_volumes"))
+        ref = price if price is not None else info.get("price")
+        if vwap and ref:
+            dev = (ref / vwap - 1.0) * 100.0
+            col = _swm().GREEN if dev >= 0 else _swm().RED
+            arrow = "▲" if dev >= 0 else "▼"
+            vtxt = "VWAP %s%.1f%%" % (arrow, abs(dev))
+            if fits(x, vtxt):
+                c.create_text(
+                    x, y, text=vtxt, anchor="w",
+                    fill=col, font=font7,
+                )
+            x += s(64)
+
+        atr = widget_features.atr(info.get("spark_ohlc"))
+        if atr is not None:
+            atxt = "ATR %.2f" % atr
+            if fits(x, atxt):
+                c.create_text(x, y, text=atxt, anchor="w", fill=_swm().DIM, font=font7)
 
     def _draw_tabs(self, pad: float, y1: float, y2: float) -> None:
         c, s = self.canvas, self.s
@@ -906,11 +1073,16 @@ class DetailPanel:
                 font=("Segoe UI", 8),
             )
             return
+        full_spark = spark
+        full_ohlc = ohlc
+        full_vols = vols
+        src_first = 0
         zoom = self.zoom.get(self.tf)
         if zoom and len(spark) > 3:
             bounds = zoom_bounds(len(spark), zoom[0], zoom[1])
             if bounds:
                 first, last = bounds
+                src_first = first
                 spark = spark[first : last + 1]
                 stamps = stamps[first : last + 1] if stamps else stamps
                 vols = vols[first : last + 1] if vols else vols
@@ -918,14 +1090,28 @@ class DetailPanel:
         prev = reference_close(info, self.app.cfg.get("extended_hours", True))
         candle = self.mode == "candle" and len(ohlc) > 1
         log = bool(self.log_var.get()) and spark and all(v and v > 0 for v in spark)
+        max_candles = 70
         if candle:
-            candles, plot_stamps = downsample_ohlc_with_times(ohlc, stamps, 70)
+            zn = len(ohlc)
+            candles, plot_stamps = downsample_ohlc_with_times(ohlc, stamps, max_candles)
             plot_spark = [x[3] for x in candles]
             raw_lo = min(x[2] for x in candles)
             raw_hi = max(x[1] for x in candles)
+            # Her mumun kapanışının zoom-öncesi serideki indeksi; osilatör
+            # panelleri göstergeyi tam seriden hesaplayıp bu eşlemeyle örnekler.
+            if zn <= max_candles:
+                src_idx = [src_first + i for i in range(len(candles))]
+            else:
+                src_idx = []
+                for k in range(max_candles):
+                    a = int(k * zn / float(max_candles))
+                    b = int((k + 1) * zn / float(max_candles))
+                    if a < b:
+                        src_idx.append(src_first + b - 1)
         else:
             candles = None
             plot_spark, plot_stamps = spark, stamps
+            src_idx = [src_first + i for i in range(len(plot_spark))]
             values = list(spark) + ([prev] if self.tf == "1D" and prev else [])
             if log:
                 values = [v for v in values if v and v > 0]
@@ -947,6 +1133,8 @@ class DetailPanel:
 
         rng = (hi_t - lo_t) or 1.0
         n = len(plot_spark)
+        if self.session_bands_var.get() and self.tf == "1D":
+            self._draw_session_bands(pad, x2, y1, y2, info, plot_stamps, n)
         if PIL_AVAILABLE and not log:
             if candle:
                 img = _swm().render_candles(
@@ -1028,9 +1216,23 @@ class DetailPanel:
             "col": col,
             "candle": candle,
             "cur": info.get("currency") or "USD",
+            "src_closes": full_spark,
+            "src_ohlc": full_ohlc,
+            "src_vols": full_vols,
+            "src_idx": src_idx,
         }
-        if self.sma_var.get() and not candle:
+        if self.tf == "1D" and prev and candle and (not log or prev > 0):
+            if raw_lo <= prev <= raw_hi:
+                pl = self._chart_y(prev)
+                if pl is not None:
+                    c.create_line(
+                        pad, pl, x2, pl,
+                        fill=_swm().DIM, dash=(2, 3), tags=("prevclose",),
+                    )
+        if self.sma_var.get():
             self._draw_sma(pad, x2, y1, y2)
+        if self.vwap_var.get() and self.tf == "1D":
+            self._draw_vwap(pad, x2, y1, y2)
         if self.compare_var.get():
             self._ensure_bench()
             self._draw_benchmark(pad, x2, y1, y2)
@@ -1038,19 +1240,209 @@ class DetailPanel:
         self._draw_position_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
         self._draw_alarm_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
 
-    def _draw_sma(self, pad: float, x2: float, y1: float, y2: float) -> None:
-        """SMA(20) çizgisi; log ölçekte de çalışır."""
+    def _draw_oscillators(self, pad: float, x2: float, y0: float) -> None:
+        """RSI ve MACD osilatör alt panelleri; fiyat grafiğiyle x-hizalı.
+
+        Göstergeler zoom/downsample öncesi tam kapanış serisi (`src_closes`)
+        üzerinden hesaplanır; yalnızca görünen noktalar `src_idx` eşlemesiyle
+        örneklenip çizilir. Böylece zoom seviyesi gösterge değerini değiştirmez
+        ve kısa zoomlarda MACD yok olmaz.
+        """
         p = self._plot
-        if not p or p["n"] < 20:
+        if not p or p["n"] < 2:
             return
-        values = sma(p["spark"], 20)
+        c, s = self.canvas, self.s
+        n = p["n"]
+        src_closes = p.get("src_closes") or []
+        src_idx = p.get("src_idx") or []
+        if len(src_idx) != n or any(
+            not isinstance(v, (int, float)) or not math.isfinite(v)
+            for v in src_closes
+        ):
+            return
+        closes = list(src_closes)
+        step = (x2 - pad) / float(max(1, n - 1))
+        h = s(26)
+        y = float(y0)
+        font6 = ("Segoe UI", 6)
+        rsi_period = 14
+
+        def xat(i: int) -> float:
+            return pad + step * i
+
+        if self.osc_rsi_var.get():
+            series = widget_features.rsi_series(closes, rsi_period)
+            c.create_rectangle(pad, y, x2, y + h, fill=_swm().RAISED, outline=_swm().DIVIDER)
+            c.create_text(pad + s(3), y + h - s(1), text="RSI", anchor="sw", fill=_swm().DIM, font=font6)
+
+            def rsi_y(v: float) -> float:
+                return y + h - min(100.0, max(0.0, v)) / 100.0 * h
+
+            for level in (70.0, 30.0):
+                ly = rsi_y(level)
+                c.create_line(pad, ly, x2, ly, fill=_swm().DIM, dash=(2, 3))
+            if series:
+                pts: list[float] = []
+                cur = None
+                for i in range(n):
+                    si = src_idx[i] - rsi_period
+                    if 0 <= si < len(series):
+                        pts.extend((xat(i), rsi_y(series[si])))
+                        if i == n - 1:
+                            cur = series[si]
+                if len(pts) >= 4:
+                    c.create_line(*cast(Any, pts), fill=_swm().ACCENT, width=max(1, int(round(self.app.S))))
+                if cur is not None:
+                    ncol = _swm().GREEN if cur <= 30 else _swm().RED if cur >= 70 else _swm().FG
+                    c.create_text(x2 + s(4), y + h / 2.0, text="%.0f" % cur, anchor="w", fill=ncol, font=("Segoe UI", 6, "bold"))
+            y += h + s(6)
+
+        if self.osc_macd_var.get():
+            line, signal, hist = widget_features.macd_lines(closes)
+            c.create_rectangle(pad, y, x2, y + h, fill=_swm().RAISED, outline=_swm().DIVIDER)
+            c.create_text(pad + s(3), y + h - s(1), text="MACD", anchor="sw", fill=_swm().DIM, font=font6)
+            mid = y + h / 2.0
+            c.create_line(pad, mid, x2, mid, fill=_swm().DIM, dash=(1, 3))
+            if line and len(line) == len(closes):
+                vis_line = [line[src_idx[i]] for i in range(n)]
+                vis_sig = [signal[src_idx[i]] for i in range(n)]
+                vis_hist = [hist[src_idx[i]] for i in range(n)]
+                # Histogram çubukları 2x güçlendirilir; peak hesabı da aynı
+                # güçlendirmeyle yapılır ki ölçek tutarlı kalsın.
+                peak = max(
+                    [abs(v) for v in vis_line]
+                    + [abs(v) for v in vis_sig]
+                    + [abs(v) * 2 for v in vis_hist]
+                ) or 1.0
+
+                def macd_y(v: float) -> float:
+                    return mid - v / peak * (h / 2.0 - s(1))
+
+                bw = max(1.0, step * 0.55)
+                for i, val in enumerate(vis_hist):
+                    bx = xat(i)
+                    col = _swm().GREEN if val >= 0 else _swm().RED
+                    yv = macd_y(val * 2)
+                    c.create_rectangle(bx - bw / 2.0, min(yv, mid), bx + bw / 2.0, max(yv, mid), fill=col, outline="")
+                for series, colr, is_signal in ((vis_line, _swm().FG, False), (vis_sig, _swm().AMBER, True)):
+                    pts2: list[float] = []
+                    for i, val in enumerate(series):
+                        pts2.extend((xat(i), macd_y(val)))
+                    if len(pts2) >= 4:
+                        kw: dict[str, Any] = {"dash": (3, 2)} if is_signal else {}
+                        c.create_line(*cast(Any, pts2), fill=colr, width=max(1, int(round(self.app.S))), **kw)
+                last = vis_hist[-1]
+                ncol = _swm().GREEN if last >= 0 else _swm().RED
+                c.create_text(x2 + s(4), mid, text="%+.2f" % last, anchor="w", fill=ncol, font=("Segoe UI", 6, "bold"))
+
+    def _draw_session_bands(
+        self,
+        pad: float,
+        x2: float,
+        y1: float,
+        y2: float,
+        info: dict[str, Any],
+        stamps: Any,
+        n: int,
+    ) -> None:
+        """ABD 1G grafiğinde piyasa öncesi/sonrası arka plan bantları."""
+        if n < 2 or not stamps or exchange_profile(info, self.symbol) != "us":
+            return
+        spans = widget_features.us_session_spans(stamps[:n])
+        if not spans:
+            return
+        c, s = self.canvas, self.s
+        step = (x2 - pad) / float(max(1, n - 1))
+        pre_fill = _swm().blend_color(_swm().AMBER, _swm().CARD, 0.88)
+        post_fill = _swm().blend_color(_swm().ACCENT, _swm().CARD, 0.88)
+        for phase, start_i, end_i in spans:
+            bx1 = max(pad, pad + (start_i - 0.5) * step)
+            bx2 = min(x2, pad + (end_i + 0.5) * step)
+            if bx2 <= bx1:
+                continue
+            fill = pre_fill if phase == "pre" else post_fill
+            c.create_rectangle(
+                bx1, y1, bx2, y2, fill=fill, outline="", tags=("sessionband",)
+            )
+            if bx2 - bx1 >= s(16):
+                c.create_text(
+                    bx1 + s(3),
+                    y2 - s(2),
+                    text=SESSION_LABEL.get(phase, phase.upper()),
+                    anchor="sw",
+                    fill=_swm().DIM,
+                    font=("Segoe UI", 6),
+                    tags=("sessionband",),
+                )
+
+    def _draw_vwap(self, pad: float, x2: float, y1: float, y2: float) -> None:
+        """Gün içi kümülatif VWAP eğrisi; tam seriden hesaplanıp zoom'a örneklenir."""
+        p = self._plot
+        if not p or p["n"] < 2:
+            return
+        src_ohlc = p.get("src_ohlc") or []
+        src_vols = p.get("src_vols") or []
+        src_idx = p.get("src_idx") or []
+        n = p["n"]
+        if not src_ohlc or len(src_idx) != n:
+            return
+        series = widget_features.vwap_series(src_ohlc, src_vols)
+        if not series:
+            return
+        step = (x2 - pad) / float(max(1, n - 1))
         points: list[float] = []
-        step = (x2 - pad) / float(max(1, p["n"] - 1))
-        for index, value in enumerate(values):
+        for i in range(n):
+            si = src_idx[i]
+            if not (0 <= si < len(series)):
+                continue
+            val = series[si]
+            if val is None:
+                continue
+            y = self._chart_y(val)
+            if y is None or not (y1 <= y <= y2):
+                continue
+            points.extend((pad + step * i, y))
+        if len(points) >= 4:
+            self.canvas.create_line(
+                *points,
+                fill=_swm().AMBER,
+                width=max(1, int(round(self.app.S))),
+                dash=(3, 2),
+                tags=("vwapline",),
+            )
+            lbl_x = pad + self.s(36 if self.sma_var.get() else 2)
+            self.canvas.create_text(
+                lbl_x,
+                y1 + self.s(4),
+                text="VWAP",
+                anchor="w",
+                fill=_swm().AMBER,
+                font=("Segoe UI", 6, "bold"),
+                tags=("vwapline",),
+            )
+
+    def _draw_sma(self, pad: float, x2: float, y1: float, y2: float) -> None:
+        """SMA(20) çizgisi; çizgi/mum ve log ölçekte tam seriden hesaplanır."""
+        p = self._plot
+        if not p or p["n"] < 2:
+            return
+        n = p["n"]
+        src_closes = p.get("src_closes") or p["spark"]
+        src_idx = p.get("src_idx") or list(range(n))
+        if len(src_closes) < 20 or len(src_idx) != n:
+            return
+        full_sma = sma(src_closes, 20)
+        points: list[float] = []
+        step = (x2 - pad) / float(max(1, n - 1))
+        for index in range(n):
+            si = src_idx[index]
+            if not (0 <= si < len(full_sma)):
+                continue
+            value = full_sma[si]
             if value is None:
                 continue
             y = self._chart_y(value)
-            if y is None:
+            if y is None or not (y1 <= y <= y2):
                 continue
             points.extend((pad + step * index, y))
         if len(points) >= 4:
@@ -1059,6 +1451,7 @@ class DetailPanel:
                 fill=_swm().ACCENT_HOVER,
                 width=max(1, int(round(self.app.S))),
                 dash=(4, 2),
+                tags=("smaline",),
             )
             self.canvas.create_text(
                 pad + self.s(2),
@@ -1067,6 +1460,7 @@ class DetailPanel:
                 anchor="w",
                 fill=_swm().ACCENT_HOVER,
                 font=("Segoe UI", 6, "bold"),
+                tags=("smaline",),
             )
 
     def _draw_benchmark(self, pad: float, x2: float, y1: float, y2: float) -> None:
@@ -1219,6 +1613,18 @@ class DetailPanel:
             label="Log ölçek", variable=self.log_var, command=self._toggle_log
         )
         menu.add_checkbutton(label="SMA 20", variable=self.sma_var, command=self.render)
+        menu.add_checkbutton(label="VWAP", variable=self.vwap_var, command=self.render)
+        menu.add_checkbutton(
+            label="Seans bantları",
+            variable=self.session_bands_var,
+            command=self.render,
+        )
+        menu.add_checkbutton(
+            label="RSI paneli", variable=self.osc_rsi_var, command=self._toggle_osc
+        )
+        menu.add_checkbutton(
+            label="MACD paneli", variable=self.osc_macd_var, command=self._toggle_osc
+        )
         menu.add_checkbutton(
             label="Endeksle karşılaştır (%s)" % self._benchmark_symbol(),
             variable=self.compare_var,
@@ -1445,22 +1851,51 @@ class DetailPanel:
             )
 
     def _draw_position_lines(self, info: dict[str, Any], lo: float, hi: float, rng: float, pad: float, x2: float, y1: float, y2: float) -> None:
-        """Portföyde hedef ve ortalama maliyet varsa grafikte çizgi göster."""
+        """Portföyde hedef ve ortalama maliyet varsa grafikte çizgi (dışındaysa ok) göster."""
         rec = (self.app.cfg.get("positions") or {}).get(self.symbol) or {}
+        cur = info.get("currency") or "USD"
         p = getattr(self, "_plot", None)
         raw_lo = p.get("raw_lo", lo) if p else lo
         raw_hi = p.get("raw_hi", hi) if p else hi
+        top_slot = 1 if self.compare_var.get() else 0
+        bot_slot = 0
         for key, label, color in (
             ("target", "hedef", _swm().ACCENT),
             ("avg", "maliyet", _swm().DIM),
         ):
             value = _to_float(rec.get(key))
-            if value is None or not (raw_lo <= value <= raw_hi) or raw_hi <= raw_lo:
+            if value is None or raw_hi <= raw_lo:
+                continue
+            if value > raw_hi:
+                self.canvas.create_text(
+                    x2 - self.s(2),
+                    y1 + self.s(4 + top_slot * 9),
+                    text="↑ %s %s" % (label, fmt_money(value, cur)),
+                    anchor="e",
+                    fill=color,
+                    font=("Segoe UI", 6, "bold"),
+                    tags=("posline",),
+                )
+                top_slot += 1
+                continue
+            if value < raw_lo:
+                self.canvas.create_text(
+                    x2 - self.s(2),
+                    y2 - self.s(4 + bot_slot * 9),
+                    text="↓ %s %s" % (label, fmt_money(value, cur)),
+                    anchor="e",
+                    fill=color,
+                    font=("Segoe UI", 6, "bold"),
+                    tags=("posline",),
+                )
+                bot_slot += 1
                 continue
             y = self._chart_y(value)
             if y is None:
                 y = y2 - (value - raw_lo) / ((raw_hi - raw_lo) or 1.0) * (y2 - y1)
-            self.canvas.create_line(pad, y, x2, y, fill=color, dash=(3, 4))
+            self.canvas.create_line(
+                pad, y, x2, y, fill=color, dash=(3, 4), tags=("posline",)
+            )
             self.canvas.create_text(
                 pad + self.s(2),
                 y - self.s(4),
@@ -1468,6 +1903,7 @@ class DetailPanel:
                 anchor="w",
                 fill=color,
                 font=("Segoe UI", 6),
+                tags=("posline",),
             )
 
     def _draw_mode_btn(self, x2: float, y1: float, y2: float) -> None:
@@ -1712,6 +2148,10 @@ class DetailPanel:
             )
         self._draw_chart(pad, chart_x2, sy1, sy2, info, chart_col)
         self._draw_axis(chart_x2, x2, sy1, sy2)
+        ody = float(s(32) * self._osc_count())
+        self._ody = ody
+        if ody:
+            self._draw_oscillators(pad, chart_x2, s(218))
 
         # eksen etiketleri
         stamps = (self._plot or {}).get("stamps") or data["times"]
@@ -1749,7 +2189,7 @@ class DetailPanel:
             tags=("axislbl",),
         )
 
-        c.create_line(pad, s(226), x2, s(226), fill=_swm().DIVIDER)
+        c.create_line(pad, s(226) + ody, x2, s(226) + ody, fill=_swm().DIVIDER)
 
         def pair(y: float, label: str, value: Any, vcol: Any=_swm().FG) -> None:
             c.create_text(
@@ -1760,8 +2200,11 @@ class DetailPanel:
             )
 
         day_lo, day_hi = info.get("day_low"), info.get("day_high")
+        prev_val = previous_close_value(
+            info, self.app.cfg.get("extended_hours", True)
+        )
         pair(
-            s(243),
+            s(243) + ody,
             "Gün aralığı",
             (
                 "{:.2f} – {:.2f}".format(day_lo, day_hi)
@@ -1769,20 +2212,27 @@ class DetailPanel:
                 else "—"
             ),
         )
-        self._range_bar(pad, x2, s(252), day_lo, day_hi, price, col)
-        pair(s(274), "Açılış", fmt_money(info.get("open"), cur))
-        pair(
-            s(296),
-            "Önceki kapanış",
-            fmt_money(
-                previous_close_value(info, self.app.cfg.get("extended_hours", True)),
-                cur,
-            ),
+        self._range_bar(
+            pad,
+            x2,
+            s(252) + ody,
+            day_lo,
+            day_hi,
+            price,
+            col,
+            ticks=((info.get("open"), _swm().MUTED), (prev_val, _swm().AMBER)),
         )
-        pair(s(318), "Hacim", fmt_volume(info.get("volume")))
-        lo52, hi52 = info.get("low_52w"), info.get("high_52w")
+        pair(s(274) + ody, "Açılış", fmt_money(info.get("open"), cur))
         pair(
-            s(340),
+            s(296) + ody,
+            "Önceki kapanış",
+            fmt_money(prev_val, cur),
+        )
+        pair(s(318) + ody, "Hacim", fmt_volume(info.get("volume")))
+        lo52, hi52 = info.get("low_52w"), info.get("high_52w")
+        pos_rec = (self.app.cfg.get("positions") or {}).get(self.symbol) or {}
+        pair(
+            s(340) + ody,
             "52 hafta",
             (
                 "{:.2f} – {:.2f}".format(lo52, hi52)
@@ -1790,9 +2240,18 @@ class DetailPanel:
                 else "—"
             ),
         )
-        self._range_bar(pad, x2, s(349), lo52, hi52, price, _swm().ACCENT)
+        self._range_bar(
+            pad,
+            x2,
+            s(349) + ody,
+            lo52,
+            hi52,
+            price,
+            _swm().ACCENT,
+            ticks=((pos_rec.get("avg"), _swm().MUTED), (pos_rec.get("target"), _swm().AMBER)),
+        )
 
-        c.create_line(pad, s(366), x2, s(366), fill=_swm().DIVIDER)
+        c.create_line(pad, s(366) + ody, x2, s(366) + ody, fill=_swm().DIVIDER)
         state = _swm().MARKET_STATE_LABEL.get(
             (info.get("market_state") or "").upper(), ""
         )
@@ -1809,7 +2268,7 @@ class DetailPanel:
         )
         c.create_text(
             pad,
-            s(381),
+            s(381) + ody,
             text=meta_txt or "—",
             anchor="w",
             fill=_swm().DIM,
@@ -1830,22 +2289,13 @@ class DetailPanel:
             right_txt = datetime.datetime.now().strftime("%H:%M")
         c.create_text(
             x2,
-            s(381),
+            s(381) + ody,
             text=right_txt,
             anchor="e",
             fill=_swm().DIM,
             font=("Segoe UI", 7),
         )
-        tech = widget_features.technical_summary(info)
-        if tech:
-            c.create_text(
-                pad,
-                s(399),
-                text=tech,
-                anchor="w",
-                fill=_swm().DIM,
-                font=("Segoe UI", 7),
-            )
+        self._tech_strip(pad, x2, s(399) + ody, info, price)
         view = list(getattr(self.app, "_view_symbols", None) or [])
         series = {
             sym: ((self.app.last.get(sym) or {}).get("spark") or []) for sym in view
@@ -1859,7 +2309,7 @@ class DetailPanel:
             )
             c.create_text(
                 pad,
-                s(416),
+                s(416) + ody,
                 text=ctxt,
                 anchor="w",
                 fill=_swm().ACCENT,
