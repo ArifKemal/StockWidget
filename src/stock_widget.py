@@ -129,7 +129,7 @@ def market_active() -> bool:
     return market_phase() is not None
 
 APP_NAME = "StockWidget"
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 FROZEN = bool(getattr(sys, "frozen", False))
 
 UPDATE_URL = ("https://api.github.com/repos/ArifKemal/StockWidget/"
