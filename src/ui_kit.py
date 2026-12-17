@@ -86,6 +86,66 @@ def _hex_to_colorref(color: str) -> int:
     return (b << 16) | (g << 8) | r
 
 
+def is_win11() -> bool:
+    """Windows 11+ (build >= 22000) kontrolü; native DWM köşe ve çerçeve için."""
+    if sys.platform != "win32":
+        return False
+    try:
+        return int(sys.getwindowsversion().build) >= 22000
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def _window_hwnd(win: tk.Misc) -> int:
+    """Tk/Toplevel (overrideredirect dahil) için gerçek üst seviye Win32 HWND."""
+    win.update_idletasks()
+    wid = int(win.winfo_id())
+    user32 = ctypes.windll.user32
+    hwnd = int(user32.GetAncestor(wid, 2) or user32.GetParent(wid) or wid)
+    return hwnd
+
+
+def apply_borderless_dwm(
+    win: tk.Misc,
+    border_color: str | None = None,
+    small_round: bool = False,
+) -> bool:
+    """Windows 11'de çerçevesiz pencerelere native DWM yuvarlak köşe, gölge ve çerçeve uygular.
+
+    Windows 10 ve diğer platformlarda False döner; çağıran taraf mevcut
+    `-transparentcolor` + `round_rect` yolunu kullanmaya devam eder.
+    """
+    if not is_win11():
+        return False
+    try:
+        hwnd = _window_hwnd(win)
+        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        pref = ctypes.c_int(3 if small_round else 2)  # DWMWCP_ROUNDSMALL / DWMWCP_ROUND
+        if dwm(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref)) != 0:
+            return False
+        border = ctypes.c_int(_hex_to_colorref(border_color or _THEME.divider))
+        dwm(hwnd, 34, ctypes.byref(border), ctypes.sizeof(border))
+        return True
+    except (AttributeError, OSError, tk.TclError, ValueError):
+        return False
+
+
+def update_borderless_dwm_border(
+    win: tk.Misc,
+    border_color: str | None = None,
+) -> None:
+    """Tema değişiminde Windows 11 native DWM çerçeve rengini günceller."""
+    if not is_win11():
+        return
+    try:
+        hwnd = _window_hwnd(win)
+        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        border = ctypes.c_int(_hex_to_colorref(border_color or _THEME.divider))
+        dwm(hwnd, 34, ctypes.byref(border), ctypes.sizeof(border))
+    except (AttributeError, OSError, tk.TclError, ValueError):
+        pass
+
+
 def dark_title_bar(win: tk.Toplevel) -> None:
     """Başlık çubuğunu etkin temaya uyarlar (Win10 koyu mod + Win11 renk/köşe)."""
     t = _THEME

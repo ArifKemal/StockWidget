@@ -26,7 +26,15 @@ jobs:
       - name: Bağımlılıklar
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller cyclonedx-bom==9.0.0
+          python -m pip install -r requirements.txt nuitka zstandard ordered-set cyclonedx-bom==9.0.0
+
+      - name: Nuitka önbelleği
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\Nuitka\Nuitka\Cache
+          key: nuitka-${{ runner.os }}-py312-${{ hashFiles('requirements.txt', 'tools/build_nuitka.py') }}
+          restore-keys: |
+            nuitka-${{ runner.os }}-py312-
 
       - name: Etiketten sürümü uygula
         shell: bash
@@ -44,11 +52,8 @@ jobs:
           python -m py_compile src/stock_widget.py
           python -m unittest discover -s tests -t .
 
-      - name: Portatif derleme (onedir, ZIP için)
-        run: python -m PyInstaller --noconfirm --clean packaging/StockWidget.spec
-
-      - name: Tek dosya derleme (onefile, ana indirme)
-        run: python -m PyInstaller --noconfirm --clean --distpath dist-onefile packaging/StockWidget-onefile.spec
+      - name: Nuitka derleme (onefile + onedir)
+        run: python tools/build_nuitka.py --version "${{ env.APP_VERSION }}"
 
       - name: Tek dosya exe'yi adlandır ve doğrula
         shell: pwsh

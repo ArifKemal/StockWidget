@@ -31,10 +31,11 @@ from i18n import tr as T
 from ui_kit import (  # noqa: F401  (eski genel API korunur)
     ANIM_CLOSE_MS, ANIM_FRAME_MS, ANIM_HOVER_MS, ANIM_MS, ANIM_SLIDE,
     CHART_PALETTE, _ensure_ttk_style, _hex_rgb, _hex_to_colorref, _shade,
-    anim_enabled, blend_color, cancel_after_events, dark_title_bar,
-    dialog_header, ease_out, fade, modern_button, modern_card,
-    modern_checkbutton, modern_entry, modern_scrollbar, pick_mono,
-    release_tk_variables, round_rect, run_anim, sync_theme)
+    anim_enabled, apply_borderless_dwm, blend_color, cancel_after_events,
+    dark_title_bar, dialog_header, ease_out, fade, is_win11, modern_button,
+    modern_card, modern_checkbutton, modern_entry, modern_scrollbar, pick_mono,
+    release_tk_variables, round_rect, run_anim, sync_theme,
+    update_borderless_dwm_border)
 
 from formatting import fmt_money, fmt_volume  # noqa: F401
 from fundamentals import compact_number, parse_fundamentals  # noqa: F401
@@ -1219,11 +1220,14 @@ class StockWidget:
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", bool(self.cfg["always_on_top"]))
         self.root.attributes("-alpha", self.alpha)
-        self.root.configure(bg=KEY)
-        try:
-            self.root.attributes("-transparentcolor", KEY)
-        except tk.TclError:
-            pass
+        self._native_dwm = apply_borderless_dwm(self.root, border_color=DIVIDER)
+        bg_key = CARD if self._native_dwm else KEY
+        self.root.configure(bg=bg_key)
+        if not self._native_dwm:
+            try:
+                self.root.attributes("-transparentcolor", KEY)
+            except tk.TclError:
+                pass
         self.root.tk.call("tk", "scaling", 96 * self.S / 72.0)
 
         self.W = self._win_width()
@@ -1234,7 +1238,7 @@ class StockWidget:
         self.mono = pick_mono(self.root)
         self._setup_fonts()
 
-        self.canvas = tk.Canvas(self.root, bg=KEY, highlightthickness=0, bd=0,
+        self.canvas = tk.Canvas(self.root, bg=bg_key, highlightthickness=0, bd=0,
                                 takefocus=1)
         self.canvas.pack(fill="both", expand=True)
 
@@ -2139,8 +2143,14 @@ class StockWidget:
         c = self.canvas
         W, H = self.W, self._ticker_height()
         self._pf_y: int | None = None
-        self._round_rect(0, 0, W - 1, H - 1, self.s(12), fill=CARD,
-                         outline=DIVIDER)
+        if getattr(self, "_native_dwm", False):
+            self.root.configure(bg=CARD)
+            c.configure(bg=CARD)
+            update_borderless_dwm_border(self.root, border_color=DIVIDER)
+            c.create_rectangle(0, 0, W, H, fill=CARD, outline="")
+        else:
+            self._round_rect(0, 0, W - 1, H - 1, self.s(12), fill=CARD,
+                             outline=DIVIDER)
         mid = H / 2.0
         self._ticker_mid = mid
         self._ticker_clip = (self.s(14), W - self.s(46))
@@ -2276,8 +2286,14 @@ class StockWidget:
             self._build_ticker_ui()
             return
         W, H = self.W, self._row_height()
-        self._round_rect(0, 0, W - 1, H - 1, self.s(14), fill=CARD,
-                         outline=DIVIDER)
+        if getattr(self, "_native_dwm", False):
+            self.root.configure(bg=CARD)
+            c.configure(bg=CARD)
+            update_borderless_dwm_border(self.root, border_color=DIVIDER)
+            c.create_rectangle(0, 0, W, H, fill=CARD, outline="")
+        else:
+            self._round_rect(0, 0, W - 1, H - 1, self.s(14), fill=CARD,
+                             outline=DIVIDER)
         c.create_text(self.PAD, self.s(17), text="TAKİP LİSTESİ",
                       anchor="w", fill=MUTED, font=self.f_title)
         self.close_id = c.create_text(W - self.PAD - self.s(3), self.s(16),

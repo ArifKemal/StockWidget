@@ -29,7 +29,10 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
     dlg.configure(bg=_swm().CARD)
     dlg.attributes("-topmost", True)
     dlg.overrideredirect(True)
-    dlg.configure(highlightthickness=1, highlightbackground=_swm().ACCENT)
+    if not _swm().apply_borderless_dwm(
+        dlg, border_color=_swm().ACCENT, small_round=True
+    ):
+        dlg.configure(highlightthickness=1, highlightbackground=_swm().ACCENT)
     dlg.bind(
         "<Destroy>",
         lambda e: (setattr(self, "_palette_dlg", None) if e.widget is dlg else None),

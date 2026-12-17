@@ -497,6 +497,33 @@ class UiSmokeTest(unittest.TestCase):
         self.pump()
         self.assertFalse(self.app.canvas.find_withtag("upd_badge"))
 
+    def test_borderless_dwm_win10_fallback_and_win11_path(self):
+        """Win10'da DWM fallback False döner; Win11'de köşe/çerçeve ve tema güncellemesi çalışır."""
+        import ui_kit
+
+        with mock.patch.object(ui_kit, "is_win11", return_value=False):
+            self.assertFalse(ui_kit.apply_borderless_dwm(self.app.root))
+
+        calls: list[tuple[int, int]] = []
+
+        def fake_dwm(hwnd, attr, ptr, size):
+            calls.append((hwnd, attr))
+            return 0
+
+        fake_dwmapi = mock.Mock()
+        fake_dwmapi.DwmSetWindowAttribute.side_effect = fake_dwm
+        with (
+            mock.patch.object(ui_kit, "is_win11", return_value=True),
+            mock.patch.object(ui_kit, "_window_hwnd", return_value=0x1234),
+            mock.patch.object(ui_kit.ctypes, "windll", create=True) as mock_windll,
+        ):
+            mock_windll.dwmapi = fake_dwmapi
+            self.assertTrue(
+                ui_kit.apply_borderless_dwm(self.app.root, border_color="#4c8dff", small_round=True)
+            )
+            ui_kit.update_borderless_dwm_border(self.app.root, border_color="#3ddc84")
+        self.assertEqual(calls, [(0x1234, 33), (0x1234, 34), (0x1234, 34)])
+
 
 if __name__ == "__main__":
     unittest.main()

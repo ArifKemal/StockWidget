@@ -85,13 +85,18 @@ class DetailPanel:
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
         self.win.attributes("-alpha", getattr(app, "alpha", 0.97))
-        self.win.configure(bg=_swm().KEY)
-        try:
-            self.win.attributes("-transparentcolor", _swm().KEY)
-        except tk.TclError:
-            pass
+        self._native_dwm = _swm().apply_borderless_dwm(
+            self.win, border_color=_swm().DIVIDER
+        )
+        bg_key = _swm().CARD if self._native_dwm else _swm().KEY
+        self.win.configure(bg=bg_key)
+        if not self._native_dwm:
+            try:
+                self.win.attributes("-transparentcolor", _swm().KEY)
+            except tk.TclError:
+                pass
 
-        self.canvas = tk.Canvas(self.win, bg=_swm().KEY, highlightthickness=0, bd=0)
+        self.canvas = tk.Canvas(self.win, bg=bg_key, highlightthickness=0, bd=0)
         self.canvas.pack(fill="both", expand=True)
         self.canvas.tag_bind(
             "dclose",
@@ -2175,9 +2180,15 @@ class DetailPanel:
         c.delete("all")
         self._hov_items.clear()
         self._hov_mode = ""
-        _swm().round_rect(
-            c, 0, 0, W - 1, H - 1, s(14), fill=_swm().CARD, outline=_swm().DIVIDER
-        )
+        if getattr(self, "_native_dwm", False):
+            self.win.configure(bg=_swm().CARD)
+            c.configure(bg=_swm().CARD)
+            _swm().update_borderless_dwm_border(self.win, border_color=_swm().DIVIDER)
+            c.create_rectangle(0, 0, W, H, fill=_swm().CARD, outline="")
+        else:
+            _swm().round_rect(
+                c, 0, 0, W - 1, H - 1, s(14), fill=_swm().CARD, outline=_swm().DIVIDER
+            )
 
         info = self.app.last.get(self.symbol) or {}
         cur = info.get("currency") or "USD"
