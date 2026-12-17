@@ -51,6 +51,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "alarm_sound": False,
     "refresh_profile": "normal",
     "heatmap_mode": False,
+    "macro_strip": False,
     "ticker_mode": False,
     "dock_snap": True,
     "accessibility_large": False,
@@ -574,6 +575,7 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
     cfg["night_pause"] = _cfg_bool(cfg, "night_pause", True)
     cfg["extended_hours"] = _cfg_bool(cfg, "extended_hours", True)
     cfg["heatmap_mode"] = _cfg_bool(cfg, "heatmap_mode", False)
+    cfg["macro_strip"] = _cfg_bool(cfg, "macro_strip", False)
     cfg["ticker_mode"] = _cfg_bool(cfg, "ticker_mode", False)
     cfg["alarm_sound"] = _cfg_bool(cfg, "alarm_sound", False)
     cfg["watchlists"] = clean_watchlists(cfg.get("watchlists"))

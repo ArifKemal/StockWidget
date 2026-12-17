@@ -245,9 +245,13 @@ class UiSmokeTest(unittest.TestCase):
         ]
         self.assertIn("RSI", texts)
         self.assertIn("MACD", texts)
-        # Osilatör açıkken hover okuma çubuğu eksen bandında (chov) çizilir
+        # Osilatör açıkken hover okuma çubuğu eksen bandında (chov) çizilir ve ID'ler yeniden kullanılır
         panel._draw_hover(1)
         self.assertTrue(panel.canvas.find_withtag("chov"))
+        ids_before = (panel._hov_items["hline"], panel._hov_items["vline"], panel._hov_items["dot"])
+        panel._draw_hover(2)
+        ids_after = (panel._hov_items["hline"], panel._hov_items["vline"], panel._hov_items["dot"])
+        self.assertEqual(ids_before, ids_after)
         # İngilizce çeviriler tanımlı
         prev_lang = i18n.get_language()
         try:
@@ -442,6 +446,56 @@ class UiSmokeTest(unittest.TestCase):
                 rects += 1
         self.assertIn("H", texts)
         self.assertGreaterEqual(rects, 4)
+
+    def test_pct_alarm_and_passive_update_badge_and_macro_strip(self):
+        """Günlük ±% alarmı, pasif güncelleme rozeti ve opsiyonel makro şerit çalışır."""
+        # 1. set_alarm_level / clear_alarm_level pct desteği
+        rules = sw.set_alarm_level({}, "AAPL", "pct", 5.0)
+        self.assertEqual(rules["AAPL"]["pct"], 5.0)
+        rules = sw.clear_alarm_level(rules, "AAPL", "pct")
+        self.assertNotIn("AAPL", rules)
+
+        # 2. Makro şerit varsayılan kapalı (sıfır ekstra yükseklik)
+        self.assertFalse(self.app.cfg.get("macro_strip", False))
+        self.app.build_ui()
+        self.pump()
+        base_h = self.app._row_height()
+        self.assertFalse(self.app.canvas.find_withtag("macro_strip"))
+
+        # Makro şerit açılınca yükseklik artar ve özet etiketleri çizilir
+        self.app._macro_quotes = {
+            "SPY": {"price": 600.0, "change_pct": 0.8},
+            "QQQ": {"price": 520.0, "change_pct": -0.4},
+            "^VIX": {"price": 15.2, "change_pct": -2.1},
+            "USDTRY=X": {"price": 35.12, "change_pct": 0.1},
+        }
+        with mock.patch.object(self.app, "_ensure_macro_quotes"):
+            self.app.toggle_macro_strip()
+        self.pump()
+        self.assertTrue(self.app.cfg["macro_strip"])
+        self.assertGreater(self.app._row_height(), base_h)
+        macro_texts = [
+            self.app.canvas.itemcget(iid, "text")
+            for iid in self.app.canvas.find_withtag("macro_strip")
+        ]
+        self.assertTrue(any("SPY +0.8%" in t for t in macro_texts))
+        self.assertTrue(any("VIX 15.2" in t for t in macro_texts))
+        self.assertTrue(any("USD/TRY 35.12" in t for t in macro_texts))
+
+        # 3. Pasif güncelleme rozeti alt çubukta görünür, güncel sürümde kaybolur
+        with mock.patch.object(self.app, "_notify_update"):
+            self.app._update_done(
+                {"version": "9.9.9", "url": "https://github.com/ArifKemal/StockWidget/releases"},
+                silent=True,
+            )
+        self.pump()
+        badge_ids = self.app.canvas.find_withtag("upd_badge")
+        self.assertTrue(badge_ids)
+        self.assertEqual(self.app.canvas.itemcget(badge_ids[0], "text"), "↑ v9.9.9")
+
+        self.app._update_done({"version": sw.APP_VERSION}, silent=True)
+        self.pump()
+        self.assertFalse(self.app.canvas.find_withtag("upd_badge"))
 
 
 if __name__ == "__main__":

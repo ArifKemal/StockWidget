@@ -387,6 +387,13 @@ _DIRECT: dict[str, str] = {
     "Portföy pozisyonları": "Portfolio positions",
     "Sembol ekle / çıkar": "Add / remove symbols",
     "KOMUT PALETİ": "COMMAND PALETTE",
+    "GÜNLÜK ±% DEĞİŞİM ALARMI": "DAILY ±% CHANGE ALARM",
+    "±% Kur": "Set ±%",
+    "Geçerli bir yüzde gir (ör. 5).": "Enter a valid percentage (e.g. 5).",
+    "Makro şerit": "Macro strip",
+    "SPY · QQQ · VIX · USD/TRY tek satır özeti": "Single-line SPY · QQQ · VIX · USD/TRY summary",
+    "Makro şerit açık.": "Macro strip on.",
+    "Makro şerit kapalı.": "Macro strip off.",
     "Fiyat, değişim %, K/Z %, HACIM×, RSI (1–99) ve SMA20 kesişimi.":
         "Price, daily %, P/L %, VOL×, RSI (1–99) and SMA20 cross.",
     "Gün içi getiri korelasyonu · mevcut grafik serilerinden yerel hesap.":

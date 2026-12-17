@@ -17,7 +17,6 @@ import urllib.parse
 import webbrowser
 import zipfile
 import tkinter as tk
-from tkinter import ttk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
 from logging.handlers import RotatingFileHandler
@@ -28,6 +27,14 @@ import requests
 
 import i18n
 from i18n import tr as T
+
+from ui_kit import (  # noqa: F401  (eski genel API korunur)
+    ANIM_CLOSE_MS, ANIM_FRAME_MS, ANIM_HOVER_MS, ANIM_MS, ANIM_SLIDE,
+    CHART_PALETTE, _ensure_ttk_style, _hex_rgb, _hex_to_colorref, _shade,
+    anim_enabled, blend_color, cancel_after_events, dark_title_bar,
+    dialog_header, ease_out, fade, modern_button, modern_card,
+    modern_checkbutton, modern_entry, modern_scrollbar, pick_mono,
+    release_tk_variables, round_rect, run_anim, sync_theme)
 
 from formatting import fmt_money, fmt_volume  # noqa: F401
 from fundamentals import compact_number, parse_fundamentals  # noqa: F401
@@ -431,7 +438,9 @@ THEME: Theme = Theme(**PALETTES["gece"])
 def apply_palette(name: str) -> None:
     p = PALETTES.get(name) or PALETTES["gece"]
     g = globals()
-    g["THEME"] = Theme(**p)
+    theme = Theme(**p)
+    g["THEME"] = theme
+    sync_theme(theme)
     g["CARD"] = p["card"]
     g["FG"] = p["fg"]
     g["MUTED"] = p["muted"]
@@ -452,7 +461,6 @@ def apply_palette(name: str) -> None:
     g["BTN_HOVER"] = p["btn_hover"]
     g["ACCENT_HOVER"] = p["accent_hover"]
     g["ENTRY_BORDER"] = p["entry_border"]
-    g["_TTK_READY"] = False  # tema değişiminde ttk stili tazelensin
 
 
 apply_palette("gece")
@@ -868,417 +876,6 @@ def hotkey_loop(events: Any, stop_flag: Any) -> None:
         events.put("unavailable")
 
 
-def _hex_to_colorref(color: str) -> int:
-    r, g, b = _hex_rgb(color)
-    return (b << 16) | (g << 8) | r
-
-
-def dark_title_bar(win: tk.Toplevel) -> None:
-    """Başlık çubuğunu etkin temaya uyarlar (Win10 koyu mod + Win11 renk/köşe)."""
-    try:
-        win.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
-        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
-        r, g, b = _hex_rgb(CARD)
-        is_dark = 1 if (0.299 * r + 0.587 * g + 0.114 * b) < 128 else 0
-        dark_val = ctypes.c_int(is_dark)
-        for attr in (20, 19):
-            if dwm(hwnd, attr, ctypes.byref(dark_val), ctypes.sizeof(dark_val)) == 0:
-                break
-        # Windows 11 DWM: yuvarlak köşe (33), çerçeve (34), başlık zemini (35), metin (36)
-        for attr, val in (
-            (33, 2),
-            (34, _hex_to_colorref(DIVIDER)),
-            (35, _hex_to_colorref(CARD)),
-            (36, _hex_to_colorref(FG)),
-        ):
-            cval = ctypes.c_int(val)
-            dwm(hwnd, attr, ctypes.byref(cval), ctypes.sizeof(cval))
-    except (AttributeError, OSError, tk.TclError, ValueError):
-        pass
-
-
-# Dağılım grafiği kategorik paleti — satır/ticker renklerinden bağımsız.
-# Koyu zeminde ayırt edilebilir, doygun tonlar; dilim sayısı kadar döngülenir.
-CHART_PALETTE = (
-    "#4c8dff",  # mavi (accent)
-    "#3ddc84",  # yeşil
-    "#e8b13f",  # amber
-    "#b57bff",  # mor
-    "#39c5cf",  # turkuaz
-    "#ff7a59",  # mercan
-    "#f0609e",  # pembe
-    "#a3c94f",  # limon yeşili
-)
-
-
-def _shade(hex_color: str, factor: float) -> str:
-    """hex rengi açar (factor>1) ya da koyulaştırır; modern hover için."""
-    hex_color = hex_color.lstrip("#")
-    if len(hex_color) != 6:
-        return "#" + hex_color
-    r, g, b = (int(hex_color[i:i + 2], 16) for i in (0, 2, 4))
-    if factor > 1.0:
-        lift = max(10, int((factor - 1.0) * 60))
-        r = max(0, min(255, max(int(r * factor), r + lift)))
-        g = max(0, min(255, max(int(g * factor), g + lift)))
-        b = max(0, min(255, max(int(b * factor), b + lift)))
-    else:
-        r = max(0, min(255, int(r * factor)))
-        g = max(0, min(255, int(g * factor)))
-        b = max(0, min(255, int(b * factor)))
-    return "#%02x%02x%02x" % (r, g, b)
-
-
-def modern_button(parent: tk.Misc, *args: Any, **kwargs: Any) -> tk.Button:
-    """tk.Button sarmalayıcı: düz görünüm + ince çerçeve + hover vurgusu.
-
-    Mevcut tk.Button argümanları aynen geçer; verilmezse modern varsayılanlar
-    uygulanır. Hover'da renk belirgin biçimde aydınlanır.
-    """
-    kw = dict(kwargs)
-    kw.setdefault("relief", "flat")
-    kw.setdefault("bd", 0)
-    kw.setdefault("cursor", "hand2")
-    kw.setdefault("padx", 10)
-    kw.setdefault("pady", 4)
-    btn = tk.Button(parent, *args, **kw)
-    base = str(btn.cget("bg"))
-    if not re.fullmatch(r"#[0-9a-fA-F]{6}", base):
-        # sistem rengi adı (#SystemButtonFace gibi) hex değil; koyu varsayılana çek
-        base = BTN
-        btn.configure(bg=base)
-    if "highlightthickness" not in kwargs:
-        is_flat_surface = base.lower() in (CARD.lower(), RAISED.lower())
-        if not is_flat_surface:
-            border = ACCENT if base.lower() == ACCENT.lower() else DIVIDER
-            btn.configure(highlightthickness=1, highlightbackground=border,
-                          highlightcolor=ACCENT)
-        else:
-            btn.configure(highlightthickness=0)
-    try:
-        hover = ACCENT_HOVER if base.lower() == ACCENT.lower() else _shade(base, 1.18)
-    except (ValueError, TypeError):
-        hover = base
-    btn.configure(activebackground=hover,
-                  activeforeground=str(btn.cget("fg")))
-    def _enter(_ev: tk.Event, b: tk.Button = btn, h: str = hover) -> None:
-        b.configure(bg=h)
-
-    def _leave(_ev: tk.Event, b: tk.Button = btn, c: str = base) -> None:
-        b.configure(bg=c)
-
-    btn.bind("<Enter>", _enter, add="+")
-    btn.bind("<Leave>", _leave, add="+")
-    return btn
-
-
-def modern_entry(parent: tk.Misc, *args: Any, **kwargs: Any) -> tk.Entry:
-    """tk.Entry sarmalayıcı: ince çerçeve + odakta accent kenarlık."""
-    kw = dict(kwargs)
-    kw.setdefault("bd", 0)
-    kw.setdefault("relief", "flat")
-    kw.setdefault("highlightthickness", 1)
-    kw.setdefault("highlightbackground", ENTRY_BORDER)
-    kw.setdefault("highlightcolor", ACCENT)
-    kw.setdefault("insertbackground", FG)
-    return tk.Entry(parent, *args, **kw)
-
-
-def modern_checkbutton(parent: tk.Misc, *args: Any,
-                       **kwargs: Any) -> tk.Checkbutton:
-    """Koyu temalı düz onay kutusu.
-
-    Klasik tk.Checkbutton selectcolor'u Windows'ta doğru uygular;
-    ttk+clam gösterge rengini beyaz bıraktığı için tercih edilmez.
-    """
-    kw = dict(kwargs)
-    kw.setdefault("bg", CARD)
-    kw.setdefault("fg", FG)
-    kw.setdefault("selectcolor", RAISED)
-    kw.setdefault("activebackground", CARD)
-    kw.setdefault("activeforeground", FG)
-    kw.setdefault("bd", 0)
-    kw.setdefault("highlightthickness", 0)
-    return tk.Checkbutton(parent, *args, **kw)
-
-
-_TTK_READY = False
-
-
-def _ensure_ttk_style() -> None:
-    """clam teması + koyu kaydırma çubuğu stili; tek sefer kurulur."""
-    global _TTK_READY
-    if _TTK_READY:
-        return
-    try:
-        style = ttk.Style()
-        style.theme_use("clam")
-        style.configure(
-            "Modern.Vertical.TScrollbar",
-            background=TRACK, troughcolor=CARD, bordercolor=CARD,
-            arrowcolor=MUTED, darkcolor=CARD, lightcolor=CARD,
-            gripcount=0, width=10)
-        style.map("Modern.Vertical.TScrollbar",
-                  background=[("active", BTN_HOVER)])
-    except tk.TclError:
-        pass
-    _TTK_READY = True
-
-
-def modern_scrollbar(parent: tk.Misc, *args: Any,
-                     **kwargs: Any) -> ttk.Scrollbar:
-    """İnce, koyu, çerçevesiz kaydırma çubuğu — beyaz natif yerine.
-
-    Windows'ta klasik tk.Scrollbar natif tema ile çizildiği için renk
-    seçeneklerini yok sayar; ttk + clam teması renkleri uygular.
-    """
-    _ensure_ttk_style()
-    kwargs.pop("bg", None)
-    kwargs.pop("troughcolor", None)
-    kwargs.pop("activebackground", None)
-    kwargs.pop("bd", None)
-    kwargs.pop("highlightthickness", None)
-    kwargs.pop("relief", None)
-    kwargs.pop("width", None)
-    kwargs["style"] = "Modern.Vertical.TScrollbar"
-    return ttk.Scrollbar(parent, *args, **kwargs)
-
-
-def modern_card(parent: tk.Misc, **kwargs: Any) -> tk.Frame:
-    """Modern yükseltilmiş kart çerçevesi: RAISED zemin + 1px DIVIDER kenarlık."""
-    kw = dict(kwargs)
-    kw.setdefault("bg", RAISED)
-    kw.setdefault("highlightthickness", 1)
-    kw.setdefault("highlightbackground", DIVIDER)
-    return tk.Frame(parent, **kw)
-
-
-def dialog_header(
-    dlg: tk.Toplevel,
-    title: str,
-    pad: int = 12,
-    subtitle: str | None = None,
-    badge: str | None = None,
-) -> tk.Frame:
-    """Modern diyalog başlığı: dikey accent şeridi + kalın başlık + isteğe bağlı rozet/alt başlık."""
-    head = tk.Frame(dlg, bg=CARD)
-    head.pack(fill="x", padx=pad, pady=(pad, 4))
-    tk.Frame(head, bg=ACCENT, width=3).pack(side="left", fill="y", padx=(0, 8), pady=1)
-    title_col = tk.Frame(head, bg=CARD)
-    title_col.pack(side="left", fill="x", expand=True)
-    top_row = tk.Frame(title_col, bg=CARD)
-    top_row.pack(fill="x")
-    tk.Label(
-        top_row,
-        text=title,
-        bg=CARD,
-        fg=FG,
-        font=("Segoe UI", 12, "bold"),
-        anchor="w",
-    ).pack(side="left")
-    if badge:
-        tk.Label(
-            top_row,
-            text=badge,
-            bg=RAISED,
-            fg=ACCENT,
-            font=("Segoe UI", 7, "bold"),
-            highlightthickness=1,
-            highlightbackground=DIVIDER,
-        ).pack(side="left", padx=(8, 0), ipadx=5, ipady=1)
-    if subtitle:
-        tk.Label(
-            title_col,
-            text=subtitle,
-            bg=CARD,
-            fg=DIM,
-            font=("Segoe UI", 8),
-            anchor="w",
-            justify="left",
-        ).pack(anchor="w", pady=(2, 0))
-    tk.Frame(dlg, bg=DIVIDER, height=1).pack(fill="x", padx=pad, pady=(4, 6))
-    return head
-
-
-def round_rect(c: Any, x1: float, y1: float, x2: float, y2: float, r: float, fill: str | None = None, outline: str | None = None, tags: Any = None) -> None:
-    tags = tags or ()
-    if fill:
-        c.create_rectangle(x1 + r, y1, x2 - r, y2, fill=fill, outline="",
-                           tags=tags)
-        c.create_rectangle(x1, y1 + r, x2, y2 - r, fill=fill, outline="",
-                           tags=tags)
-        for ax, ay, start in ((x1, y1, 90), (x2 - 2 * r, y1, 0),
-                              (x2 - 2 * r, y2 - 2 * r, 270),
-                              (x1, y2 - 2 * r, 180)):
-            c.create_arc(ax, ay, ax + 2 * r, ay + 2 * r, start=start,
-                         extent=90, style="pieslice", fill=fill, outline=fill,
-                         tags=tags)
-    if outline:
-        c.create_line(x1 + r, y1, x2 - r, y1, fill=outline, tags=tags)
-        c.create_line(x1 + r, y2, x2 - r, y2, fill=outline, tags=tags)
-        c.create_line(x1, y1 + r, x1, y2 - r, fill=outline, tags=tags)
-        c.create_line(x2, y1 + r, x2, y2 - r, fill=outline, tags=tags)
-        for ax, ay, start in ((x1, y1, 90), (x2 - 2 * r, y1, 0),
-                              (x2 - 2 * r, y2 - 2 * r, 270),
-                              (x1, y2 - 2 * r, 180)):
-            c.create_arc(ax, ay, ax + 2 * r, ay + 2 * r, start=start,
-                         extent=90, style="arc", outline=outline, tags=tags)
-
-
-def _hex_rgb(color: str) -> Any:
-    h = (color or "#000000").lstrip("#")
-    if len(h) == 3:
-        h = "".join(c * 2 for c in h)
-    try:
-        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
-    except (ValueError, IndexError):
-        return (128, 128, 128)
-
-
-# ---- kısa geçiş animasyonları ----
-ANIM_MS = 130            # panel açılışı / sekme kayması
-ANIM_CLOSE_MS = 90       # panel kapanışı
-ANIM_HOVER_MS = 90       # satır vurgusu
-ANIM_FRAME_MS = 16       # ~60 fps
-ANIM_SLIDE = 10          # açılışta yukarı kayma (ölçeklenmemiş piksel)
-
-
-def anim_enabled() -> Any:
-    """Windows'ta 'animasyonları göster' kapalıysa False döner."""
-    try:
-        value = ctypes.c_int(1)
-        ok = ctypes.windll.user32.SystemParametersInfoW(
-            0x1042, 0, ctypes.byref(value), 0)   # SPI_GETCLIENTAREAANIMATION
-        return bool(ok and value.value)
-    except Exception:
-        return True
-
-
-def ease_out(t: Any) -> Any:
-    """0→1 arası hızlı başlayıp yavaşlayan yumuşatma."""
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-    return 1.0 - (1.0 - t) ** 3
-
-
-def blend_color(src: Any, dst: Any, t: Any) -> Any:
-    """İki renk arasında `t` (0→1) oranında geçiş yapar."""
-    a, b = _hex_rgb(src), _hex_rgb(dst)
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-    return "#%02x%02x%02x" % tuple(
-        int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
-
-
-def release_tk_variables(owner: Any) -> None:
-    """Kapanışta sahip nesne ağacındaki Tk Variable referanslarını bırakır.
-
-    Variable nesneleri root destroy edildikten sonra GC'ye kalırsa Tkinter
-    `main thread is not in main loop` gürültüsü üretebilir. DetailPanel gibi
-    yardımcı nesneler de Variable tuttuğu için doğrudan özniteliklerle sınırlı
-    kalmaz; yalnızca küçük özel nesne ağacında, derinlik sınırlı dolaşır.
-    Root hâlâ canlıyken referansı None yapmak Variable yıkıcısının temiz
-    çalışmasını sağlar. Yalnızca uygulama/test kapanışında çağrılmalı.
-    """
-    import types
-
-    def walk(obj: Any, depth: int, seen: Any) -> None:
-        if obj is None or id(obj) in seen or depth > 5:
-            return
-        seen.add(id(obj))
-        try:
-            attrs = list(vars(obj).items())
-        except TypeError:
-            return
-        for name, value in attrs:
-            if isinstance(value, tk.Variable):
-                try:
-                    setattr(obj, name, None)
-                except (AttributeError, tk.TclError):
-                    pass
-                continue
-            if isinstance(value, (types.ModuleType, type, types.FunctionType,
-                                  types.MethodType)):
-                continue
-            module = getattr(type(value), "__module__", "")
-            if hasattr(value, "__dict__") and module not in ("builtins", "tkinter"):
-                walk(value, depth + 1, seen)
-
-    walk(owner, 0, set())
-
-
-def cancel_after_events(widget: tk.Misc) -> None:
-    """Widget interpreter'ındaki bekleyen `after` kayıtlarını iptal eder.
-
-    Tkinter'da zamanlayıcıya bağlı Python callable, root destroy edildiğinde
-    Tcl tarafından silinir; kuyrukta kalan olay sonra "invalid command name"
-    gürültüsü üretir. Çıkış/test teardown öncesi olayları iptal etmek bunu
-    önler. Geç kalmış veya zaten ateşlenmiş kayıtlar sessizce atlanır.
-    """
-    try:
-        timer_ids = widget.tk.call("after", "info")
-    except tk.TclError:
-        return
-    for timer_id in timer_ids or ():
-        try:
-            widget.after_cancel(timer_id)
-        except tk.TclError:
-            pass
-
-
-def run_anim(widget: tk.Misc, ms: int, apply_fn: Any, done: Any=None, alive: Any=None) -> None:
-    """`apply_fn(p)` çağrısını 0→1 arası karelerle yapar (p yumuşatılmış).
-
-    Widget yok edilirse ya da `alive()` False dönerse sessizce durur.
-    Animasyon kapalıysa tek karede son duruma atlar.
-    """
-    if ms <= 0 or not anim_enabled():
-        try:
-            apply_fn(1.0)
-            if done:
-                done()
-        except tk.TclError:
-            pass
-        return
-
-    frames = max(4, int(round(ms / float(ANIM_FRAME_MS))))
-    state = {"n": 0}
-
-    def tick() -> None:
-        if alive is not None and not alive():
-            return
-        state["n"] += 1
-        p = ease_out(min(1.0, state["n"] / float(frames)))
-        try:
-            apply_fn(p)
-            if state["n"] < frames:
-                widget.after(ANIM_FRAME_MS, tick)
-            elif done:
-                done()
-        except tk.TclError:
-            return
-
-    tick()
-
-
-def fade(win: tk.Tk | tk.Toplevel, start: float, end: float, ms: int, done: Any=None, alive: Any=None) -> None:
-    """Pencere opaklığını `start`tan `end`e kaydırır."""
-    run_anim(win, ms,
-             lambda p: win.attributes("-alpha", start + (end - start) * p),
-             done=done, alive=alive)
-
-
-def pick_mono(root: tk.Tk) -> Any:
-    """Fiyatlar için sabit genişlikli (tabular) bir yazı tipi seçer."""
-    try:
-        fams = set(tkfont.families(root))
-    except tk.TclError:
-        return "Segoe UI"
-    for f in ("Cascadia Mono", "Cascadia Code", "Consolas", "Courier New"):
-        if f in fams:
-            return f
-    return "Segoe UI"
-
-
 SERIES_URL = ("https://query1.finance.yahoo.com/v8/finance/chart/"
               "{s}?range={r}&interval={i}&events=div%2Csplits")
 
@@ -1504,11 +1101,26 @@ def round_chart_price(price: float) -> Any:
     return round(value, 4 if value < 1 else 2)
 
 
+MACRO_STRIP_SYMBOLS: tuple[tuple[str, str], ...] = (
+    ("SPY", "SPY"),
+    ("QQQ", "QQQ"),
+    ("^VIX", "VIX"),
+    ("USDTRY=X", "USD/TRY"),
+)
+MACRO_STRIP_TTL = 300  # 5 dakika
+
+
 def set_alarm_level(alarms: dict[str, Any], symbol: str, kind: str, price: float) -> Any:
-    """`above`/`below` alarm seviyesini ekler; diğer alanları korur."""
-    if kind not in ("above", "below"):
+    """`above`/`below`/`pct` alarm seviyesini ekler; diğer alanları korur."""
+    if kind not in ("above", "below", "pct"):
         return clean_alarms(alarms)
-    value = round_chart_price(price)
+    if kind == "pct":
+        val = _to_float(price)
+        if val is None or val <= 0 or val > 1000:
+            return clean_alarms(alarms)
+        value: float | None = round(val, 2)
+    else:
+        value = round_chart_price(price)
     if value is None:
         return clean_alarms(alarms)
     rules = dict(alarms or {})
@@ -1522,7 +1134,7 @@ def clear_alarm_level(alarms: dict[str, Any], symbol: str, kind: str | None = No
     """Tek yönü ya da sembolün tüm alarmlarını kaldırır."""
     rules = dict(alarms or {})
     rule = dict(rules.get(symbol) or {})
-    if kind in ("above", "below"):
+    if kind in ("above", "below", "pct"):
         rule.pop(kind, None)
     else:
         rule = {}
@@ -1646,6 +1258,12 @@ class StockWidget:
         self._fallback_enabled = True
         self._force_refresh = False
         self._update_busy = False
+        self._available_update: dict[str, Any] | None = None
+        self._foot_y: float = 0.0
+        self._macro_quotes: dict[str, QuoteDict] = {}
+        self._macro_ts: float = 0.0
+        self._macro_busy: bool = False
+        self._macro_y: float | None = None
         self._tray_ok = bool(TRAY_AVAILABLE and PIL_AVAILABLE)
         self._settings_dlg: tk.Toplevel | None = None
         self._settings_last_lbl: tk.Label | None = None
@@ -1703,6 +1321,12 @@ class StockWidget:
                              self._show_market_tip)
         self.canvas.tag_bind("market_dot", "<Leave>",
                              lambda e: self._hide_market_tip())
+        self.canvas.tag_bind("upd_badge", "<Button-1>",
+                             lambda e: self._open_available_update())
+        self.canvas.tag_bind("upd_badge", "<Enter>",
+                             lambda e: self.canvas.config(cursor="hand2"))
+        self.canvas.tag_bind("upd_badge", "<Leave>",
+                             lambda e: self.canvas.config(cursor=""))
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
         self.root.bind("<F5>", lambda e: self._header_refresh())
         self.root.bind("<Control-f>", lambda e: self._toggle_search())
@@ -1733,6 +1357,8 @@ class StockWidget:
         else:
             # Açılışta ve her 24 saatte bir; sessizce yalnızca yenilik varsa bildirir.
             self.root.after(6000, self._periodic_update_check)
+            if self.cfg.get("macro_strip"):
+                self.root.after(1500, self._ensure_macro_quotes)
 
     # ---------- personalization ----------
 
@@ -2036,6 +1662,18 @@ class StockWidget:
         self._render_keys.clear()
         self.build_ui()
 
+    def toggle_macro_strip(self) -> None:
+        self.cfg["macro_strip"] = not bool(self.cfg.get("macro_strip"))
+        save_config(self.cfg)
+        var = getattr(self, "macro_var", None)
+        if var is not None:
+            var.set(bool(self.cfg.get("macro_strip")))
+        self._render_keys.clear()
+        self.build_ui()
+        self._restore_position()
+        if self.cfg.get("macro_strip"):
+            self._ensure_macro_quotes()
+
     def toggle_accessibility_large(self) -> None:
         self.cfg["accessibility_large"] = not bool(self.cfg.get("accessibility_large"))
         save_config(self.cfg)
@@ -2333,6 +1971,9 @@ class StockWidget:
         rows = self._heatmap_row_count()
         return self.s(6) + rows * self.s(21) if rows else 0
 
+    def _macro_extra_height(self) -> int:
+        return self.s(22) if self.cfg.get("macro_strip") else 0
+
     def _row_height(self) -> int:
         if self.cfg.get("ticker_mode"):
             return self._ticker_height()
@@ -2340,7 +1981,91 @@ class StockWidget:
                 or self.cfg["symbols"])
         extra = self.s(26) if self._has_portfolio() else 0
         extra += self._heatmap_extra_height()
+        extra += self._macro_extra_height()
         return (self.HEADER_H + n * self.ROW_H + self.s(30) + extra)
+
+    def _draw_macro_strip(self, y: float) -> None:
+        """Opsiyonel tek satırlık makro özet şeridi (SPY · QQQ · VIX · USD/TRY)."""
+        c = self.canvas
+        c.delete("macro_strip")
+        count = len(MACRO_STRIP_SYMBOLS)
+        if not count:
+            return
+        width = self.W - 2 * self.PAD
+        slot_w = width / float(count)
+        mid_y = y + self.s(9)
+        quotes = getattr(self, "_macro_quotes", {}) or {}
+        last = getattr(self, "last", {}) or {}
+        for idx, (sym, label) in enumerate(MACRO_STRIP_SYMBOLS):
+            info = quotes.get(sym) or last.get(sym) or {}
+            price = _to_float(info.get("price"))
+            pct = _to_float(info.get("change_pct"))
+            if sym in ("^VIX", "USDTRY=X"):
+                val_txt = (("%.1f" if sym == "^VIX" else "%.2f") % price) if price is not None else "—"
+            else:
+                val_txt = ("%+.1f%%" % pct) if pct is not None else "—"
+            col = (
+                GREEN if pct is not None and pct > 0
+                else RED if pct is not None and pct < 0
+                else MUTED
+            )
+            cx = self.PAD + slot_w * (idx + 0.5)
+            c.create_text(
+                cx,
+                mid_y,
+                text="%s %s" % (label, val_txt),
+                anchor="center",
+                fill=col if val_txt != "—" else DIM,
+                font=("Segoe UI", 7, "bold"),
+                tags=("macro_strip",),
+            )
+
+    def _redraw_macro_strip(self) -> None:
+        if not self.cfg.get("macro_strip") or self.cfg.get("ticker_mode"):
+            return
+        my = getattr(self, "_macro_y", None)
+        if my is not None:
+            try:
+                self._draw_macro_strip(my)
+            except tk.TclError:
+                pass
+
+    def _ensure_macro_quotes(self, force: bool = False) -> None:
+        """Makro şerit açıksa 5 dk TTL ile arka planda özet verileri çeker."""
+        if not self.cfg.get("macro_strip") or self._macro_busy or self.stop_flag.is_set():
+            return
+        now = time.time()
+        if not force and now - getattr(self, "_macro_ts", 0.0) < MACRO_STRIP_TTL and self._macro_quotes:
+            return
+        self._macro_busy = True
+
+        def _worker() -> None:
+            fetched: dict[str, QuoteDict] = {}
+            try:
+                for sym, _lbl in MACRO_STRIP_SYMBOLS:
+                    if self.stop_flag.is_set():
+                        break
+                    if sym in self.last and not force:
+                        fetched[sym] = self.last[sym]
+                        continue
+                    try:
+                        fetched[sym] = fetch_quote(sym, False)
+                    except Exception:
+                        pass
+            finally:
+                def _apply() -> None:
+                    self._macro_busy = False
+                    if fetched:
+                        self._macro_quotes.update(fetched)
+                        self._macro_ts = time.time()
+                        self._redraw_macro_strip()
+
+                try:
+                    self.root.after(0, _apply)
+                except (tk.TclError, RuntimeError):
+                    self._macro_busy = False
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     # ---------- UI ----------
 
@@ -2607,6 +2332,12 @@ class StockWidget:
         if self.cfg.get("heatmap_mode") and self._view_symbols:
             self._draw_heatmap_strip(fy + self.s(4))
             fy += self._heatmap_extra_height()
+        self._macro_y = None
+        if self.cfg.get("macro_strip"):
+            self._macro_y = fy + self.s(2)
+            self._draw_macro_strip(self._macro_y)
+            fy += self._macro_extra_height()
+            c.create_line(self.PAD, fy, W - self.PAD, fy, fill=DIVIDER)
         self._pf_y = None
         if self._has_portfolio():
             self._pf_y = fy + self.s(4)
@@ -2616,11 +2347,13 @@ class StockWidget:
             foot_y = fy2 + self.s(15)
         else:
             foot_y = fy + self.s(15)
+        self._foot_y = foot_y
         self.src_id = c.create_text(self.PAD, foot_y, text="Yahoo Finance",
                                     anchor="w", fill=DIM, font=self.f_foot)
         self.upd_id = c.create_text(W - self.PAD, foot_y,
                                     text="yükleniyor…", anchor="e",
                                     fill=DIM, font=self.f_foot)
+        self._render_update_badge()
         for sym, info in self.last.items():
             if sym in self.items:
                 self._render_row(sym, info)
@@ -3379,6 +3112,8 @@ class StockWidget:
     def refresh_now(self) -> None:
         self._force_refresh = True
         self.wake.set()
+        if self.cfg.get("macro_strip"):
+            self._ensure_macro_quotes(force=True)
 
     def _header_refresh(self) -> None:
         """Kart başlığındaki yenile simgesi: yeniler ve kısa süre vurgular."""
@@ -3625,6 +3360,12 @@ class StockWidget:
         if bool(value) != bool(self.cfg.get("heatmap_mode")):
             self.toggle_heatmap()
         self._settings_note("Mini heatmap %s."
+                            % ("açık" if value else "kapalı"))
+
+    def _pick_macro_strip(self, value: float) -> None:
+        if bool(value) != bool(self.cfg.get("macro_strip")):
+            self.toggle_macro_strip()
+        self._settings_note("Makro şerit %s."
                             % ("açık" if value else "kapalı"))
 
     def _pick_ticker(self, value: float) -> None:
@@ -4085,7 +3826,9 @@ class StockWidget:
         self._update_busy = False
         if self._newer_release(info):
             log.info("yeni sürüm bulundu: %s", info["version"])
+            self._available_update = dict(info)
             self._set_update_hint(info)
+            self._render_update_badge()
             if silent:
                 self._notify_update(info)
             else:
@@ -4094,12 +3837,11 @@ class StockWidget:
                        % (info["version"], APP_VERSION))
                 if messagebox.askyesno("Güncelleme", msg,
                                        parent=self.root):
-                    url = info.get("url")
-                    if not (isinstance(url, str)
-                            and url.startswith("https://")):
-                        url = RELEASES_URL
-                    webbrowser.open(url)
+                    self._open_available_update(info)
             return
+        if info is not None:
+            self._available_update = None
+            self._render_update_badge()
         if silent:
             return
         if info is None:
@@ -4111,6 +3853,43 @@ class StockWidget:
             messagebox.showinfo("Güncelleme",
                                 "En son sürümü kullanıyorsunuz (%s)."
                                 % APP_VERSION, parent=self.root)
+
+    def _open_available_update(self, info: dict[str, Any] | None = None) -> None:
+        """Yeni sürüm indirme sayfasını güvenli https URL ile tarayıcıda açar."""
+        data = info if isinstance(info, dict) else getattr(self, "_available_update", None)
+        url = (data or {}).get("url")
+        if not (isinstance(url, str) and url.startswith("https://")):
+            url = RELEASES_URL
+        webbrowser.open(url)
+
+    def _render_update_badge(self) -> None:
+        """Yeni sürüm varsa alt çubukta sessiz, tıklanabilir ↑ vX.Y.Z rozeti çizer."""
+        c = getattr(self, "canvas", None)
+        if c is None:
+            return
+        try:
+            c.delete("upd_badge")
+        except tk.TclError:
+            return
+        info = getattr(self, "_available_update", None)
+        if not info or self.cfg.get("ticker_mode"):
+            return
+        ver = str(info.get("version") or "").strip()
+        foot_y = getattr(self, "_foot_y", 0.0)
+        if not ver or foot_y <= 0:
+            return
+        try:
+            c.create_text(
+                self.W / 2.0,
+                foot_y,
+                text="↑ v%s" % ver,
+                anchor="center",
+                fill=ACCENT,
+                font=("Segoe UI", 7, "bold"),
+                tags=("upd_badge",),
+            )
+        except tk.TclError:
+            pass
 
     def _set_update_hint(self, info: dict[str, Any]) -> None:
         """Menüdeki güncelleme satırını yeni sürüme işaretle."""

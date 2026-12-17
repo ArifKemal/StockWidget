@@ -22,9 +22,16 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["pytest", "numpy", "matplotlib", "pandas"],
+    excludes=[
+        "pytest", "numpy", "matplotlib", "pandas",
+        "unittest", "pydoc", "doctest", "xmlrpc", "pdb", "lib2to3",
+        "tkinter.test", "test",
+        "setuptools", "pkg_resources", "distutils", "pip", "wheel",
+        "cryptography", "OpenSSL", "bcrypt", "nacl", "cffi", "pycparser",
+        "win32com",
+    ],
     noarchive=False,
-    optimize=0,
+    optimize=1,
 )
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

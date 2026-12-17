@@ -139,6 +139,10 @@ def _build_menu(self) -> None:
     m.add_checkbutton(
         label="Odak modu", variable=self.focus_var, command=self.toggle_focus
     )
+    self.macro_var = tk.BooleanVar(value=bool(self.cfg.get("macro_strip")))
+    m.add_checkbutton(
+        label="Makro şerit", variable=self.macro_var, command=self.toggle_macro_strip
+    )
     m.add_command(label="Yenile", command=self.refresh_now)
     end_index = m.index("end")
     self._menu_update_index = end_index + 1 if end_index is not None else 0

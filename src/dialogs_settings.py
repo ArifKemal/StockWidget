@@ -54,13 +54,25 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
     self._settings_status_lbl = None
 
     # ---- başlık ----
-    _swm().dialog_header(
+    head = _swm().dialog_header(
         dlg,
         "Ayarlar",
         pad=s(18),
         subtitle="Değişiklikler anında uygulanır.",
         badge=_swm().APP_VERSION,
     )
+    avail = getattr(self, "_available_update", None)
+    if isinstance(avail, dict) and avail.get("version"):
+        _swm().modern_button(
+            head,
+            text="↑ v%s" % avail["version"],
+            bg=_swm().ACCENT,
+            fg="#ffffff",
+            font=("Segoe UI", 7, "bold"),
+            padx=s(7),
+            pady=s(2),
+            command=self._open_available_update,
+        ).pack(side="right", anchor="n")
 
     # ---- kaydırılabilir gövde ----
     holder = tk.Frame(dlg, bg=_swm().CARD)
@@ -383,6 +395,13 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
     switch(row, lambda: self.cfg.get("heatmap_mode", False), self._pick_heatmap).pack(
         side="right", padx=(0, s(11))
     )
+
+    row, _ = add_row(
+        card, "Makro şerit", "SPY · QQQ · VIX · USD/TRY tek satır özeti"
+    )
+    switch(
+        row, lambda: self.cfg.get("macro_strip", False), self._pick_macro_strip
+    ).pack(side="right", padx=(0, s(11)))
 
     row, _ = add_row(
         card, "Ticker modu", "Tek satır kayan yazı; liste görünümünü kapatır"

@@ -7,6 +7,7 @@ saf veri/config/ağ mantığı ayrı modüllerde. Sembol listesi
 
 ## Dosyalar
 - `stock_widget.py` — Tkinter UI, veri çevrimi, tray, kısayol, portföy pencereleri, ayarlar, otomatik başlatma; eski genel API için uyumluluk cephesi
+- `ui_kit.py` — paylaşılan modern Tkinter bileşenleri (`dark_title_bar`, `modern_button`, `modern_entry`, `modern_checkbutton`, `modern_scrollbar`, `modern_card`, `dialog_header`, `round_rect`), renk/animasyon ve Tk yaşam döngüsü yardımcıları; `apply_palette` içinde `sync_theme(theme)` ile senkronlanır
 - `detail_panel.py` — DetailPanel (grafik/haber/karşılaştırma UI'ı); renk ve
   paylaşılan yardımcılara `_swm()` ile çağrı anında ana modülden erişir
   (tema değişimi için zorunlu). Ana modül `sys.modules["stock_widget"]`'a
@@ -1488,3 +1489,13 @@ temiz çalışır; kod değişikliği yok.
   Nakit ve hareketler, Portföy dağılımı, Korelasyon matrisi, Komut paleti
   (`Ctrl+K` üst accent şeridi + kısayol ipucu), Temel veriler, Takip listesi,
   Sembol grupları, Liste kaydet ve Grafik alarm fiyatı diyalogu.
+
+### Performans ve mimari optimizasyon turu (2026-12-17)
+
+- **`src/ui_kit.py` ayrımı:** Ortak UI kit, Windows 11 DWM başlık çubuğu, renk/animasyon ve Tk yaşam döngüsü yardımcıları `src/stock_widget.py`'den ayrıldı (~410 satır azalma); `stock_widget.py` eski genel API'yi re-export etmeye devam eder ve `apply_palette` içinde `sync_theme(theme)` çağırır.
+- **Crosshair & hover çizim optimizasyonu (`src/detail_panel.py`):** Aynı bar indeksinde gereksiz yeniden çizim atlanır, imleç durumu yalnızca değiştiğinde güncellenir; crosshair çizgileri/noktası ve alt okuma çubuğu yeniden yaratılmak yerine `canvas.coords` / `itemconfig` ile yerinde güncellenir.
+- **PyInstaller paket budaması (`packaging/StockWidget*.spec`):** Kullanılmayan modüller (`setuptools`, `pkg_resources`, `distutils`, `pip`, `wheel`, `cryptography`, `OpenSSL`, `bcrypt`, `nacl`, `cffi`, `pycparser`, `unittest`, `pydoc`, `doctest`, `xmlrpc`, `pdb`, `lib2to3`, `win32com`) `excludes` listesine alındı ve `optimize=1` açıldı.
+- **Günlük ±% hızlı alarm, pasif güncelleme rozeti & opsiyonel makro şerit (2026-12-17):**
+  - `set_alarm_level` / `clear_alarm_level` artık `"pct"` türünü de destekler; `detail_panel.py` hızlı alarm penceresine `GÜNLÜK ±% DEĞİŞİM ALARMI` kartı (`±%3` / `±%5` / `±%10` hızlı düğmeler + özel yüzde) eklendi.
+  - Yeni GitHub sürümü algılandığında ana kart alt çubuğunda ve Ayarlar başlığında tıklanabilir sessiz `↑ vX.Y.Z` rozeti gösterilir.
+  - `macro_strip` (varsayılan `False`): Ayarlar ve sağ tık menüsünden açılabilen tek satırlık `SPY · QQQ · VIX · USD/TRY` makro özet şeridi (`5 dk` TTL, ayrı `_macro_quotes` önbelleği).

@@ -1,0 +1,488 @@
+"""Paylaşılan modern Tkinter UI bileşenleri, DWM başlık çubuğu, renk ve animasyon yardımcıları.
+
+Tema renkleri `sync_theme(Theme)` çağrısıyla `stock_widget.apply_palette` tarafından
+güncellenir; böylece modül `stock_widget`'a döngüsel bağımlılık kurmadan her zaman
+etkin tema paletiyle çalışır.
+"""
+from __future__ import annotations
+
+import ctypes
+import re
+import sys
+import tkinter as tk
+from tkinter import font as tkfont
+from tkinter import ttk
+import types
+from typing import Any
+
+from sw_types import Theme
+
+# Varsayılan başlangıç paleti; `stock_widget.apply_palette` açılışta günceller.
+_THEME: Theme = Theme(
+    card="#14181f",
+    fg="#f2f5fa",
+    muted="#8b95a5",
+    dim="#5c6675",
+    divider="#222936",
+    hover="#1d2430",
+    green="#3ddc84",
+    green_dim="#1c4a35",
+    red="#ff5f56",
+    red_dim="#4f2224",
+    amber="#e8b13f",
+    accent="#4c8dff",
+    raised="#1c222d",
+    track="#263042",
+    menu_bg="#181e28",
+    menu_active="#242e3e",
+    btn="#222a38",
+    btn_hover="#2d384b",
+    accent_hover="#639cff",
+    entry_border="#2a3444",
+)
+
+_TTK_READY = False
+
+# Dağılım grafiği kategorik paleti — satır/ticker renklerinden bağımsız.
+# Koyu zeminde ayırt edilebilir, doygun tonlar; dilim sayısı kadar döngülenir.
+CHART_PALETTE = (
+    "#4c8dff",  # mavi (accent)
+    "#3ddc84",  # yeşil
+    "#e8b13f",  # amber
+    "#b57bff",  # mor
+    "#39c5cf",  # turkuaz
+    "#ff7a59",  # mercan
+    "#f0609e",  # pembe
+    "#a3c94f",  # limon yeşili
+)
+
+# ---- kısa geçiş animasyonları ----
+ANIM_MS = 130            # panel açılışı / sekme kayması
+ANIM_CLOSE_MS = 90       # panel kapanışı
+ANIM_HOVER_MS = 90       # satır vurgusu
+ANIM_FRAME_MS = 16       # ~60 fps
+ANIM_SLIDE = 10          # açılışta yukarı kayma (ölçeklenmemiş piksel)
+
+
+def sync_theme(theme: Theme) -> None:
+    """Etkin tema paletini UI kit'e aktarır ve ttk stil önbelleğini sıfırlar."""
+    global _THEME, _TTK_READY
+    _THEME = theme
+    _TTK_READY = False
+
+
+def _hex_rgb(color: str) -> tuple[int, int, int]:
+    h = (color or "#000000").lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    try:
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+    except (ValueError, IndexError):
+        return (128, 128, 128)
+
+
+def _hex_to_colorref(color: str) -> int:
+    r, g, b = _hex_rgb(color)
+    return (b << 16) | (g << 8) | r
+
+
+def dark_title_bar(win: tk.Toplevel) -> None:
+    """Başlık çubuğunu etkin temaya uyarlar (Win10 koyu mod + Win11 renk/köşe)."""
+    t = _THEME
+    try:
+        win.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
+        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        r, g, b = _hex_rgb(t.card)
+        is_dark = 1 if (0.299 * r + 0.587 * g + 0.114 * b) < 128 else 0
+        dark_val = ctypes.c_int(is_dark)
+        for attr in (20, 19):
+            if dwm(hwnd, attr, ctypes.byref(dark_val), ctypes.sizeof(dark_val)) == 0:
+                break
+        # Windows 11 DWM: yuvarlak köşe (33), çerçeve (34), başlık zemini (35), metin (36)
+        for attr, val in (
+            (33, 2),
+            (34, _hex_to_colorref(t.divider)),
+            (35, _hex_to_colorref(t.card)),
+            (36, _hex_to_colorref(t.fg)),
+        ):
+            cval = ctypes.c_int(val)
+            dwm(hwnd, attr, ctypes.byref(cval), ctypes.sizeof(cval))
+    except (AttributeError, OSError, tk.TclError, ValueError):
+        pass
+
+
+def _shade(hex_color: str, factor: float) -> str:
+    """hex rengi açar (factor>1) ya da koyulaştırır; modern hover için."""
+    hex_color = hex_color.lstrip("#")
+    if len(hex_color) != 6:
+        return "#" + hex_color
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (0, 2, 4))
+    if factor > 1.0:
+        lift = max(10, int((factor - 1.0) * 60))
+        r = max(0, min(255, max(int(r * factor), r + lift)))
+        g = max(0, min(255, max(int(g * factor), g + lift)))
+        b = max(0, min(255, max(int(b * factor), b + lift)))
+    else:
+        r = max(0, min(255, int(r * factor)))
+        g = max(0, min(255, int(g * factor)))
+        b = max(0, min(255, int(b * factor)))
+    return "#%02x%02x%02x" % (r, g, b)
+
+
+def modern_button(parent: tk.Misc, *args: Any, **kwargs: Any) -> tk.Button:
+    """tk.Button sarmalayıcı: düz görünüm + ince çerçeve + hover vurgusu.
+
+    Mevcut tk.Button argümanları aynen geçer; verilmezse modern varsayılanlar
+    uygulanır. Hover'da renk belirgin biçimde aydınlanır.
+    """
+    t = _THEME
+    kw = dict(kwargs)
+    kw.setdefault("relief", "flat")
+    kw.setdefault("bd", 0)
+    kw.setdefault("cursor", "hand2")
+    kw.setdefault("padx", 10)
+    kw.setdefault("pady", 4)
+    btn = tk.Button(parent, *args, **kw)
+    base = str(btn.cget("bg"))
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", base):
+        # sistem rengi adı (#SystemButtonFace gibi) hex değil; koyu varsayılana çek
+        base = t.btn
+        btn.configure(bg=base)
+    if "highlightthickness" not in kwargs:
+        is_flat_surface = base.lower() in (t.card.lower(), t.raised.lower())
+        if not is_flat_surface:
+            border = t.accent if base.lower() == t.accent.lower() else t.divider
+            btn.configure(highlightthickness=1, highlightbackground=border,
+                          highlightcolor=t.accent)
+        else:
+            btn.configure(highlightthickness=0)
+    try:
+        hover = t.accent_hover if base.lower() == t.accent.lower() else _shade(base, 1.18)
+    except (ValueError, TypeError):
+        hover = base
+    btn.configure(activebackground=hover,
+                  activeforeground=str(btn.cget("fg")))
+
+    def _enter(_ev: tk.Event, b: tk.Button = btn, h: str = hover) -> None:
+        b.configure(bg=h)
+
+    def _leave(_ev: tk.Event, b: tk.Button = btn, c: str = base) -> None:
+        b.configure(bg=c)
+
+    btn.bind("<Enter>", _enter, add="+")
+    btn.bind("<Leave>", _leave, add="+")
+    return btn
+
+
+def modern_entry(parent: tk.Misc, *args: Any, **kwargs: Any) -> tk.Entry:
+    """tk.Entry sarmalayıcı: ince çerçeve + odakta accent kenarlık."""
+    t = _THEME
+    kw = dict(kwargs)
+    kw.setdefault("bd", 0)
+    kw.setdefault("relief", "flat")
+    kw.setdefault("highlightthickness", 1)
+    kw.setdefault("highlightbackground", t.entry_border)
+    kw.setdefault("highlightcolor", t.accent)
+    kw.setdefault("insertbackground", t.fg)
+    return tk.Entry(parent, *args, **kw)
+
+
+def modern_checkbutton(parent: tk.Misc, *args: Any,
+                       **kwargs: Any) -> tk.Checkbutton:
+    """Koyu temalı düz onay kutusu.
+
+    Klasik tk.Checkbutton selectcolor'u Windows'ta doğru uygular;
+    ttk+clam gösterge rengini beyaz bıraktığı için tercih edilmez.
+    """
+    t = _THEME
+    kw = dict(kwargs)
+    kw.setdefault("bg", t.card)
+    kw.setdefault("fg", t.fg)
+    kw.setdefault("selectcolor", t.raised)
+    kw.setdefault("activebackground", t.card)
+    kw.setdefault("activeforeground", t.fg)
+    kw.setdefault("bd", 0)
+    kw.setdefault("highlightthickness", 0)
+    return tk.Checkbutton(parent, *args, **kw)
+
+
+def _ensure_ttk_style() -> None:
+    """clam teması + koyu kaydırma çubuğu stili; tek sefer kurulur."""
+    global _TTK_READY
+    if _TTK_READY:
+        return
+    t = _THEME
+    try:
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure(
+            "Modern.Vertical.TScrollbar",
+            background=t.track, troughcolor=t.card, bordercolor=t.card,
+            arrowcolor=t.muted, darkcolor=t.card, lightcolor=t.card,
+            gripcount=0, width=10)
+        style.map("Modern.Vertical.TScrollbar",
+                  background=[("active", t.btn_hover)])
+    except tk.TclError:
+        pass
+    _TTK_READY = True
+
+
+def modern_scrollbar(parent: tk.Misc, *args: Any,
+                     **kwargs: Any) -> ttk.Scrollbar:
+    """İnce, koyu, çerçevesiz kaydırma çubuğu — beyaz natif yerine.
+
+    Windows'ta klasik tk.Scrollbar natif tema ile çizildiği için renk
+    seçeneklerini yok sayar; ttk + clam teması renkleri uygular.
+    """
+    _ensure_ttk_style()
+    kwargs.pop("bg", None)
+    kwargs.pop("troughcolor", None)
+    kwargs.pop("activebackground", None)
+    kwargs.pop("bd", None)
+    kwargs.pop("highlightthickness", None)
+    kwargs.pop("relief", None)
+    kwargs.pop("width", None)
+    kwargs["style"] = "Modern.Vertical.TScrollbar"
+    return ttk.Scrollbar(parent, *args, **kwargs)
+
+
+def modern_card(parent: tk.Misc, **kwargs: Any) -> tk.Frame:
+    """Modern yükseltilmiş kart çerçevesi: RAISED zemin + 1px DIVIDER kenarlık."""
+    t = _THEME
+    kw = dict(kwargs)
+    kw.setdefault("bg", t.raised)
+    kw.setdefault("highlightthickness", 1)
+    kw.setdefault("highlightbackground", t.divider)
+    return tk.Frame(parent, **kw)
+
+
+def dialog_header(
+    dlg: tk.Toplevel,
+    title: str,
+    pad: int = 12,
+    subtitle: str | None = None,
+    badge: str | None = None,
+) -> tk.Frame:
+    """Modern diyalog başlığı: dikey accent şeridi + kalın başlık + isteğe bağlı rozet/alt başlık."""
+    t = _THEME
+    head = tk.Frame(dlg, bg=t.card)
+    head.pack(fill="x", padx=pad, pady=(pad, 4))
+    tk.Frame(head, bg=t.accent, width=3).pack(side="left", fill="y", padx=(0, 8), pady=1)
+    title_col = tk.Frame(head, bg=t.card)
+    title_col.pack(side="left", fill="x", expand=True)
+    top_row = tk.Frame(title_col, bg=t.card)
+    top_row.pack(fill="x")
+    tk.Label(
+        top_row,
+        text=title,
+        bg=t.card,
+        fg=t.fg,
+        font=("Segoe UI", 12, "bold"),
+        anchor="w",
+    ).pack(side="left")
+    if badge:
+        tk.Label(
+            top_row,
+            text=badge,
+            bg=t.raised,
+            fg=t.accent,
+            font=("Segoe UI", 7, "bold"),
+            highlightthickness=1,
+            highlightbackground=t.divider,
+        ).pack(side="left", padx=(8, 0), ipadx=5, ipady=1)
+    if subtitle:
+        tk.Label(
+            title_col,
+            text=subtitle,
+            bg=t.card,
+            fg=t.dim,
+            font=("Segoe UI", 8),
+            anchor="w",
+            justify="left",
+        ).pack(anchor="w", pady=(2, 0))
+    tk.Frame(dlg, bg=t.divider, height=1).pack(fill="x", padx=pad, pady=(4, 6))
+    return head
+
+
+def round_rect(
+    c: Any,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    r: float,
+    fill: str | None = None,
+    outline: str | None = None,
+    tags: Any = None,
+) -> None:
+    tags = tags or ()
+    if fill:
+        c.create_rectangle(x1 + r, y1, x2 - r, y2, fill=fill, outline="",
+                           tags=tags)
+        c.create_rectangle(x1, y1 + r, x2, y2 - r, fill=fill, outline="",
+                           tags=tags)
+        for ax, ay, start in ((x1, y1, 90), (x2 - 2 * r, y1, 0),
+                              (x2 - 2 * r, y2 - 2 * r, 270),
+                              (x1, y2 - 2 * r, 180)):
+            c.create_arc(ax, ay, ax + 2 * r, ay + 2 * r, start=start,
+                         extent=90, style="pieslice", fill=fill, outline=fill,
+                         tags=tags)
+    if outline:
+        c.create_line(x1 + r, y1, x2 - r, y1, fill=outline, tags=tags)
+        c.create_line(x1 + r, y2, x2 - r, y2, fill=outline, tags=tags)
+        c.create_line(x1, y1 + r, x1, y2 - r, fill=outline, tags=tags)
+        c.create_line(x2, y1 + r, x2, y2 - r, fill=outline, tags=tags)
+        for ax, ay, start in ((x1, y1, 90), (x2 - 2 * r, y1, 0),
+                              (x2 - 2 * r, y2 - 2 * r, 270),
+                              (x1, y2 - 2 * r, 180)):
+            c.create_arc(ax, ay, ax + 2 * r, ay + 2 * r, start=start,
+                         extent=90, style="arc", outline=outline, tags=tags)
+
+
+def anim_enabled() -> bool:
+    """Windows'ta 'animasyonları göster' kapalıysa False döner."""
+    try:
+        value = ctypes.c_int(1)
+        ok = ctypes.windll.user32.SystemParametersInfoW(
+            0x1042, 0, ctypes.byref(value), 0)   # SPI_GETCLIENTAREAANIMATION
+        return bool(ok and value.value)
+    except Exception:
+        return True
+
+
+def ease_out(t: float) -> float:
+    """0→1 arası hızlı başlayıp yavaşlayan yumuşatma."""
+    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    return 1.0 - (1.0 - t) ** 3
+
+
+def blend_color(src: str, dst: str, t: float) -> str:
+    """İki renk arasında `t` (0→1) oranında geçiş yapar."""
+    a, b = _hex_rgb(src), _hex_rgb(dst)
+    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    return "#%02x%02x%02x" % tuple(
+        int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
+
+
+def release_tk_variables(owner: Any) -> None:
+    """Kapanışta sahip nesne ağacındaki Tk Variable referanslarını bırakır.
+
+    Variable nesneleri root destroy edildikten sonra GC'ye kalırsa Tkinter
+    `main thread is not in main loop` gürültüsü üretebilir. DetailPanel gibi
+    yardımcı nesneler de Variable tuttuğu için doğrudan özniteliklerle sınırlı
+    kalmaz; yalnızca küçük özel nesne ağacında, derinlik sınırlı dolaşır.
+    Root hâlâ canlıyken referansı None yapmak Variable yıkıcısının temiz
+    çalışmasını sağlar. Yalnızca uygulama/test kapanışında çağrılmalı.
+    """
+    def walk(obj: Any, depth: int, seen: set[int]) -> None:
+        if obj is None or id(obj) in seen or depth > 5:
+            return
+        seen.add(id(obj))
+        try:
+            attrs = list(vars(obj).items())
+        except TypeError:
+            return
+        for name, value in attrs:
+            if isinstance(value, tk.Variable):
+                try:
+                    setattr(obj, name, None)
+                except (AttributeError, tk.TclError):
+                    pass
+                continue
+            if isinstance(value, (types.ModuleType, type, types.FunctionType,
+                                  types.MethodType)):
+                continue
+            module = getattr(type(value), "__module__", "")
+            if hasattr(value, "__dict__") and module not in ("builtins", "tkinter"):
+                walk(value, depth + 1, seen)
+
+    walk(owner, 0, set())
+
+
+def cancel_after_events(widget: tk.Misc) -> None:
+    """Widget interpreter'ındaki bekleyen `after` kayıtlarını iptal eder.
+
+    Tkinter'da zamanlayıcıya bağlı Python callable, root destroy edildiğinde
+    Tcl tarafından silinir; kuyrukta kalan olay sonra "invalid command name"
+    gürültüsü üretir. Çıkış/test teardown öncesi olayları iptal etmek bunu
+    önler. Geç kalmış veya zaten ateşlenmiş kayıtlar sessizce atlanır.
+    """
+    try:
+        timer_ids = widget.tk.call("after", "info")
+    except tk.TclError:
+        return
+    for timer_id in timer_ids or ():
+        try:
+            widget.after_cancel(timer_id)
+        except tk.TclError:
+            pass
+
+
+def run_anim(
+    widget: tk.Misc,
+    ms: int,
+    apply_fn: Any,
+    done: Any = None,
+    alive: Any = None,
+) -> None:
+    """`apply_fn(p)` çağrısını 0→1 arası karelerle yapar (p yumuşatılmış).
+
+    Widget yok edilirse ya da `alive()` False dönerse sessizce durur.
+    Animasyon kapalıysa tek karede son duruma atlar.
+    """
+    sw_mod = sys.modules.get("stock_widget")
+    check_anim = getattr(sw_mod, "anim_enabled", anim_enabled) if sw_mod is not None else anim_enabled
+    if ms <= 0 or not check_anim():
+        try:
+            apply_fn(1.0)
+            if done:
+                done()
+        except tk.TclError:
+            pass
+        return
+
+    frames = max(4, int(round(ms / float(ANIM_FRAME_MS))))
+    state = {"n": 0}
+
+    def tick() -> None:
+        if alive is not None and not alive():
+            return
+        state["n"] += 1
+        p = ease_out(min(1.0, state["n"] / float(frames)))
+        try:
+            apply_fn(p)
+            if state["n"] < frames:
+                widget.after(ANIM_FRAME_MS, tick)
+            elif done:
+                done()
+        except tk.TclError:
+            return
+
+    tick()
+
+
+def fade(
+    win: tk.Tk | tk.Toplevel,
+    start: float,
+    end: float,
+    ms: int,
+    done: Any = None,
+    alive: Any = None,
+) -> None:
+    """Pencere opaklığını `start`tan `end`e kaydırır."""
+    run_anim(win, ms,
+             lambda p: win.attributes("-alpha", start + (end - start) * p),
+             done=done, alive=alive)
+
+
+def pick_mono(root: tk.Tk) -> str:
+    """Fiyatlar için sabit genişlikli (tabular) bir yazı tipi seçer."""
+    try:
+        fams = set(tkfont.families(root))
+    except tk.TclError:
+        return "Segoe UI"
+    for f in ("Cascadia Mono", "Cascadia Code", "Consolas", "Courier New"):
+        if f in fams:
+            return f
+    return "Segoe UI"

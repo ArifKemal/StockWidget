@@ -148,6 +148,9 @@ class DetailPanel:
         self._fund_dialog: tk.Toplevel | None = None
         self._fund_rows: dict[str, Any] = {}
         self._hover_idx: int | None = None
+        self._hov_items: dict[str, int] = {}
+        self._hov_mode: str = ""
+        self._cursor_is_crosshair: bool = False
         self._tab_geo: list[tuple[Any, ...]] = []
         self._tab_y = (0.0, 0.0)
         self.zoom: dict[str, Any] = {}
@@ -575,23 +578,33 @@ class DetailPanel:
         p = self._plot
         y1, y2 = self.s(140), self.s(202)
         if not (p["x1"] - 2 <= event.x <= p["x2"] + 2 and y1 - 4 <= event.y <= y2 + 4):
-            if self._hover_idx is not None:
+            if self._cursor_is_crosshair:
                 self.canvas.config(cursor="")
+                self._cursor_is_crosshair = False
+            if self._hover_idx is not None:
                 self._clear_hover()
             return
         n = p["n"]
         frac = (event.x - p["x1"]) / float(p["x2"] - p["x1"])
         idx = max(0, min(n - 1, int(round(frac * (n - 1)))))
-        self.canvas.config(cursor="crosshair")
+        if not self._cursor_is_crosshair:
+            self.canvas.config(cursor="crosshair")
+            self._cursor_is_crosshair = True
+        if idx == self._hover_idx and self._hov_items:
+            return
         self._hover_idx = idx
         self._draw_hover(idx)
 
     def _on_leave(self, event: tk.Event) -> None:
-        self.canvas.config(cursor="")
+        if self._cursor_is_crosshair:
+            self.canvas.config(cursor="")
+            self._cursor_is_crosshair = False
         self._clear_hover()
 
     def _clear_hover(self) -> None:
         self._hover_idx = None
+        self._hov_items.clear()
+        self._hov_mode = ""
         try:
             self.canvas.delete("chov")
             self.canvas.itemconfig("axislbl", state="normal")
@@ -619,27 +632,11 @@ class DetailPanel:
         p = self._plot
         c, s = self.canvas, self.s
         n, spark = p["n"], p["spark"]
-        c.delete("chov")
-        c.itemconfig("axislbl", state="hidden")
         x1, x2, y1, y2 = p["x1"], p["x2"], p["y1"], p["y2"]
         px = x1 + (x2 - x1) * idx / float(n - 1)
         py = self._chart_y(spark[idx], p)
         if py is None:
             return
-
-            # seviye çizgisi + dikey imleç + belirgin nokta
-        c.create_line(x1, py, x2, py, fill=_swm().DIM, dash=(2, 4), tags=("chov",))
-        c.create_line(px, y1, px, y2, fill=_swm().ACCENT, dash=(2, 2), tags=("chov",))
-        c.create_oval(
-            px - s(4),
-            py - s(4),
-            px + s(4),
-            py + s(4),
-            fill=p["col"],
-            outline=_swm().FG,
-            width=max(1, s(1)),
-            tags=("chov",),
-        )
 
         price = spark[idx]
         base = p.get("prev") if self.tf == "1D" else spark[0]
@@ -651,16 +648,77 @@ class DetailPanel:
             if pct is not None
             else _swm().FG
         )
-
         lbl = self._hover_label(idx)
         price_txt = fmt_money(price, p.get("cur"))
-        if self._ody:
-            # Osilatör panelleri açıkken sabit bar panellerin üzerine binerdi;
-            # eksen-etiket bandı (sy2=202..osc=218, hover'da gizli) kompakt
-            # okumaya dönüşür.
-            mid = s(210)
-            c.create_text(
-                x1 + s(4),
+        mode = "osc" if self._ody else "bar"
+        r = s(4)
+
+        if self._hov_mode != mode or not self._hov_items:
+            c.delete("chov")
+            c.itemconfig("axislbl", state="hidden")
+            self._hov_items.clear()
+            self._hov_mode = mode
+            self._hov_items["hline"] = c.create_line(
+                x1, py, x2, py, fill=_swm().DIM, dash=(2, 4), tags=("chov",)
+            )
+            self._hov_items["vline"] = c.create_line(
+                px, y1, px, y2, fill=_swm().ACCENT, dash=(2, 2), tags=("chov",)
+            )
+            self._hov_items["dot"] = c.create_oval(
+                px - r,
+                py - r,
+                px + r,
+                py + r,
+                fill=p["col"],
+                outline=_swm().FG,
+                width=max(1, s(1)),
+                tags=("chov",),
+            )
+            if mode == "osc":
+                mid = s(210)
+                self._hov_items["lbl"] = c.create_text(
+                    x1 + s(4),
+                    mid,
+                    text=lbl,
+                    anchor="w",
+                    fill=_swm().MUTED,
+                    font=("Segoe UI", 7),
+                    tags=("chov",),
+                )
+                pct_txt = "%+.2f%%" % pct if pct is not None else ""
+                self._hov_items["pct"] = c.create_text(
+                    x2 - s(4),
+                    mid,
+                    text=pct_txt,
+                    anchor="e",
+                    fill=tcol,
+                    font=("Segoe UI", 7, "bold"),
+                    tags=("chov",),
+                )
+                self._hov_items["price"] = c.create_text(
+                    (x1 + x2) / 2.0,
+                    mid,
+                    text=price_txt,
+                    fill=_swm().FG,
+                    font=(self.app.mono, 8, "bold"),
+                    tags=("chov",),
+                )
+                return
+            by1, by2 = s(205), s(225)
+            mid = (by1 + by2) / 2.0
+            _swm().round_rect(
+                c,
+                x1,
+                by1,
+                x2,
+                by2,
+                s(8),
+                fill=_swm().RAISED,
+                outline=_swm().DIVIDER,
+                tags=("chov",),
+            )
+            self._hov_items["lbl"] = c.create_text(
+                x1 + s(10),
                 mid,
                 text=lbl,
                 anchor="w",
@@ -668,48 +726,28 @@ class DetailPanel:
                 font=("Segoe UI", 7),
                 tags=("chov",),
             )
-            pct_txt = "%+.2f%%" % pct if pct is not None else ""
-            c.create_text(
-                x2 - s(4),
-                mid,
-                text=pct_txt,
-                anchor="e",
-                fill=tcol,
-                font=("Segoe UI", 7, "bold"),
-                tags=("chov",),
-            )
-            c.create_text(
+            self._hov_items["price"] = c.create_text(
                 (x1 + x2) / 2.0,
                 mid,
                 text=price_txt,
                 fill=_swm().FG,
-                font=(self.app.mono, 8, "bold"),
+                font=(self.app.mono, 10, "bold"),
                 tags=("chov",),
             )
-            return
-        # grafiğin altında belirgin okuma çubuğu
+        else:
+            c.coords(self._hov_items["hline"], x1, py, x2, py)
+            c.coords(self._hov_items["vline"], px, y1, px, y2)
+            c.coords(self._hov_items["dot"], px - r, py - r, px + r, py + r)
+            c.itemconfig(self._hov_items["lbl"], text=lbl)
+            if mode == "osc":
+                pct_txt = "%+.2f%%" % pct if pct is not None else ""
+                c.itemconfig(self._hov_items["pct"], text=pct_txt, fill=tcol)
+                c.itemconfig(self._hov_items["price"], text=price_txt)
+                return
+
         by1, by2 = s(205), s(225)
         mid = (by1 + by2) / 2.0
-        _swm().round_rect(
-            c,
-            x1,
-            by1,
-            x2,
-            by2,
-            s(8),
-            fill=_swm().RAISED,
-            outline=_swm().DIVIDER,
-            tags=("chov",),
-        )
-        c.create_text(
-            x1 + s(10),
-            mid,
-            text=lbl,
-            anchor="w",
-            fill=_swm().MUTED,
-            font=("Segoe UI", 7),
-            tags=("chov",),
-        )
+        c.delete("chov_pct")
         if pct is not None:
             pct_txt = "%+.2f%%" % pct
             pw = self.app.font_pct.measure(pct_txt) + s(14)
@@ -725,7 +763,7 @@ class DetailPanel:
                 py1 + ph,
                 ph // 2,
                 fill=_swm().GREEN_DIM if pct >= 0 else _swm().RED_DIM,
-                tags=("chov",),
+                tags=("chov", "chov_pct"),
             )
             c.create_text(
                 (px1 + px2) / 2.0,
@@ -733,19 +771,13 @@ class DetailPanel:
                 text=pct_txt,
                 fill=tcol,
                 font=("Segoe UI", 8, "bold"),
-                tags=("chov",),
+                tags=("chov", "chov_pct"),
             )
             cx = (x1 + px1) / 2.0
         else:
             cx = (x1 + x2) / 2.0
-        c.create_text(
-            cx,
-            mid,
-            text=price_txt,
-            fill=_swm().FG,
-            font=(self.app.mono, 10, "bold"),
-            tags=("chov",),
-        )
+        c.coords(self._hov_items["price"], cx, mid)
+        c.itemconfig(self._hov_items["price"], text=price_txt)
 
         # ---------- geometry ----------
 
@@ -1807,6 +1839,77 @@ class DetailPanel:
             cursor="hand2",
             command=lambda: submit("below"),
         ).pack(side="left", expand=True, fill="x", padx=(s(5), 0), ipady=s(4))
+
+        # Günlük ±% değişim alarmı (hızlı eşik + özel yüzde)
+        pct_card = _swm().modern_card(dlg)
+        pct_card.pack(fill="x", padx=s(14), pady=(s(2), s(6)))
+        tk.Label(
+            pct_card,
+            text="GÜNLÜK ±% DEĞİŞİM ALARMI",
+            bg=_swm().RAISED,
+            fg=_swm().MUTED,
+            font=("Segoe UI", 7, "bold"),
+            anchor="w",
+        ).pack(fill="x", padx=s(8), pady=(s(6), s(3)))
+        pct_row = tk.Frame(pct_card, bg=_swm().RAISED)
+        pct_row.pack(fill="x", padx=s(8), pady=(0, s(7)))
+        existing_pct = _to_float(
+            ((self.app.cfg.get("alarms") or {}).get(self.symbol) or {}).get("pct")
+        )
+        pct_entry = _swm().modern_entry(
+            pct_row,
+            width=6,
+            bg=_swm().CARD,
+            fg=_swm().FG,
+            insertbackground=_swm().FG,
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=_swm().DIVIDER,
+            highlightcolor=_swm().ACCENT,
+            font=(self.app.mono, 9),
+        )
+        pct_entry.pack(side="left", ipady=s(2))
+        pct_entry.insert(
+            0,
+            ("%.2f" % existing_pct).rstrip("0").rstrip(".") if existing_pct else "5",
+        )
+
+        def submit_pct(val_override: float | None = None) -> None:
+            if val_override is not None:
+                val: float | None = val_override
+            else:
+                raw = (pct_entry.get() or "").strip().replace(",", ".").replace("%", "")
+                val = _to_float(raw)
+            if val is None or val <= 0 or val > 1000:
+                error.config(text="Geçerli bir yüzde gir (ör. 5).")
+                pct_entry.focus_set()
+                return
+            self.app.set_chart_alarm(self.symbol, "pct", val)
+            self.render()
+            dlg.destroy()
+
+        for preset in (3, 5, 10):
+            _swm().modern_button(
+                pct_row,
+                text="±%%%d" % preset,
+                bg=_swm().BTN,
+                fg=_swm().FG,
+                font=("Segoe UI", 7, "bold"),
+                padx=s(6),
+                pady=s(2),
+                command=lambda p=preset: submit_pct(float(p)),
+            ).pack(side="left", padx=(s(4), 0))
+        _swm().modern_button(
+            pct_row,
+            text="±% Kur",
+            bg=_swm().ACCENT,
+            fg="#ffffff",
+            font=("Segoe UI", 7, "bold"),
+            padx=s(8),
+            pady=s(2),
+            command=lambda: submit_pct(),
+        ).pack(side="right")
+
         _swm().modern_button(
             dlg,
             text="İptal",
@@ -2070,6 +2173,8 @@ class DetailPanel:
             pad = s(16)
             x2 = W - pad
         c.delete("all")
+        self._hov_items.clear()
+        self._hov_mode = ""
         _swm().round_rect(
             c, 0, 0, W - 1, H - 1, s(14), fill=_swm().CARD, outline=_swm().DIVIDER
         )
