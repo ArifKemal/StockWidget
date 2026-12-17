@@ -386,6 +386,13 @@ _DIRECT: dict[str, str] = {
     "Mor": "Purple",
     "Portföy pozisyonları": "Portfolio positions",
     "Sembol ekle / çıkar": "Add / remove symbols",
+    "KOMUT PALETİ": "COMMAND PALETTE",
+    "Fiyat, değişim %, K/Z %, HACIM×, RSI (1–99) ve SMA20 kesişimi.":
+        "Price, daily %, P/L %, VOL×, RSI (1–99) and SMA20 cross.",
+    "Gün içi getiri korelasyonu · mevcut grafik serilerinden yerel hesap.":
+        "Intraday return correlation · computed locally from chart series.",
+    "Mevcut takip listesini profil olarak sakla.":
+        "Save the current watchlist as a reusable profile.",
 }
 
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [

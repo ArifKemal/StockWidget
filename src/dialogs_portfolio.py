@@ -82,26 +82,22 @@ def open_portfolio_editor(self) -> tk.Toplevel:
 
             # ---- başlık ----
 
-    head = tk.Frame(dlg, bg=_swm().CARD)
-    head.pack(fill="x", padx=s(18), pady=(s(14), 0))
-    tk.Label(
-        head,
-        text="Portföy",
-        bg=_swm().CARD,
-        fg=_swm().FG,
-        font=("Segoe UI", 12, "bold"),
-    ).pack(side="left")
-    cur_lbl = tk.Label(
-        head, text=cur, bg=_swm().RAISED, fg=_swm().MUTED, font=("Segoe UI", 6, "bold")
-    )
-    cur_lbl.pack(side="left", padx=(s(8), 0), ipadx=s(4), ipady=s(1))
-    tk.Label(
+    head = _swm().dialog_header(
         dlg,
-        text="Adet, maliyet, hedef ve not gir; boş adet satırı siler.",
-        bg=_swm().CARD,
-        fg=_swm().DIM,
-        font=self.f_foot,
-    ).pack(anchor="w", padx=s(18), pady=(s(2), s(10)))
+        "Portföy",
+        pad=s(18),
+        subtitle="Adet, maliyet, hedef ve not gir; boş adet satırı siler.",
+    )
+    cur_lbl = tk.Label(
+        head,
+        text=cur,
+        bg=_swm().RAISED,
+        fg=_swm().ACCENT,
+        font=("Segoe UI", 7, "bold"),
+        highlightthickness=1,
+        highlightbackground=_swm().DIVIDER,
+    )
+    cur_lbl.pack(side="right", ipadx=s(6), ipady=s(2))
 
     # ---- özet şeridi ----
     summary = tk.Frame(

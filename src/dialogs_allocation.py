@@ -61,17 +61,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
     currencies = sorted(data["by_currency"], key=lambda c: -data["by_currency"][c])
 
     # başlık + grafik türü seçimi
-    header = tk.Frame(dlg, bg=_swm().CARD)
-    header.pack(fill="x", padx=pad, pady=(pad, 0))
-    tk.Label(
-        header,
-        text="Portföy dağılımı",
-        bg=_swm().CARD,
-        fg=_swm().FG,
-        font=("Segoe UI", 11, "bold"),
-    ).pack(side="left")
-    line = tk.Frame(dlg, bg=_swm().ACCENT, height=2)
-    line.pack(fill="x", padx=pad, pady=(s(3), s(4)))
+    header = _swm().dialog_header(dlg, "Portföy dağılımı", pad=pad)
     mode_var = tk.StringVar(value=self.cfg.get("alloc_chart", "bar"))
 
     canvas = tk.Canvas(dlg, width=width, bg=_swm().CARD, highlightthickness=0, bd=0)

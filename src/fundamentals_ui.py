@@ -38,14 +38,14 @@ def open_fundamentals_panel(self) -> None:
     except tk.TclError:
         pass
     _swm().dark_title_bar(dlg)
-    _swm().dialog_header(dlg, "Temel veriler · " + self.symbol, pad=s(18))
-    tk.Label(
+    _swm().dialog_header(
         dlg,
-        text="Yahoo verisi; yalnızca bu panel açıldığında istenir, 6 saat önbelleklenir.",
-        bg=_swm().CARD, fg=_swm().DIM, font=self.app.f_foot,
-    ).pack(anchor="w", padx=s(18), pady=(s(2), s(8)))
-    body = tk.Frame(dlg, bg=_swm().RAISED, highlightthickness=1,
-                    highlightbackground=_swm().DIVIDER)
+        "Temel veriler",
+        pad=s(18),
+        subtitle="Yahoo verisi; yalnızca bu panel açıldığında istenir, 6 saat önbelleklenir.",
+        badge=self.symbol,
+    )
+    body = _swm().modern_card(dlg)
     body.pack(fill="x", padx=s(18), pady=(0, s(8)))
     rows = (
         ("pe", "F/K"), ("forward_pe", "İleri F/K"),

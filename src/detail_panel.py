@@ -1735,21 +1735,13 @@ class DetailPanel:
         except tk.TclError:
             pass
         _swm().dark_title_bar(dlg)
-        tk.Label(
+        _swm().dialog_header(
             dlg,
-            text="ALARM FİYATI",
-            bg=_swm().CARD,
-            fg=_swm().MUTED,
-            font=self.app.f_title,
-        ).pack(anchor="w", padx=s(14), pady=(s(12), s(2)))
-        tk.Label(
-            dlg,
-            text="Grafik aralığının dışında bir seviye de olabilir.",
-            bg=_swm().CARD,
-            fg=_swm().DIM,
-            font=self.app.f_foot,
-            anchor="w",
-        ).pack(fill="x", padx=s(14), pady=(0, s(8)))
+            "Alarm fiyatı",
+            pad=s(14),
+            subtitle="Grafik aralığının dışında bir seviye de olabilir.",
+            badge=self.symbol,
+        )
         entry = _swm().modern_entry(
             dlg,
             bg=_swm().RAISED,

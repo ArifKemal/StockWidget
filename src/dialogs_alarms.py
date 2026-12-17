@@ -44,31 +44,37 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
         pass
     _swm().dark_title_bar(dlg)
 
-    _swm().dialog_header(dlg, "Alarmlar", pad=s(18))
+    _swm().dialog_header(
+        dlg,
+        "Alarmlar",
+        pad=s(18),
+        subtitle="Fiyat, değişim %, K/Z %, HACIM×, RSI (1–99) ve SMA20 kesişimi.",
+    )
     tk.Label(
         dlg,
-        text="Boş alan alarm yok demektir. HACIM× son barın önceki ortalamaya oranı, RSI 1-99, SMA20 kesişimi yön değişiminde bildirir. Eşik aşıldığında bir kez "
-        "tepsi bildirimi gelir; fiyat geri dönünce alarm yeniden kurulur. "
-        "Kâr/Zarar % alanları pozisyon maliyetine göredir.",
+        text="Boş alan alarm yok demektir. Eşik aşıldığında bir kez "
+        "tepsi bildirimi gelir; fiyat geri dönünce alarm yeniden kurulur.",
         bg=_swm().CARD,
         fg=_swm().DIM,
         font=self.f_foot,
         justify="left",
-        wraplength=s(450),
+        wraplength=s(620),
     ).pack(anchor="w", padx=s(18), pady=(0, s(6)))
 
-    quiet_row = tk.Frame(dlg, bg=_swm().CARD)
-    quiet_row.pack(fill="x", padx=s(18), pady=(0, s(6)))
+    quiet_card = _swm().modern_card(dlg)
+    quiet_card.pack(fill="x", padx=s(18), pady=(0, s(8)))
+    quiet_row = tk.Frame(quiet_card, bg=_swm().RAISED)
+    quiet_row.pack(fill="x", padx=s(10), pady=s(6))
     quiet_on = tk.BooleanVar(value=bool(self.cfg.get("quiet_enabled")))
     _swm().modern_checkbutton(
         quiet_row,
         text="Sessiz saat",
         variable=quiet_on,
-        bg=_swm().CARD,
-        fg=_swm().MUTED,
-        activebackground=_swm().CARD,
+        bg=_swm().RAISED,
+        fg=_swm().FG,
+        activebackground=_swm().RAISED,
         activeforeground=_swm().FG,
-        selectcolor=_swm().RAISED,
+        selectcolor=_swm().CARD,
         bd=0,
         highlightthickness=0,
         font=("Segoe UI", 8),
@@ -77,7 +83,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
     q_start = _swm().modern_entry(
         quiet_row,
         width=3,
-        bg=_swm().RAISED,
+        bg=_swm().CARD,
         fg=_swm().FG,
         insertbackground=_swm().FG,
         relief="flat",
@@ -89,12 +95,12 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
     q_start.insert(0, str(self.cfg.get("quiet_start", 23)))
     q_start.pack(side="left", padx=(s(6), 0), ipady=s(2))
     tk.Label(
-        quiet_row, text="–", bg=_swm().CARD, fg=_swm().MUTED, font=("Segoe UI", 8)
+        quiet_row, text="–", bg=_swm().RAISED, fg=_swm().MUTED, font=("Segoe UI", 8)
     ).pack(side="left", padx=s(3))
     q_end = _swm().modern_entry(
         quiet_row,
         width=3,
-        bg=_swm().RAISED,
+        bg=_swm().CARD,
         fg=_swm().FG,
         insertbackground=_swm().FG,
         relief="flat",
@@ -106,7 +112,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
     q_end.insert(0, str(self.cfg.get("quiet_end", 8)))
     q_end.pack(side="left", ipady=s(2))
     tk.Label(
-        quiet_row, text="(0–23)", bg=_swm().CARD, fg=_swm().DIM, font=("Segoe UI", 6)
+        quiet_row, text="(0–23)", bg=_swm().RAISED, fg=_swm().DIM, font=("Segoe UI", 6)
     ).pack(side="left", padx=(s(4), 0))
 
     sound_on = tk.BooleanVar(value=bool(self.cfg.get("alarm_sound")))
@@ -114,11 +120,11 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
         quiet_row,
         text="Ses",
         variable=sound_on,
-        bg=_swm().CARD,
-        fg=_swm().MUTED,
-        activebackground=_swm().CARD,
+        bg=_swm().RAISED,
+        fg=_swm().FG,
+        activebackground=_swm().RAISED,
         activeforeground=_swm().FG,
-        selectcolor=_swm().RAISED,
+        selectcolor=_swm().CARD,
         bd=0,
         highlightthickness=0,
         font=("Segoe UI", 8),

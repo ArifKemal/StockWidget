@@ -47,40 +47,28 @@ def open_correlation_matrix(self) -> tk.Toplevel:
         lambda e: (setattr(self, "_corr_dlg", None) if e.widget is dlg else None),
     )
 
-    pad = s(12)
+    pad = s(14)
+    _swm().dialog_header(
+        dlg,
+        "Korelasyon matrisi",
+        pad=pad,
+        subtitle="Gün içi getiri korelasyonu · mevcut grafik serilerinden yerel hesap.",
+        badge="%d" % len(symbols),
+    )
     label_w = s(56)
     cell_w = s(38)
     cell_h = s(23)
     n = len(symbols)
-    width = max(s(260), pad * 2 + label_w + n * cell_w)
-    height = max(s(150), pad * 2 + s(48) + n * cell_h)
+    width = max(s(280), pad * 2 + label_w + n * cell_w)
+    height = max(s(90), pad + s(24) + n * cell_h)
     canvas = tk.Canvas(
         dlg, width=width, height=height, bg=_swm().CARD, highlightthickness=0, bd=0
     )
     canvas.pack()
-    canvas.create_text(
-        pad,
-        pad,
-        text="Gün içi getiri korelasyonu",
-        anchor="nw",
-        fill=_swm().FG,
-        font=("Segoe UI", 10, "bold"),
-    )
-    canvas.create_text(
-        pad,
-        pad + s(19),
-        text="Mevcut grafik serileriyle yerel hesap; ek API isteği yok.",
-        anchor="nw",
-        fill=_swm().DIM,
-        font=("Segoe UI", 7),
-    )
-    canvas.create_rectangle(
-        pad, pad + s(33), pad + s(58), pad + s(35), fill=_swm().ACCENT, outline=""
-    )
     if n < 2:
         canvas.create_text(
             pad,
-            pad + s(48),
+            s(16),
             text="Matris için en az iki sembol gerekli.",
             anchor="nw",
             fill=_swm().MUTED,
@@ -92,7 +80,7 @@ def open_correlation_matrix(self) -> tk.Toplevel:
         {sym: ((self.last.get(sym) or {}).get("spark") or []) for sym in symbols}
     )
     x0 = pad + label_w
-    y0 = pad + s(45)
+    y0 = s(18)
     mono = getattr(self, "mono", "Consolas")
     for col, sym in enumerate(symbols):
         x = x0 + col * cell_w + cell_w / 2.0

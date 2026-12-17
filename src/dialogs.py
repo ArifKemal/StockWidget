@@ -61,7 +61,12 @@ def open_symbol_editor(self) -> tk.Toplevel:
         pass
     _swm().dark_title_bar(dlg)
 
-    _swm().dialog_header(dlg, "Takip listesi", pad=s(14))
+    _swm().dialog_header(
+        dlg,
+        "Takip listesi",
+        pad=s(14),
+        badge="%d/%d" % (len(self.cfg.get("symbols") or []), MAX_SYMBOLS),
+    )
     listf = tk.Frame(dlg, bg=_swm().CARD)
     listf.pack(fill="both", expand=True, padx=s(14))
 
@@ -311,17 +316,12 @@ def open_group_editor(self) -> tk.Toplevel:
     except tk.TclError:
         pass
     _swm().dark_title_bar(dlg)
-    _swm().dialog_header(dlg, "Sembol grupları", pad=s(18))
-    tk.Label(
+    _swm().dialog_header(
         dlg,
-        text="Grup adı yaz; boş bırakılan sembol grupsuz kalır. "
-        "Menüdeki Grup filtresinden seçebilirsin.",
-        bg=_swm().CARD,
-        fg=_swm().DIM,
-        font=self.f_foot,
-        justify="left",
-        wraplength=s(320),
-    ).pack(anchor="w", padx=s(18), pady=(0, s(8)))
+        "Sembol grupları",
+        pad=s(18),
+        subtitle="Grup adı yaz; boş bırakılan sembol grupsuz kalır.",
+    )
     holder = tk.Frame(dlg, bg=_swm().CARD)
     holder.pack(fill="both", expand=True, padx=s(18))
     cv = tk.Canvas(holder, bg=_swm().CARD, highlightthickness=0, bd=0, height=s(330))
@@ -456,9 +456,15 @@ def save_watchlist_dialog(self) -> None:
     except tk.TclError:
         pass
     _swm().dark_title_bar(dlg)
+    _swm().dialog_header(
+        dlg,
+        "Liste kaydet",
+        pad=s(14),
+        subtitle="Mevcut takip listesini profil olarak sakla.",
+    )
     tk.Label(
         dlg, text="Liste adı", bg=_swm().CARD, fg=_swm().MUTED, font=self.f_foot
-    ).pack(anchor="w", padx=s(14), pady=(s(12), s(3)))
+    ).pack(anchor="w", padx=s(14), pady=(s(2), s(3)))
     entry = _swm().modern_entry(
         dlg,
         width=20,

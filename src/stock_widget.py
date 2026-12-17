@@ -868,17 +868,33 @@ def hotkey_loop(events: Any, stop_flag: Any) -> None:
         events.put("unavailable")
 
 
+def _hex_to_colorref(color: str) -> int:
+    r, g, b = _hex_rgb(color)
+    return (b << 16) | (g << 8) | r
+
+
 def dark_title_bar(win: tk.Toplevel) -> None:
+    """Başlık çubuğunu etkin temaya uyarlar (Win10 koyu mod + Win11 renk/köşe)."""
     try:
         win.update_idletasks()
         hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
-        value = ctypes.c_int(1)
+        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        r, g, b = _hex_rgb(CARD)
+        is_dark = 1 if (0.299 * r + 0.587 * g + 0.114 * b) < 128 else 0
+        dark_val = ctypes.c_int(is_dark)
         for attr in (20, 19):
-            if ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                    hwnd, attr, ctypes.byref(value),
-                    ctypes.sizeof(value)) == 0:
+            if dwm(hwnd, attr, ctypes.byref(dark_val), ctypes.sizeof(dark_val)) == 0:
                 break
-    except Exception:
+        # Windows 11 DWM: yuvarlak köşe (33), çerçeve (34), başlık zemini (35), metin (36)
+        for attr, val in (
+            (33, 2),
+            (34, _hex_to_colorref(DIVIDER)),
+            (35, _hex_to_colorref(CARD)),
+            (36, _hex_to_colorref(FG)),
+        ):
+            cval = ctypes.c_int(val)
+            dwm(hwnd, attr, ctypes.byref(cval), ctypes.sizeof(cval))
+    except (AttributeError, OSError, tk.TclError, ValueError):
         pass
 
 
@@ -902,32 +918,46 @@ def _shade(hex_color: str, factor: float) -> str:
     if len(hex_color) != 6:
         return "#" + hex_color
     r, g, b = (int(hex_color[i:i + 2], 16) for i in (0, 2, 4))
-    r = max(0, min(255, int(r * factor)))
-    g = max(0, min(255, int(g * factor)))
-    b = max(0, min(255, int(b * factor)))
+    if factor > 1.0:
+        lift = max(10, int((factor - 1.0) * 60))
+        r = max(0, min(255, max(int(r * factor), r + lift)))
+        g = max(0, min(255, max(int(g * factor), g + lift)))
+        b = max(0, min(255, max(int(b * factor), b + lift)))
+    else:
+        r = max(0, min(255, int(r * factor)))
+        g = max(0, min(255, int(g * factor)))
+        b = max(0, min(255, int(b * factor)))
     return "#%02x%02x%02x" % (r, g, b)
 
 
 def modern_button(parent: tk.Misc, *args: Any, **kwargs: Any) -> tk.Button:
-    """tk.Button sarmalayıcı: düz görünüm + hover vurgusu + tutarlı padding.
+    """tk.Button sarmalayıcı: düz görünüm + ince çerçeve + hover vurgusu.
 
     Mevcut tk.Button argümanları aynen geçer; verilmezse modern varsayılanlar
-    uygulanır. Hover'da renk %12 açılır.
+    uygulanır. Hover'da renk belirgin biçimde aydınlanır.
     """
     kw = dict(kwargs)
     kw.setdefault("relief", "flat")
     kw.setdefault("bd", 0)
     kw.setdefault("cursor", "hand2")
     kw.setdefault("padx", 10)
-    kw.setdefault("pady", 3)
+    kw.setdefault("pady", 4)
     btn = tk.Button(parent, *args, **kw)
     base = str(btn.cget("bg"))
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", base):
         # sistem rengi adı (#SystemButtonFace gibi) hex değil; koyu varsayılana çek
         base = BTN
         btn.configure(bg=base)
+    if "highlightthickness" not in kwargs:
+        is_flat_surface = base.lower() in (CARD.lower(), RAISED.lower())
+        if not is_flat_surface:
+            border = ACCENT if base.lower() == ACCENT.lower() else DIVIDER
+            btn.configure(highlightthickness=1, highlightbackground=border,
+                          highlightcolor=ACCENT)
+        else:
+            btn.configure(highlightthickness=0)
     try:
-        hover = _shade(base, 1.18)
+        hover = ACCENT_HOVER if base.lower() == ACCENT.lower() else _shade(base, 1.18)
     except (ValueError, TypeError):
         hover = base
     btn.configure(activebackground=hover,
@@ -1015,14 +1045,59 @@ def modern_scrollbar(parent: tk.Misc, *args: Any,
     return ttk.Scrollbar(parent, *args, **kwargs)
 
 
-def dialog_header(dlg: tk.Toplevel, title: str, pad: int = 12) -> tk.Frame:
-    """Modern diyalog başlığı: kalın başlık + ince accent çizgisi."""
+def modern_card(parent: tk.Misc, **kwargs: Any) -> tk.Frame:
+    """Modern yükseltilmiş kart çerçevesi: RAISED zemin + 1px DIVIDER kenarlık."""
+    kw = dict(kwargs)
+    kw.setdefault("bg", RAISED)
+    kw.setdefault("highlightthickness", 1)
+    kw.setdefault("highlightbackground", DIVIDER)
+    return tk.Frame(parent, **kw)
+
+
+def dialog_header(
+    dlg: tk.Toplevel,
+    title: str,
+    pad: int = 12,
+    subtitle: str | None = None,
+    badge: str | None = None,
+) -> tk.Frame:
+    """Modern diyalog başlığı: dikey accent şeridi + kalın başlık + isteğe bağlı rozet/alt başlık."""
     head = tk.Frame(dlg, bg=CARD)
-    head.pack(fill="x", padx=pad, pady=(pad, 2))
-    tk.Label(head, text=title, bg=CARD, fg=FG,
-             font=("Segoe UI", 11, "bold")).pack(side="left")
-    line = tk.Frame(dlg, bg=ACCENT, height=2)
-    line.pack(fill="x", padx=pad, pady=(0, 4))
+    head.pack(fill="x", padx=pad, pady=(pad, 4))
+    tk.Frame(head, bg=ACCENT, width=3).pack(side="left", fill="y", padx=(0, 8), pady=1)
+    title_col = tk.Frame(head, bg=CARD)
+    title_col.pack(side="left", fill="x", expand=True)
+    top_row = tk.Frame(title_col, bg=CARD)
+    top_row.pack(fill="x")
+    tk.Label(
+        top_row,
+        text=title,
+        bg=CARD,
+        fg=FG,
+        font=("Segoe UI", 12, "bold"),
+        anchor="w",
+    ).pack(side="left")
+    if badge:
+        tk.Label(
+            top_row,
+            text=badge,
+            bg=RAISED,
+            fg=ACCENT,
+            font=("Segoe UI", 7, "bold"),
+            highlightthickness=1,
+            highlightbackground=DIVIDER,
+        ).pack(side="left", padx=(8, 0), ipadx=5, ipady=1)
+    if subtitle:
+        tk.Label(
+            title_col,
+            text=subtitle,
+            bg=CARD,
+            fg=DIM,
+            font=("Segoe UI", 8),
+            anchor="w",
+            justify="left",
+        ).pack(anchor="w", pady=(2, 0))
+    tk.Frame(dlg, bg=DIVIDER, height=1).pack(fill="x", padx=pad, pady=(4, 6))
     return head
 
 

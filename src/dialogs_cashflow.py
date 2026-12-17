@@ -45,10 +45,12 @@ def open_portfolio_cashflow_editor(self) -> tk.Toplevel:
     except tk.TclError:
         pass
     _swm().dark_title_bar(dlg)
-    _swm().dialog_header(dlg, "Nakit ve hareketler", pad=s(18))
-    tk.Label(dlg, text="Kur çevirisi yapılmaz; para birimleri ayrı kovada toplanır.",
-             bg=_swm().CARD, fg=_swm().DIM, font=self.f_foot).pack(
-        anchor="w", padx=s(18), pady=(s(2), s(8)))
+    _swm().dialog_header(
+        dlg,
+        "Nakit ve hareketler",
+        pad=s(18),
+        subtitle="Kur çevirisi yapılmaz; para birimleri ayrı kovada toplanır.",
+    )
 
     def parse_amount(widget: tk.Entry) -> float | None:
         text = (widget.get() or "").strip().replace(",", ".")

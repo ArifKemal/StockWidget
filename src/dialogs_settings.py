@@ -46,6 +46,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
     if center:
         self._settings_scroll = (0.0, 1.0)
     dlg.configure(bg=_swm().CARD)
+    _swm().dark_title_bar(dlg)
     for child in dlg.winfo_children():
         child.destroy()
     self._settings_last_lbl = None
@@ -53,29 +54,13 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
     self._settings_status_lbl = None
 
     # ---- başlık ----
-    head = tk.Frame(dlg, bg=_swm().CARD)
-    head.pack(fill="x", padx=s(18), pady=(s(14), 0))
-    tk.Label(
-        head,
-        text="Ayarlar",
-        bg=_swm().CARD,
-        fg=_swm().FG,
-        font=("Segoe UI", 12, "bold"),
-    ).pack(side="left")
-    tk.Label(
-        head,
-        text=_swm().APP_VERSION,
-        bg=_swm().RAISED,
-        fg=_swm().MUTED,
-        font=("Segoe UI", 6, "bold"),
-    ).pack(side="left", padx=(s(8), 0), ipadx=s(4), ipady=s(1))
-    tk.Label(
+    _swm().dialog_header(
         dlg,
-        text="Değişiklikler anında uygulanır.",
-        bg=_swm().CARD,
-        fg=_swm().DIM,
-        font=self.f_foot,
-    ).pack(anchor="w", padx=s(18), pady=(s(2), s(6)))
+        "Ayarlar",
+        pad=s(18),
+        subtitle="Değişiklikler anında uygulanır.",
+        badge=_swm().APP_VERSION,
+    )
 
     # ---- kaydırılabilir gövde ----
     holder = tk.Frame(dlg, bg=_swm().CARD)

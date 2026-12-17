@@ -29,24 +29,42 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
     dlg.configure(bg=_swm().CARD)
     dlg.attributes("-topmost", True)
     dlg.overrideredirect(True)
-    dlg.configure(highlightthickness=1, highlightbackground=_swm().ENTRY_BORDER)
+    dlg.configure(highlightthickness=1, highlightbackground=_swm().ACCENT)
     dlg.bind(
         "<Destroy>",
         lambda e: (setattr(self, "_palette_dlg", None) if e.widget is dlg else None),
     )
 
+    tk.Frame(dlg, bg=_swm().ACCENT, height=2).pack(fill="x")
+    hdr = tk.Frame(dlg, bg=_swm().CARD)
+    hdr.pack(fill="x", padx=s(10), pady=(s(6), s(2)))
+    tk.Label(
+        hdr,
+        text="KOMUT PALETİ",
+        bg=_swm().CARD,
+        fg=_swm().ACCENT,
+        font=("Segoe UI", 7, "bold"),
+    ).pack(side="left")
+    tk.Label(
+        hdr,
+        text="↑↓ · Enter · Esc",
+        bg=_swm().CARD,
+        fg=_swm().DIM,
+        font=("Segoe UI", 7),
+    ).pack(side="right")
+
     entry = _swm().modern_entry(
         dlg,
         bg=_swm().RAISED,
         fg=_swm().FG,
-        font=("Segoe UI", 11),
+        font=("Segoe UI", 10),
         insertbackground=_swm().FG,
     )
-    entry.pack(fill="x", padx=s(8), pady=(s(8), s(4)), ipady=s(5))
+    entry.pack(fill="x", padx=s(10), pady=(s(2), s(6)), ipady=s(5))
     entry.focus_set()
 
     rows_frame = tk.Frame(dlg, bg=_swm().CARD)
-    rows_frame.pack(fill="both", expand=True, padx=s(4), pady=(0, s(4)))
+    rows_frame.pack(fill="both", expand=True, padx=s(6), pady=(0, s(6)))
 
     # komut listesi: (etiket, anahtarlar, eylem)
     def sym_action(sym: str) -> Any:
@@ -129,7 +147,7 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
         state["sel"] = 0
         render()
         dlg.update_idletasks()
-        h = s(8) * 2 + s(30) + min(len(state["matches"]), 8) * s(25) + s(6)
+        h = s(28) + s(34) + min(len(state["matches"]), 8) * s(27) + s(12)
         x = self.root.winfo_rootx() + max(0, (self.W - width) // 2)
         y = self.root.winfo_rooty() + s(48)
         dlg.geometry("%dx%d+%d+%d" % (width, h, max(0, x), max(0, y)))

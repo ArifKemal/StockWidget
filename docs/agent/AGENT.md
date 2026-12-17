@@ -1472,3 +1472,19 @@ temiz çalışır; kod değişikliği yok.
   dizinden çözer; `tests/__init__.py`, `tools/{ui_matrix,screenshot,record_demo,bump_version}.py`,
   `packaging/StockWidget*.spec` ve `.github/workflows/{ci,release}.yml` `src/`
   yoluna güncellendi. Kök vitrin ~15 satıra indi.
+
+### Tüm diyaloglar için modern görünüm güncellemesi (2026-12-16)
+
+- **Ortak UI kiti (`src/stock_widget.py`):**
+  - `dark_title_bar`: Açık/koyu tema luminans algısı + Windows 11 DWM yuvarlak
+    köşe (`33`), tema uyumlu çerçeve (`34`), başlık zemini (`35`) ve metin (`36`).
+  - `dialog_header(dlg, title, pad, subtitle=None, badge=None)`: solda `3px`
+    dikey `ACCENT` şeridi, isteğe bağlı rozet/alt başlık ve tam genişlik `1px`
+    `DIVIDER` çizgisi; `modern_card` eklendi.
+  - `modern_button`: koyu temalarda net ayrım için ince `1px` kenarlık + koyu
+    yüzeylerde görünür hover aydınlatması.
+- **Tüm 10 açılabilir sayfa tek dile alındı:** Ayarlar (tema değişiminde başlık
+  çubuğu da anında güncellenir), Portföy, Alarmlar (sessiz saat/ses kartı),
+  Nakit ve hareketler, Portföy dağılımı, Korelasyon matrisi, Komut paleti
+  (`Ctrl+K` üst accent şeridi + kısayol ipucu), Temel veriler, Takip listesi,
+  Sembol grupları, Liste kaydet ve Grafik alarm fiyatı diyalogu.
