@@ -1,13 +1,13 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "A lightweight desktop stock tracking widget for Windows",
   "homepage": "https://github.com/ArifKemal/StockWidget",
   "license": "MIT",
   "notes": "Settings are stored in '%APPDATA%\\StockWidget'.",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/ArifKemal/StockWidget/releases/download/v1.7.0/StockWidget-1.7.0-portable.zip",
-      "hash": "a3f6dc833744b1b1ad7bb55184e723d4a2b166db3088cbb77e8545eb2f615b73"
+      "url": "https://github.com/ArifKemal/StockWidget/releases/download/v1.8.0/StockWidget-1.8.0-portable.zip",
+      "hash": "46a4f3f1d113069e54346dcc1f741572e88859c8ddb92edc063b1b3a4dfe01bd"
     }
   },
   "shortcuts": [
