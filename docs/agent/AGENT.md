@@ -1499,3 +1499,8 @@ temiz çalışır; kod değişikliği yok.
   - `set_alarm_level` / `clear_alarm_level` artık `"pct"` türünü de destekler; `detail_panel.py` hızlı alarm penceresine `GÜNLÜK ±% DEĞİŞİM ALARMI` kartı (`±%3` / `±%5` / `±%10` hızlı düğmeler + özel yüzde) eklendi.
   - Yeni GitHub sürümü algılandığında ana kart alt çubuğunda ve Ayarlar başlığında tıklanabilir sessiz `↑ vX.Y.Z` rozeti gösterilir.
   - `macro_strip` (varsayılan `False`): Ayarlar ve sağ tık menüsünden açılabilen tek satırlık `SPY · QQQ · VIX · USD/TRY` makro özet şeridi (`5 dk` TTL, ayrı `_macro_quotes` önbelleği).
+- **Portföy dağılımı, takip grafiği, korelasyon ve temel veriler görsel yenilemesi (2026-12-17):**
+  - `src/dialogs_allocation.py`: `4x` supersampled PIL donut (`_render_donut_photo`), dilim/satır hover etkileşimi (canlı merkez özeti), çubuk görünümünde üstte yığılmış dağılım şeridi ve `Palet`/`Sembol` renk modu (`alloc_palette`).
+  - `src/dialogs_portfolio.py`: Ayarlanabilir portföy takip grafiği (`7G`/`30G`/`90G`/`TÜMÜ`, `Değer`/`Getiri %`, PIL dikey gradient `Dolgu`, opsiyonel `Maliyet` çizgisi varsayılan kapalı, kılavuz çizgileri ve canlı crosshair okuma; tercihler `config.json`'da kalıcı).
+  - `src/dialogs_correlation.py`: Yumuşatılmış köşegen (`1.00`), altta `-1..+1` renk ölçeği ve canlı hücre hover yorum çubuğu.
+  - `src/fundamentals_ui.py`: Üstte 3 kompakt KPI kartı (`Piyasa Değeri`, `F/K`, `Temettü`), ayırıcılı detay satırları, Beta/Temettü renk vurgusu ve başlıkta `⟳` yenileme düğmesi.

@@ -133,6 +133,16 @@ python tools/ui_matrix.py
 
 ---
 
+## Gizlilik
+
+StockWidget telemetri, analitik, çökme raporu veya kişisel veri **toplamaz** ve kullanıcı verilerini hiçbir harici sunucuya **göndermez**. Tüm izleme listeleri, portföy pozisyonları, alarmlar, notlar ve tercihler yalnızca yerel `%APPDATA%\StockWidget\` klasöründe saklanır. Ağ istekleri yalnızca halka açık piyasa fiyatları, grafikler, haberler ve temel veriler (Yahoo Finance / Nasdaq) ile yeni GitHub sürümlerini denetlemek (`api.github.com`) için yapılır.
+
+## Kod İmzalama
+
+Sürüm çıktıları [GitHub Actions](../.github/workflows/release.yml) üzerinde tekrarlanabilir şekilde, SLSA yapı kanıtı ve CycloneDX SBOM ile üretilir. Ücretsiz açık kaynak Windows kod imzalama için [SignPath Foundation](https://signpath.org/) başvurusu yapılmıştır; onay sonrasında resmi `v*` sürümleri SignPath Foundation sertifikasıyla imzalanacaktır (ayrıntılar: [docs/imzalama.md](imzalama.md)).
+
+---
+
 ## Lisans
 
 MIT — ayrıntılar için [LICENSE](../LICENSE). Copyright (c) 2026 Arif Kemal.

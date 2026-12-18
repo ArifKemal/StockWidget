@@ -5,8 +5,10 @@ Implementasyon DetailPanel'den ayrıldı; fonksiyonlar ilk parametre olarak pane
 edilebilir bir modülde kalır.
 """
 
-import threading
+from __future__ import annotations
+
 import sys
+import threading
 import tkinter as tk
 from typing import Any
 
@@ -27,6 +29,7 @@ def open_fundamentals_panel(self) -> None:
         dlg.focus_set()
         return
     s = self.s
+    mono = getattr(self.app, "mono", "Consolas")
     dlg = tk.Toplevel(self.win)
     self._fund_dialog = dlg
     dlg.configure(bg=_swm().CARD)
@@ -38,42 +41,130 @@ def open_fundamentals_panel(self) -> None:
     except tk.TclError:
         pass
     _swm().dark_title_bar(dlg)
-    _swm().dialog_header(
+
+    head = _swm().dialog_header(
         dlg,
         "Temel veriler",
-        pad=s(18),
+        pad=s(16),
         subtitle="Yahoo verisi; yalnızca bu panel açıldığında istenir, 6 saat önbelleklenir.",
         badge=self.symbol,
     )
-    body = _swm().modern_card(dlg)
-    body.pack(fill="x", padx=s(18), pady=(0, s(8)))
-    rows = (
-        ("pe", "F/K"), ("forward_pe", "İleri F/K"),
-        ("market_cap", "Piyasa değeri"), ("dividend_yield", "Temettü verimi"),
-        ("beta", "Beta"), ("sector", "Sektör"), ("industry", "Endüstri"),
-    )
+
+    def _reload() -> None:
+        for k, lbl in self._fund_rows.items():
+            if k == "status":
+                lbl.config(text="Yenileniyor…", fg=_swm().DIM)
+            else:
+                lbl.config(text="…", fg=_swm().DIM)
+        threading.Thread(
+            target=fetch_fundamentals_worker, args=(self,), daemon=True
+        ).start()
+
+    _swm().modern_button(
+        head,
+        text="⟳",
+        bg=_swm().BTN,
+        fg=_swm().FG,
+        font=("Segoe UI Symbol", 9),
+        padx=s(7),
+        pady=s(1),
+        command=_reload,
+    ).pack(side="right", anchor="n")
+
     self._fund_rows = {}
-    for idx, (key, label) in enumerate(rows):
-        tk.Label(body, text=label, bg=_swm().RAISED, fg=_swm().MUTED,
-                 font=("Segoe UI", 8), anchor="w").grid(
-            row=idx, column=0, sticky="ew", padx=(s(10), s(20)), pady=s(4))
-        value = tk.Label(body, text="yükleniyor…", bg=_swm().RAISED,
-                         fg=_swm().FG, font=("Segoe UI", 8, "bold"), anchor="e")
-        value.grid(row=idx, column=1, sticky="ew", padx=(0, s(10)), pady=s(4))
+
+    # Üst 3 kompakt KPI kartı: Piyasa değeri · F/K · Temettü
+    kpi_row = tk.Frame(dlg, bg=_swm().CARD)
+    kpi_row.pack(fill="x", padx=s(16), pady=(s(2), s(8)))
+    for idx, (key, label) in enumerate(
+        (
+            ("market_cap", "PİYASA DEĞERİ"),
+            ("pe", "F/K"),
+            ("dividend_yield", "TEMETTÜ"),
+        )
+    ):
+        kpi_row.grid_columnconfigure(idx, weight=1, uniform="kpi")
+        card = _swm().modern_card(kpi_row)
+        card.grid(
+            row=0,
+            column=idx,
+            sticky="nsew",
+            padx=(0 if idx == 0 else s(4), 0 if idx == 2 else s(4)),
+        )
+        tk.Label(
+            card,
+            text=label,
+            bg=_swm().RAISED,
+            fg=_swm().DIM,
+            font=("Segoe UI", 6, "bold"),
+            anchor="w",
+        ).pack(fill="x", padx=s(8), pady=(s(6), s(1)))
+        val = tk.Label(
+            card,
+            text="yükleniyor…",
+            bg=_swm().RAISED,
+            fg=_swm().FG,
+            font=(mono, 10, "bold"),
+            anchor="w",
+        )
+        val.pack(fill="x", padx=s(8), pady=(0, s(7)))
+        self._fund_rows[key] = val
+
+    # Alt detay kartı: İleri F/K · Beta · Sektör · Endüstri
+    body = _swm().modern_card(dlg)
+    body.pack(fill="x", padx=s(16), pady=(0, s(8)))
+    detail_rows = (
+        ("forward_pe", "İleri F/K"),
+        ("beta", "Beta"),
+        ("sector", "Sektör"),
+        ("industry", "Endüstri"),
+    )
+    for idx, (key, label) in enumerate(detail_rows):
+        if idx > 0:
+            tk.Frame(body, bg=_swm().DIVIDER, height=1).pack(
+                fill="x", padx=s(10)
+            )
+        row_f = tk.Frame(body, bg=_swm().RAISED)
+        row_f.pack(fill="x", padx=s(10), pady=s(6))
+        tk.Label(
+            row_f,
+            text=label,
+            bg=_swm().RAISED,
+            fg=_swm().MUTED,
+            font=("Segoe UI", 8),
+            anchor="w",
+        ).pack(side="left")
+        value = tk.Label(
+            row_f,
+            text="yükleniyor…",
+            bg=_swm().RAISED,
+            fg=_swm().FG,
+            font=(mono if key in ("forward_pe", "beta") else "Segoe UI", 8, "bold"),
+            anchor="e",
+        )
+        value.pack(side="right", padx=(s(18), 0))
         self._fund_rows[key] = value
-    body.grid_columnconfigure(1, weight=1)
-    foot = tk.Label(dlg, text="", bg=_swm().CARD, fg=_swm().DIM,
-                    font=self.app.f_foot, anchor="w")
-    foot.pack(fill="x", padx=s(18), pady=(0, s(12)))
+
+    foot = tk.Label(
+        dlg, text="", bg=_swm().CARD, fg=_swm().DIM, font=self.app.f_foot, anchor="w"
+    )
+    foot.pack(fill="x", padx=s(16), pady=(0, s(12)))
     self._fund_rows["status"] = foot
-    threading.Thread(target=fetch_fundamentals_worker, args=(self,), daemon=True).start()
+    threading.Thread(
+        target=fetch_fundamentals_worker, args=(self,), daemon=True
+    ).start()
     dlg.bind("<Escape>", lambda ev: dlg.destroy())
-    dlg.bind("<Destroy>", lambda ev: setattr(self, "_fund_dialog", None)
-             if ev.widget is dlg else None)
+    dlg.bind(
+        "<Destroy>",
+        lambda ev: setattr(self, "_fund_dialog", None) if ev.widget is dlg else None,
+    )
     dlg.update_idletasks()
+    w = max(s(340), dlg.winfo_reqwidth())
+    h = dlg.winfo_reqheight()
     x = self.win.winfo_rootx() + self.s(24)
     y = self.win.winfo_rooty() + self.s(40)
-    dlg.geometry("+%d+%d" % (x, y))
+    dlg.geometry("%dx%d+%d+%d" % (w, h, x, y))
+
 
 def fetch_fundamentals_worker(self) -> None:
     try:
@@ -84,6 +175,7 @@ def fetch_fundamentals_worker(self) -> None:
         self._res.put(("fundamentals", data))
     except Exception:
         pass
+
 
 def fill_fundamentals_panel(self, data: Any) -> None:
     rows = getattr(self, "_fund_rows", {})
@@ -96,24 +188,36 @@ def fill_fundamentals_panel(self, data: Any) -> None:
                     label.config(text="—", fg=_swm().DIM)
             rows["status"].config(
                 text="Temel veri alınamadı; Yahoo bu sembol/oturum için veri vermedi.",
-                fg=_swm().RED)
+                fg=_swm().RED,
+            )
             return
         currency = data.get("currency") or ""
+        beta = data.get("beta")
+        div_y = data.get("dividend_yield")
         values = {
             "pe": "—" if data.get("pe") is None else "%.2f" % data["pe"],
-            "forward_pe": ("—" if data.get("forward_pe") is None
-                           else "%.2f" % data["forward_pe"]),
+            "forward_pe": (
+                "—" if data.get("forward_pe") is None else "%.2f" % data["forward_pe"]
+            ),
             "market_cap": _swm().compact_number(data.get("market_cap"), currency),
-            "dividend_yield": ("—" if data.get("dividend_yield") is None
-                               else "%.2f%%" % (data["dividend_yield"] * 100.0)),
-            "beta": "—" if data.get("beta") is None else "%.2f" % data["beta"],
+            "dividend_yield": (
+                "—" if div_y is None else "%.2f%%" % (div_y * 100.0)
+            ),
+            "beta": "—" if beta is None else "%.2f" % beta,
             "sector": data.get("sector") or "—",
             "industry": data.get("industry") or "—",
         }
         for key, text in values.items():
-            rows[key].config(text=text, fg=_swm().FG)
+            fg = _swm().FG
+            if text == "—":
+                fg = _swm().DIM
+            elif key == "dividend_yield" and div_y is not None and div_y > 0:
+                fg = _swm().GREEN
+            elif key == "beta" and beta is not None:
+                fg = _swm().AMBER if beta >= 1.5 else (_swm().GREEN if beta <= 0.8 else _swm().FG)
+            rows[key].config(text=text, fg=fg)
         rows["status"].config(
-            text="Kaynak Yahoo Finance · önbellek 6 saat", fg=_swm().DIM)
+            text="Kaynak Yahoo Finance · önbellek 6 saat", fg=_swm().DIM
+        )
     except tk.TclError:
         pass
-

@@ -127,17 +127,17 @@ class UiSmokeTest(unittest.TestCase):
         self.app.cfg["positions"] = {"AAPL": {"qty": 2, "avg": 100.0}}
         win = self.app.open_portfolio_allocation()
         self.pump()
-        ovals = arcs = 0
+        ovals = images = 0
         for item in win.winfo_children():
             if item.winfo_class() == "Canvas":
                 for iid in item.find_all():
                     kind = item.type(iid)
                     if kind == "oval":
                         ovals += 1
-                    elif kind == "arc":
-                        arcs += 1
+                    elif kind == "image":
+                        images += 1
         win.destroy()
-        self.assertGreaterEqual(ovals, 2)  # dilim ovali + delik
+        self.assertTrue(images >= 1 or ovals >= 2)  # PIL donut ya da tk oval yedeği
 
     def test_alloc_pie_multi_symbol_arcs(self):
         self.app.cfg["alloc_chart"] = "pie"
@@ -497,6 +497,74 @@ class UiSmokeTest(unittest.TestCase):
         self.pump()
         self.assertFalse(self.app.canvas.find_withtag("upd_badge"))
 
+    def test_upgraded_allocation_portfolio_chart_correlation_and_fundamentals(self):
+        """PIL donut dağılım, ayarlanabilir portföy grafiği, korelasyon hover ve KPI temel veriler."""
+        self.app.cfg["positions"] = {
+            "AAPL": {"qty": 10.0, "avg": 180.0},
+            "MSFT": {"qty": 5.0, "avg": 380.0},
+        }
+        self.app.history = [
+            {"date": "2026-12-01", "totals": {"USD": {"value": 3600.0}}},
+            {"date": "2026-12-05", "totals": {"USD": {"value": 3720.0}}},
+            {"date": "2026-12-10", "totals": {"USD": {"value": 3680.0}}},
+            {"date": "2026-12-15", "totals": {"USD": {"value": 3910.0}}},
+            {"date": "2026-12-17", "totals": {"USD": {"value": 4050.0}}},
+        ]
+        self.app.build_ui()
+        self.pump()
+
+        # 1. Portföy dağılımı (Pasta / PIL donut + Çubuk)
+        self.app.cfg["alloc_chart"] = "pie"
+        alloc_dlg = self.app.open_portfolio_allocation()
+        self.pump()
+        self.assertTrue(alloc_dlg.winfo_exists())
+        self.assertTrue(getattr(alloc_dlg, "_alloc_photos", []))
+        alloc_dlg.destroy()
+
+        # 2. Portföy takip grafiği (aralık + mod + maliyet + dolgu)
+        self.app.cfg["pf_chart_range"] = "30"
+        self.app.cfg["pf_chart_mode"] = "pct"
+        self.app.cfg["pf_chart_fill"] = True
+        self.app.cfg["pf_chart_cost"] = True
+        pf_dlg = self.app.open_portfolio_editor()
+        self.pump()
+        self.assertTrue(pf_dlg.winfo_exists())
+        hc = getattr(pf_dlg, "_hist_canvas", None)
+        self.assertIsNotNone(hc)
+        pf_dlg._hist_draw()
+        self.assertTrue(hc.find_all())
+        pf_dlg.destroy()
+
+        # 3. Korelasyon matrisi (muted diagonal + legend + hover)
+        corr_dlg = self.app.open_correlation_matrix()
+        self.pump()
+        self.assertTrue(corr_dlg.winfo_exists())
+        self.assertTrue(getattr(corr_dlg, "_corr_canvas").find_all())
+        corr_dlg.destroy()
+
+        # 4. Temel veriler (KPI kartları + Beta renklendirmesi)
+        self.app.open_detail("AAPL")
+        panel = self.app._detail
+        self.assertIsNotNone(panel)
+        with mock.patch("fundamentals_ui.fetch_fundamentals_worker"):
+            panel._open_fundamentals()
+            self.pump()
+            panel._fill_fundamentals({
+                "currency": "USD",
+                "pe": 28.4,
+                "forward_pe": 25.1,
+                "market_cap": 3.4e12,
+                "dividend_yield": 0.0052,
+                "beta": 1.65,
+                "sector": "Technology",
+                "industry": "Consumer Electronics",
+            })
+            self.pump()
+        self.assertEqual(panel._fund_rows["pe"].cget("text"), "28.40")
+        self.assertEqual(panel._fund_rows["beta"].cget("text"), "1.65")
+        panel._fund_dialog.destroy()
+        panel.close(animate=False)
+
     def test_borderless_dwm_win10_fallback_and_win11_path(self):
         """Win10'da DWM fallback False döner; Win11'de köşe/çerçeve ve tema güncellemesi çalışır."""
         import ui_kit
@@ -523,6 +591,14 @@ class UiSmokeTest(unittest.TestCase):
             )
             ui_kit.update_borderless_dwm_border(self.app.root, border_color="#3ddc84")
         self.assertEqual(calls, [(0x1234, 33), (0x1234, 34), (0x1234, 34)])
+
+        # Win10 yuvarlak bölge: Win11'de atlanır, Win10'da gerçek HWND'ye uygulanır
+        with mock.patch.object(ui_kit, "is_win11", return_value=True):
+            self.assertFalse(ui_kit.apply_win10_round_region(self.app.root, 300, 200, 14))
+        with mock.patch.object(ui_kit, "is_win11", return_value=False):
+            self.assertFalse(ui_kit.apply_win10_round_region(self.app.root, 0, 200, 14))
+            if ui_kit.sys.platform == "win32":
+                self.assertTrue(ui_kit.apply_win10_round_region(self.app.root, 300, 200, 14))
 
 
 if __name__ == "__main__":

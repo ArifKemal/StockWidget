@@ -146,6 +146,52 @@ def update_borderless_dwm_border(
         pass
 
 
+def apply_win10_round_region(
+    win: tk.Misc,
+    width: int,
+    height: int,
+    radius: int,
+) -> bool:
+    """Windows 10'da çerçevesiz pencereyi Win32 yuvarlak dikdörtgenle keser.
+
+    `-transparentcolor` renk anahtarı halesini (halo) önler. Windows 11'de
+    native DWM kullanıldığı için False döner.
+    """
+    if sys.platform != "win32" or is_win11():
+        return False
+    w, h, r = int(width), int(height), max(0, int(radius))
+    if w <= 0 or h <= 0:
+        return False
+    try:
+        from ctypes import wintypes
+
+        hwnd = _window_hwnd(win)
+        gdi32 = ctypes.windll.gdi32
+        user32 = ctypes.windll.user32
+        create_rgn = gdi32.CreateRoundRectRgn
+        create_rgn.argtypes = (
+            ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        )
+        create_rgn.restype = wintypes.HRGN
+        set_rgn = user32.SetWindowRgn
+        set_rgn.argtypes = (wintypes.HWND, wintypes.HRGN, wintypes.BOOL)
+        set_rgn.restype = ctypes.c_int
+        del_obj = gdi32.DeleteObject
+        del_obj.argtypes = (wintypes.HGDIOBJ,)
+        del_obj.restype = wintypes.BOOL
+
+        hrgn = create_rgn(0, 0, w + 1, h + 1, r * 2, r * 2)
+        if not hrgn:
+            return False
+        if not set_rgn(hwnd, hrgn, True):
+            del_obj(hrgn)
+            return False
+        return True
+    except (AttributeError, OSError, tk.TclError, ValueError):
+        return False
+
+
 def dark_title_bar(win: tk.Toplevel) -> None:
     """Başlık çubuğunu etkin temaya uyarlar (Win10 koyu mod + Win11 renk/köşe)."""
     t = _THEME

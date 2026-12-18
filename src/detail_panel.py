@@ -88,9 +88,10 @@ class DetailPanel:
         self._native_dwm = _swm().apply_borderless_dwm(
             self.win, border_color=_swm().DIVIDER
         )
-        bg_key = _swm().CARD if self._native_dwm else _swm().KEY
+        self._win10_rgn = sys.platform == "win32" and not self._native_dwm
+        bg_key = _swm().CARD if (self._native_dwm or self._win10_rgn) else _swm().KEY
         self.win.configure(bg=bg_key)
-        if not self._native_dwm:
+        if not self._native_dwm and not self._win10_rgn:
             try:
                 self.win.attributes("-transparentcolor", _swm().KEY)
             except tk.TclError:
@@ -886,6 +887,8 @@ class DetailPanel:
         y = max(s(4), min(gy, sh - H - s(8)))
         self._base_xy = (x, y)
         self.win.geometry("%dx%d+%d+%d" % (W, H, x, y))
+        if getattr(self, "_win10_rgn", False):
+            _swm().apply_win10_round_region(self.win, W, H, s(14))
 
     def _on_escape(self, event: tk.Event | None = None) -> str | None:
         self.close()
@@ -2186,9 +2189,25 @@ class DetailPanel:
             _swm().update_borderless_dwm_border(self.win, border_color=_swm().DIVIDER)
             c.create_rectangle(0, 0, W, H, fill=_swm().CARD, outline="")
         else:
+            r = s(14)
+            if getattr(self, "_win10_rgn", False):
+                self.win.configure(bg=_swm().CARD)
+                c.configure(bg=_swm().CARD)
             _swm().round_rect(
-                c, 0, 0, W - 1, H - 1, s(14), fill=_swm().CARD, outline=_swm().DIVIDER
+                c, 0, 0, W - 1, H - 1, r, fill=_swm().CARD, outline=_swm().DIVIDER
             )
+            _swm().round_rect(
+                c,
+                1,
+                1,
+                W - 2,
+                H - 2,
+                max(2, r - 1),
+                fill="",
+                outline=_swm().blend_color(_swm().FG, _swm().CARD, 0.90),
+            )
+            if getattr(self, "_win10_rgn", False):
+                _swm().apply_win10_round_region(self.win, W, H, r)
 
         info = self.app.last.get(self.symbol) or {}
         cur = info.get("currency") or "USD"

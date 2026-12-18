@@ -133,6 +133,16 @@ python tools/ui_matrix.py
 
 ---
 
+## Privacy
+
+StockWidget does **not** collect telemetry, analytics, crash reports, or any personal data, and does **not** transfer user data to any external server. All watchlists, portfolio positions, alarms, notes, and preferences are stored strictly locally in `%APPDATA%\StockWidget\`. Network requests are limited to fetching public market quotes, charts, news, and fundamentals (Yahoo Finance / Nasdaq) and checking for new public GitHub Releases (`api.github.com/repos/ArifKemal/StockWidget/releases/latest`).
+
+## Code Signing
+
+Release artifacts are built reproducibly via [GitHub Actions](.github/workflows/release.yml) with [SLSA build provenance attestations](https://github.com/ArifKemal/StockWidget/attestations) and a CycloneDX SBOM. Free open-source Windows code signing is applied for via [SignPath Foundation](https://signpath.org/) (signing policy: automated `v*` tag releases built from `main`, maintained by `@ArifKemal`). Once approved, official releases will be signed with a certificate provided by SignPath Foundation.
+
+---
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Arif Kemal.

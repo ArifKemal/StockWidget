@@ -29,9 +29,10 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
     dlg.configure(bg=_swm().CARD)
     dlg.attributes("-topmost", True)
     dlg.overrideredirect(True)
-    if not _swm().apply_borderless_dwm(
+    native_dwm = _swm().apply_borderless_dwm(
         dlg, border_color=_swm().ACCENT, small_round=True
-    ):
+    )
+    if not native_dwm:
         dlg.configure(highlightthickness=1, highlightbackground=_swm().ACCENT)
     dlg.bind(
         "<Destroy>",
@@ -154,6 +155,8 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
         x = self.root.winfo_rootx() + max(0, (self.W - width) // 2)
         y = self.root.winfo_rooty() + s(48)
         dlg.geometry("%dx%d+%d+%d" % (width, h, max(0, x), max(0, y)))
+        if not native_dwm:
+            _swm().apply_win10_round_region(dlg, width, h, s(8))
 
     def on_key(event: tk.Event) -> Any:
         if event.keysym == "Down":

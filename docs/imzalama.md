@@ -17,16 +17,14 @@ kurumsal makinelerde "bilinmeyen yayıncı" politikalarına takılmayı önlemes
 | Kendinden imzalı sertifika | Ücretsiz | SmartScreen'i **çözmez**; yalnızca kurumsal dağıtımda IT tarafından güvenilen sertifika olarak işe yarar. |
 | Sertifika satın alma (OV/EV) | 200–500 USD/yıl | Donanım token zorunlu; bu proje için gereksiz. |
 
-Karar: **şimdilik imzasız devam**, SignPath Foundation başvurusu yapılırsa CI'a
-imzalama adımı eklenir. Kod tarafında değişiklik gerekmez; yalnızca derleme
-sonrası `signtool` adımı eklenir.
+Karar: **SignPath Foundation başvurusu 2026-12-18 tarihinde yapıldı** (`ArifKemal/StockWidget`, MIT, Nuitka + Inno Setup, GitHub Actions). Onay gelene kadar imzasız + SLSA build provenance + SBOM ile devam edilir; onay sonrası `release.yml`'ye imzalama adımı açılır. Kod tarafında değişiklik gerekmez.
 
 ## SignPath başvurusu (yapılacaklar)
 
 1. <https://signpath.org/> üzerinden "Apply" formunu doldur:
    - Proje: `ArifKemal/StockWidget`
    - Lisans: MIT
-   - Artefakt: `StockWidget-*-setup.exe`, `StockWidget.exe` (PyInstaller çıktısı)
+   - Artefakt: `StockWidget-*-setup.exe`, `StockWidget.exe` (Nuitka çıktısı)
 2. Onaydan sonra SignPath organizasyonu ve proje ayarlarında:
    - **Artifact configuration**: `application/zip` (portatif ZIP) ve
      `application/octet-stream` (setup.exe) kabul eden kurallar

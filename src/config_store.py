@@ -47,6 +47,11 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "news_company_only": False,
     "news_density": "comfortable",
     "alloc_chart": "bar",
+    "alloc_palette": "categorical",
+    "pf_chart_range": "30",
+    "pf_chart_mode": "value",
+    "pf_chart_fill": True,
+    "pf_chart_cost": False,
     "watchlists": {},
     "alarm_sound": False,
     "refresh_profile": "normal",
@@ -581,6 +586,16 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
     cfg["watchlists"] = clean_watchlists(cfg.get("watchlists"))
     if cfg.get("alloc_chart") not in ("bar", "pie"):
         cfg["alloc_chart"] = SETTINGS_DEFAULTS["alloc_chart"]
+    if cfg.get("alloc_palette") not in ("categorical", "symbol"):
+        cfg["alloc_palette"] = SETTINGS_DEFAULTS["alloc_palette"]
+    if str(cfg.get("pf_chart_range")) not in ("7", "30", "90", "all"):
+        cfg["pf_chart_range"] = SETTINGS_DEFAULTS["pf_chart_range"]
+    else:
+        cfg["pf_chart_range"] = str(cfg["pf_chart_range"])
+    if cfg.get("pf_chart_mode") not in ("value", "pct"):
+        cfg["pf_chart_mode"] = SETTINGS_DEFAULTS["pf_chart_mode"]
+    cfg["pf_chart_fill"] = _cfg_bool(cfg, "pf_chart_fill", True)
+    cfg["pf_chart_cost"] = _cfg_bool(cfg, "pf_chart_cost", False)
     if cfg.get("refresh_profile") not in ("auto", "sakin", "normal", "aktif"):
         cfg["refresh_profile"] = SETTINGS_DEFAULTS["refresh_profile"]
     cfg["dock_snap"] = _cfg_bool(cfg, "dock_snap", True)

@@ -31,11 +31,11 @@ from i18n import tr as T
 from ui_kit import (  # noqa: F401  (eski genel API korunur)
     ANIM_CLOSE_MS, ANIM_FRAME_MS, ANIM_HOVER_MS, ANIM_MS, ANIM_SLIDE,
     CHART_PALETTE, _ensure_ttk_style, _hex_rgb, _hex_to_colorref, _shade,
-    anim_enabled, apply_borderless_dwm, blend_color, cancel_after_events,
-    dark_title_bar, dialog_header, ease_out, fade, is_win11, modern_button,
-    modern_card, modern_checkbutton, modern_entry, modern_scrollbar, pick_mono,
-    release_tk_variables, round_rect, run_anim, sync_theme,
-    update_borderless_dwm_border)
+    anim_enabled, apply_borderless_dwm, apply_win10_round_region, blend_color,
+    cancel_after_events, dark_title_bar, dialog_header, ease_out, fade,
+    is_win11, modern_button, modern_card, modern_checkbutton, modern_entry,
+    modern_scrollbar, pick_mono, release_tk_variables, round_rect, run_anim,
+    sync_theme, update_borderless_dwm_border)
 
 from formatting import fmt_money, fmt_volume  # noqa: F401
 from fundamentals import compact_number, parse_fundamentals  # noqa: F401
@@ -1221,9 +1221,10 @@ class StockWidget:
         self.root.attributes("-topmost", bool(self.cfg["always_on_top"]))
         self.root.attributes("-alpha", self.alpha)
         self._native_dwm = apply_borderless_dwm(self.root, border_color=DIVIDER)
-        bg_key = CARD if self._native_dwm else KEY
+        self._win10_rgn = sys.platform == "win32" and not self._native_dwm
+        bg_key = CARD if (self._native_dwm or self._win10_rgn) else KEY
         self.root.configure(bg=bg_key)
-        if not self._native_dwm:
+        if not self._native_dwm and not self._win10_rgn:
             try:
                 self.root.attributes("-transparentcolor", KEY)
             except tk.TclError:
@@ -2149,8 +2150,16 @@ class StockWidget:
             update_borderless_dwm_border(self.root, border_color=DIVIDER)
             c.create_rectangle(0, 0, W, H, fill=CARD, outline="")
         else:
-            self._round_rect(0, 0, W - 1, H - 1, self.s(12), fill=CARD,
+            r = self.s(12)
+            if getattr(self, "_win10_rgn", False):
+                self.root.configure(bg=CARD)
+                c.configure(bg=CARD)
+            self._round_rect(0, 0, W - 1, H - 1, r, fill=CARD,
                              outline=DIVIDER)
+            self._round_rect(1, 1, W - 2, H - 2, max(2, r - 1), fill="",
+                             outline=blend_color(FG, CARD, 0.90))
+            if getattr(self, "_win10_rgn", False):
+                apply_win10_round_region(self.root, W, H, r)
         mid = H / 2.0
         self._ticker_mid = mid
         self._ticker_clip = (self.s(14), W - self.s(46))
@@ -2292,8 +2301,16 @@ class StockWidget:
             update_borderless_dwm_border(self.root, border_color=DIVIDER)
             c.create_rectangle(0, 0, W, H, fill=CARD, outline="")
         else:
-            self._round_rect(0, 0, W - 1, H - 1, self.s(14), fill=CARD,
+            r = self.s(14)
+            if getattr(self, "_win10_rgn", False):
+                self.root.configure(bg=CARD)
+                c.configure(bg=CARD)
+            self._round_rect(0, 0, W - 1, H - 1, r, fill=CARD,
                              outline=DIVIDER)
+            self._round_rect(1, 1, W - 2, H - 2, max(2, r - 1), fill="",
+                             outline=blend_color(FG, CARD, 0.90))
+            if getattr(self, "_win10_rgn", False):
+                apply_win10_round_region(self.root, W, H, r)
         c.create_text(self.PAD, self.s(17), text="TAKİP LİSTESİ",
                       anchor="w", fill=MUTED, font=self.f_title)
         self.close_id = c.create_text(W - self.PAD - self.s(3), self.s(16),
@@ -2389,6 +2406,9 @@ class StockWidget:
         x, y = clamp_to_screen(x, y, W, H)
         self.cfg["x"], self.cfg["y"] = x, y
         self.root.geometry("%dx%d+%d+%d" % (W, H, x, y))
+        if getattr(self, "_win10_rgn", False):
+            r = self.s(12) if self.cfg.get("ticker_mode") else self.s(14)
+            apply_win10_round_region(self.root, W, H, r)
 
     def _render_row(self, sym: str, info: dict[str, Any]) -> None:
         c = self.canvas
