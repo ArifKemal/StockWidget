@@ -120,6 +120,21 @@ def build(version: str, output_dir: Path, keep_build: bool = False) -> tuple[Pat
     dist_onedir.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(onedir_src, dist_onedir)
 
+    # Nuitka --onefile modunda stock_widget.dist içindeki exe giriş betiği adıyla
+    # (stock_widget.exe) üretilebiliyor; portatif ZIP ve Inno Setup StockWidget.exe bekler.
+    onedir_exe = dist_onedir / "StockWidget.exe"
+    if not onedir_exe.is_file():
+        alt_exe = dist_onedir / "stock_widget.exe"
+        if alt_exe.is_file():
+            alt_exe.rename(onedir_exe)
+        else:
+            exes = list(dist_onedir.glob("*.exe"))
+            if len(exes) == 1:
+                exes[0].rename(onedir_exe)
+    if not onedir_exe.is_file():
+        found = [p.name for p in dist_onedir.glob("*.exe")]
+        raise RuntimeError(f"Beklenen onedir exe yok: {onedir_exe} (mevcut: {found})")
+
     if not keep_build:
         for extra in ("stock_widget.onefile-build",):
             p = nuitka_out / extra
