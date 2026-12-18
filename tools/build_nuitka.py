@@ -67,11 +67,11 @@ def build(version: str, output_dir: Path, keep_build: bool = False) -> tuple[Pat
     nuitka_out = output_dir
     nuitka_out.mkdir(parents=True, exist_ok=True)
 
-    cmd = [
+    common = [
         sys.executable,
         "-m",
         "nuitka",
-        "--onefile",
+        "--lto=no",
         "--windows-console-mode=disable",
         "--enable-plugin=tk-inter",
         "--include-module=pystray._win32",
@@ -86,9 +86,7 @@ def build(version: str, output_dir: Path, keep_build: bool = False) -> tuple[Pat
         "--copyright=Copyright (c) 2026 Arif Kemal",
         "--nofollow-import-to=" + ",".join(EXCLUDED_MODULES),
         "--assume-yes-for-downloads",
-        f"--output-dir={nuitka_out}",
         "--output-filename=StockWidget.exe",
-        str(ROOT / "src" / "stock_widget.py"),
     ]
 
     env = os.environ.copy()
@@ -97,22 +95,24 @@ def build(version: str, output_dir: Path, keep_build: bool = False) -> tuple[Pat
     env["PYTHONPATH"] = src_path if not prev_py else f"{src_path}{os.pathsep}{prev_py}"
 
     t0 = time.monotonic()
-    print("Nuitka derleme başlıyor:", version, flush=True)
-    proc = subprocess.run(cmd, cwd=str(ROOT), env=env)
-    if proc.returncode != 0:
-        raise SystemExit(proc.returncode)
+    entry = str(ROOT / "src" / "stock_widget.py")
 
-    onefile_src = nuitka_out / "StockWidget.exe"
-    onedir_src = nuitka_out / "stock_widget.dist"
-    if not onefile_src.is_file():
-        raise RuntimeError(f"Beklenen onefile çıktısı yok: {onefile_src}")
+    # 1) Resmi --standalone (onedir) derlemesi: portatif ZIP ve Inno Setup kaynağı.
+    # Not: --onefile'ın ara .dist klasörü yalnızca iç paketleme içindir ve exe içermez.
+    standalone_out = nuitka_out / "standalone"
+    standalone_out.mkdir(parents=True, exist_ok=True)
+    print("Nuitka standalone (onedir) derleme başlıyor:", version, flush=True)
+    proc_sd = subprocess.run(
+        [*common, "--standalone", f"--output-dir={standalone_out}", entry],
+        cwd=str(ROOT),
+        env=env,
+    )
+    if proc_sd.returncode != 0:
+        raise SystemExit(proc_sd.returncode)
+
+    onedir_src = standalone_out / "stock_widget.dist"
     if not onedir_src.is_dir():
         raise RuntimeError(f"Beklenen standalone klasörü yok: {onedir_src}")
-
-    dist_onefile = ROOT / "dist-onefile"
-    dist_onefile.mkdir(parents=True, exist_ok=True)
-    onefile_dst = dist_onefile / "StockWidget.exe"
-    shutil.copy2(onefile_src, onefile_dst)
 
     dist_onedir = ROOT / "dist" / "StockWidget"
     if dist_onedir.exists():
@@ -120,26 +120,41 @@ def build(version: str, output_dir: Path, keep_build: bool = False) -> tuple[Pat
     dist_onedir.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(onedir_src, dist_onedir)
 
-    # Nuitka --onefile modunda stock_widget.dist içindeki exe giriş betiği adıyla
-    # (stock_widget.exe) üretilebiliyor; portatif ZIP ve Inno Setup StockWidget.exe bekler.
     onedir_exe = dist_onedir / "StockWidget.exe"
-    if not onedir_exe.is_file():
-        alt_exe = dist_onedir / "stock_widget.exe"
-        if alt_exe.is_file():
-            alt_exe.rename(onedir_exe)
-        else:
-            exes = list(dist_onedir.glob("*.exe"))
-            if len(exes) == 1:
-                exes[0].rename(onedir_exe)
     if not onedir_exe.is_file():
         found = [p.name for p in dist_onedir.glob("*.exe")]
         raise RuntimeError(f"Beklenen onedir exe yok: {onedir_exe} (mevcut: {found})")
 
+    # 2) Resmi --onefile derlemesi (clcache C nesnelerini yeniden kullanır).
+    onefile_out = nuitka_out / "onefile"
+    onefile_out.mkdir(parents=True, exist_ok=True)
+    print("Nuitka onefile derleme başlıyor:", version, flush=True)
+    proc_of = subprocess.run(
+        [*common, "--onefile", f"--output-dir={onefile_out}", entry],
+        cwd=str(ROOT),
+        env=env,
+    )
+    if proc_of.returncode != 0:
+        raise SystemExit(proc_of.returncode)
+
+    onefile_src = onefile_out / "StockWidget.exe"
+    if not onefile_src.is_file():
+        raise RuntimeError(f"Beklenen onefile çıktısı yok: {onefile_src}")
+
+    dist_onefile = ROOT / "dist-onefile"
+    dist_onefile.mkdir(parents=True, exist_ok=True)
+    onefile_dst = dist_onefile / "StockWidget.exe"
+    shutil.copy2(onefile_src, onefile_dst)
+
     if not keep_build:
-        for extra in ("stock_widget.onefile-build",):
-            p = nuitka_out / extra
-            if p.exists():
-                shutil.rmtree(p, ignore_errors=True)
+        for extra in (
+            onefile_out / "stock_widget.onefile-build",
+            onefile_out / "stock_widget.dist",
+            onefile_out / "stock_widget.build",
+            standalone_out / "stock_widget.build",
+        ):
+            if extra.exists():
+                shutil.rmtree(extra, ignore_errors=True)
 
     elapsed = time.monotonic() - t0
     size_mb = onefile_dst.stat().st_size / (1024 * 1024)
