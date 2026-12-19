@@ -408,6 +408,14 @@ _DIRECT: dict[str, str] = {
     "PİYASA DEĞERİ": "MARKET CAP",
     "TEMETTÜ": "DIVIDEND",
     "Yenileniyor…": "Refreshing…",
+    "Yeni sürüm hazır": "New version available",
+    "İndir ve Güncelle": "Download & Update",
+    "GitHub'da aç": "Open on GitHub",
+    "Tekrar dene": "Retry",
+    "İndiriliyor…": "Downloading…",
+    "Hazır · SHA-256 doğrulaması zorunludur.": "Ready · SHA-256 verification required.",
+    "SHA256SUMS.txt alınıyor ve indirme başlıyor…": "Fetching SHA256SUMS.txt and starting download…",
+    "SHA-256 doğrulandı. Güncelleme başlatılıyor…": "SHA-256 verified. Starting update…",
     "Fiyat, değişim %, K/Z %, HACIM×, RSI (1–99) ve SMA20 kesişimi.":
         "Price, daily %, P/L %, VOL×, RSI (1–99) and SMA20 cross.",
     "Gün içi getiri korelasyonu · mevcut grafik serilerinden yerel hesap.":

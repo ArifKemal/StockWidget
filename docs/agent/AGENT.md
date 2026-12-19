@@ -8,6 +8,7 @@ saf veri/config/ağ mantığı ayrı modüllerde. Sembol listesi
 ## Dosyalar
 - `stock_widget.py` — Tkinter UI, veri çevrimi, tray, kısayol, portföy pencereleri, ayarlar, otomatik başlatma; eski genel API için uyumluluk cephesi
 - `ui_kit.py` — paylaşılan modern Tkinter bileşenleri (`dark_title_bar`, `modern_button`, `modern_entry`, `modern_checkbutton`, `modern_scrollbar`, `modern_card`, `dialog_header`, `round_rect`), renk/animasyon ve Tk yaşam döngüsü yardımcıları; `apply_palette` içinde `sync_theme(theme)` ile senkronlanır
+- `updater.py` — uygulama içi SHA-256 doğrulamalı tek tıkla güncelleme yardımcısı (`setup.exe /SILENT` veya `onefile` güvenli değiştirme + yedekli geri alma)
 - `detail_panel.py` — DetailPanel (grafik/haber/karşılaştırma UI'ı); renk ve
   paylaşılan yardımcılara `_swm()` ile çağrı anında ana modülden erişir
   (tema değişimi için zorunlu). Ana modül `sys.modules["stock_widget"]`'a
@@ -1504,3 +1505,6 @@ temiz çalışır; kod değişikliği yok.
   - `src/dialogs_portfolio.py`: Ayarlanabilir portföy takip grafiği (`7G`/`30G`/`90G`/`TÜMÜ`, `Değer`/`Getiri %`, PIL dikey gradient `Dolgu`, opsiyonel `Maliyet` çizgisi varsayılan kapalı, kılavuz çizgileri ve canlı crosshair okuma; tercihler `config.json`'da kalıcı).
   - `src/dialogs_correlation.py`: Yumuşatılmış köşegen (`1.00`), altta `-1..+1` renk ölçeği ve canlı hücre hover yorum çubuğu.
   - `src/fundamentals_ui.py`: Üstte 3 kompakt KPI kartı (`Piyasa Değeri`, `F/K`, `Temettü`), ayırıcılı detay satırları, Beta/Temettü renk vurgusu ve başlıkta `⟳` yenileme düğmesi.
+- **Uygulama içi tek tıkla güncelleme (2026-12-19):**
+  - `src/updater.py` eklendi: kurulum türünü (`setup`, `onefile`, `scoop`, `source`) algılar, resmi GitHub Release varlığını `SHA256SUMS.txt` ile akışlı indirip sabit zamanlı SHA-256 doğrulamasından geçirir (uyuşmazsa dosyayı siler), `setup` için `/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`, `onefile` için `.exe.bak` yedekli güvenli değiştirme betiği başlatır.
+  - `src/stock_widget.py` `open_update_dialog`: alt çubuk `↑ vX.Y.Z`, Ayarlar rozeti ve manuel güncelleme denetiminden açılan modern ilerleme çubuklu güncelleme penceresi (`İndir ve Güncelle` + `GitHub'da aç`).

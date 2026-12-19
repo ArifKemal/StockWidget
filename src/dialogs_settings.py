@@ -71,7 +71,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
             font=("Segoe UI", 7, "bold"),
             padx=s(7),
             pady=s(2),
-            command=self._open_available_update,
+            command=self.open_update_dialog,
         ).pack(side="right", anchor="n")
 
     # ---- kaydırılabilir gövde ----

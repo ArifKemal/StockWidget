@@ -565,6 +565,52 @@ class UiSmokeTest(unittest.TestCase):
         panel._fund_dialog.destroy()
         panel.close(animate=False)
 
+    def test_open_update_dialog_smoke(self):
+        """Uygulama içi güncelleme penceresi temiz açılır ve kapanır."""
+        self.app.build_ui()
+        self.pump()
+        dlg = self.app.open_update_dialog(
+            {"version": "9.9.9", "url": "https://github.com/ArifKemal/StockWidget/releases"}
+        )
+        self.pump()
+        self.assertIsNotNone(dlg)
+        self.assertTrue(dlg.winfo_exists())
+        dlg.destroy()
+
+    def test_detail_panel_1a_hover_shows_readable_date_pill(self):
+        """1A grafiğinde hover hem okunaklı tarih etiketi hem crosshair üstü tarih rozeti çizer."""
+        import datetime
+
+        t0 = datetime.datetime(2026, 12, 3, 16, 0).timestamp()
+        t1 = datetime.datetime(2026, 12, 10, 16, 0).timestamp()
+        t2 = datetime.datetime(2026, 12, 17, 16, 0).timestamp()
+        self.app.build_ui()
+        self.pump()
+        self.app.open_detail("AAPL")
+        panel = self.app._detail
+        self.assertIsNotNone(panel)
+        panel.series["1A"] = {
+            "closes": [180.0, 186.0, 192.0],
+            "times": [t0, t1, t2],
+            "volumes": [100, 120, 140],
+            "ohlc": [],
+            "dividends": [],
+            "splits": [],
+        }
+        panel.series_ts["1A"] = t2 + 10
+        panel.tf = "1A"
+        panel.render()
+        self.pump()
+        panel._draw_hover(0)
+        self.assertEqual(panel._hover_label(0), "03 Ara")
+        date_texts = [
+            panel.canvas.itemcget(iid, "text")
+            for iid in panel.canvas.find_withtag("chov_date")
+            if panel.canvas.type(iid) == "text"
+        ]
+        self.assertIn("03 Ara", date_texts)
+        panel.close(animate=False)
+
     def test_borderless_dwm_win10_fallback_and_win11_path(self):
         """Win10'da DWM fallback False döner; Win11'de köşe/çerçeve ve tema güncellemesi çalışır."""
         import ui_kit

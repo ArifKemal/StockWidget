@@ -622,14 +622,28 @@ class DetailPanel:
         if not p:
             return ""
         stamps = p.get("stamps") or []
-        if idx >= len(stamps):
+        if idx < 0 or idx >= len(stamps) or stamps[idx] is None:
             return "gün içi" if self.tf == "1D" else ""
         try:
+            dt = datetime.datetime.fromtimestamp(float(stamps[idx]))
             if self.tf == "1D":
-                return datetime.datetime.fromtimestamp(stamps[idx]).strftime("%H:%M")
-            fmt = {"1H": "%d.%m %H:%M", "1A": "%d.%m", "1Y": "%d.%m.%y"}[self.tf]
-            return datetime.datetime.fromtimestamp(stamps[idx]).strftime(fmt)
-        except (OverflowError, OSError, ValueError):
+                return dt.strftime("%H:%M")
+            months_tr = (
+                "Oca", "Şub", "Mar", "Nis", "May", "Haz",
+                "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara",
+            )
+            months_en = (
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            )
+            is_en = _swm().i18n.get_language() == "en"
+            mon = (months_en if is_en else months_tr)[dt.month - 1]
+            if self.tf == "1H":
+                return "%02d %s %02d:%02d" % (dt.day, mon, dt.hour, dt.minute)
+            if self.tf == "1A":
+                return "%02d %s" % (dt.day, mon)
+            return "%02d %s %02d" % (dt.day, mon, dt.year % 100)
+        except (OverflowError, OSError, ValueError, TypeError):
             return ""
 
     def _draw_hover(self, idx: int) -> None:
@@ -687,8 +701,8 @@ class DetailPanel:
                     mid,
                     text=lbl,
                     anchor="w",
-                    fill=_swm().MUTED,
-                    font=("Segoe UI", 7),
+                    fill=_swm().FG,
+                    font=("Segoe UI", 7, "bold"),
                     tags=("chov",),
                 )
                 pct_txt = "%+.2f%%" % pct if pct is not None else ""
@@ -709,37 +723,38 @@ class DetailPanel:
                     font=(self.app.mono, 8, "bold"),
                     tags=("chov",),
                 )
-                return
-            by1, by2 = s(205), s(225)
-            mid = (by1 + by2) / 2.0
-            _swm().round_rect(
-                c,
-                x1,
-                by1,
-                x2,
-                by2,
-                s(8),
-                fill=_swm().RAISED,
-                outline=_swm().DIVIDER,
-                tags=("chov",),
-            )
-            self._hov_items["lbl"] = c.create_text(
-                x1 + s(10),
-                mid,
-                text=lbl,
-                anchor="w",
-                fill=_swm().MUTED,
-                font=("Segoe UI", 7),
-                tags=("chov",),
-            )
-            self._hov_items["price"] = c.create_text(
-                (x1 + x2) / 2.0,
-                mid,
-                text=price_txt,
-                fill=_swm().FG,
-                font=(self.app.mono, 10, "bold"),
-                tags=("chov",),
-            )
+            else:
+                by1, by2 = s(205), s(225)
+                mid = (by1 + by2) / 2.0
+                bar_x2 = x2 + s(28)
+                _swm().round_rect(
+                    c,
+                    x1,
+                    by1,
+                    bar_x2,
+                    by2,
+                    s(8),
+                    fill=_swm().RAISED,
+                    outline=_swm().DIVIDER,
+                    tags=("chov",),
+                )
+                self._hov_items["lbl"] = c.create_text(
+                    x1 + s(10),
+                    mid,
+                    text=lbl,
+                    anchor="w",
+                    fill=_swm().FG,
+                    font=("Segoe UI", 8, "bold"),
+                    tags=("chov",),
+                )
+                self._hov_items["price"] = c.create_text(
+                    (x1 + bar_x2) / 2.0,
+                    mid,
+                    text=price_txt,
+                    fill=_swm().FG,
+                    font=(self.app.mono, 10, "bold"),
+                    tags=("chov",),
+                )
         else:
             c.coords(self._hov_items["hline"], x1, py, x2, py)
             c.coords(self._hov_items["vline"], px, y1, px, y2)
@@ -749,16 +764,48 @@ class DetailPanel:
                 pct_txt = "%+.2f%%" % pct if pct is not None else ""
                 c.itemconfig(self._hov_items["pct"], text=pct_txt, fill=tcol)
                 c.itemconfig(self._hov_items["price"], text=price_txt)
-                return
+
+        # Crosshair üstünde farenin olduğu noktayı takip eden tarih/saat etiketi
+        c.delete("chov_date")
+        if lbl:
+            dw = max(s(36), self.app.font_name.measure(lbl) + s(12))
+            dh = s(13)
+            dx1 = max(x1, min(x2 - dw, px - dw / 2.0))
+            dx2 = dx1 + dw
+            dy1 = y1 + s(1)
+            dy2 = dy1 + dh
+            _swm().round_rect(
+                c,
+                dx1,
+                dy1,
+                dx2,
+                dy2,
+                s(4),
+                fill=_swm().CARD,
+                outline=_swm().ACCENT,
+                tags=("chov", "chov_date"),
+            )
+            c.create_text(
+                (dx1 + dx2) / 2.0,
+                (dy1 + dy2) / 2.0,
+                text=lbl,
+                fill=_swm().FG,
+                font=("Segoe UI", 6, "bold"),
+                tags=("chov", "chov_date"),
+            )
+
+        if mode == "osc":
+            return
 
         by1, by2 = s(205), s(225)
         mid = (by1 + by2) / 2.0
+        bar_x2 = x2 + s(28)
         c.delete("chov_pct")
         if pct is not None:
             pct_txt = "%+.2f%%" % pct
             pw = self.app.font_pct.measure(pct_txt) + s(14)
             ph = s(16)
-            px2 = x2 - s(8)
+            px2 = bar_x2 - s(8)
             px1 = px2 - pw
             py1 = mid - ph / 2.0
             _swm().round_rect(
@@ -779,9 +826,10 @@ class DetailPanel:
                 font=("Segoe UI", 8, "bold"),
                 tags=("chov", "chov_pct"),
             )
-            cx = (x1 + px1) / 2.0
+            lbl_end = x1 + s(10) + self.app.font_pct.measure(lbl) + s(8)
+            cx = (max(x1, lbl_end) + px1) / 2.0
         else:
-            cx = (x1 + x2) / 2.0
+            cx = (x1 + bar_x2) / 2.0
         c.coords(self._hov_items["price"], cx, mid)
         c.itemconfig(self._hov_items["price"], text=price_txt)
 
