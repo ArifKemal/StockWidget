@@ -611,6 +611,58 @@ class UiSmokeTest(unittest.TestCase):
         self.assertIn("03 Ara", date_texts)
         panel.close(animate=False)
 
+    def test_palette_dynamic_themes_and_commands_and_dialog_smoke(self):
+        """Komut paleti tüm yeni komut + temaları içerir; sembol/grup/alarm ve boş portföy grafiği açılır."""
+        self.app.build_ui()
+        self.pump()
+
+        # 1. Komut paleti: yeni komutlar + dinamik temalar
+        pal = self.app.toggle_command_palette()
+        self.pump()
+        self.assertIsNotNone(pal)
+        labels = [c[0] for c in getattr(pal, "_palette_commands", [])]
+        for expected in (
+            "Makro şerit",
+            "Mini heatmap",
+            "Nakit ve hareketler",
+            "Portföy gizliliği",
+            "Güncelleme denetle",
+            "Tema: Blade",
+            "Tema: Neon",
+        ):
+            self.assertIn(expected, labels)
+        pal.destroy()
+
+        # 2. Portföy 1-gün boş durum kartı
+        self.app.history = [{"date": "2026-12-19", "totals": {"USD": {"value": 1000.0}}}]
+        pf_dlg = self.app.open_portfolio_editor()
+        self.pump()
+        self.assertTrue(getattr(pf_dlg, "_hist_empty", False))
+        pf_dlg.destroy()
+
+        # 3. Sembol editörü, grup editörü ve alarm editörü smoke
+        sym_dlg = self.app.open_symbol_editor()
+        self.pump()
+        self.assertTrue(sym_dlg.winfo_exists())
+        sym_dlg.destroy()
+
+        grp_dlg = self.app.open_group_editor()
+        self.pump()
+        self.assertTrue(grp_dlg.winfo_exists())
+        grp_dlg.destroy()
+
+        alm_dlg = self.app.open_alarm_editor()
+        self.pump()
+        self.assertTrue(alm_dlg.winfo_exists())
+        alm_dlg.destroy()
+
+        # 4. 12 sembollü korelasyon matrisi kompakt modda açılır
+        self.app._view_symbols = [f"S{i}" for i in range(12)]
+        corr_dlg = self.app.open_correlation_matrix()
+        self.pump()
+        self.assertTrue(corr_dlg.winfo_exists())
+        corr_dlg.destroy()
+
     def test_borderless_dwm_win10_fallback_and_win11_path(self):
         """Win10'da DWM fallback False döner; Win11'de köşe/çerçeve ve tema güncellemesi çalışır."""
         import ui_kit

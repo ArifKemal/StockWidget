@@ -1,8 +1,9 @@
 # Degisiklik sonrasi tek komut: test -> derle -> duman -> kur -> baslat.
 # Kullanim:
-#   pwsh -File tools/update_installed.ps1            # mevcut APP_VERSION ile
+#   pwsh -File tools/update_installed.ps1            # mevcut APP_VERSION ile (PyInstaller)
+#   pwsh -File tools/update_installed.ps1 -Nuitka    # Nuitka ile derle
 #   pwsh -File tools/update_installed.ps1 -Version 1.2.1
-param([string]$Version)
+param([string]$Version, [switch]$Nuitka)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
@@ -22,8 +23,15 @@ if ($LASTEXITCODE -ne 0) { throw "ruff basarisiz" }
 python -m mypy
 if ($LASTEXITCODE -ne 0) { throw "mypy basarisiz" }
 
-python -m PyInstaller --noconfirm --clean --distpath dist-onefile packaging/StockWidget-onefile.spec
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller basarisiz" }
+if ($Nuitka) {
+    $nArgs = @("tools/build_nuitka.py")
+    if ($Version) { $nArgs += @("--version", $Version) }
+    python @nArgs
+    if ($LASTEXITCODE -ne 0) { throw "Nuitka basarisiz" }
+} else {
+    python -m PyInstaller --noconfirm --clean --distpath dist-onefile packaging/StockWidget-onefile.spec
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller basarisiz" }
+}
 
 $built = Join-Path $root "dist-onefile\StockWidget.exe"
 python tools/smoke_frozen.py --exe $built

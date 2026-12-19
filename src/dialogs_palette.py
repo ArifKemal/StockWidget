@@ -6,6 +6,7 @@ metot olarak bağlanır.
 
 import sys
 import tkinter as tk
+from functools import partial
 from typing import Any, Callable
 
 
@@ -77,22 +78,44 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
     commands: list[tuple[str, str, Callable[[], Any]]] = []
     for sym in self.cfg.get("symbols") or []:
         commands.append(("%s detay" % sym, sym, sym_action(sym)))
+    def _update_action() -> None:
+        if getattr(self, "_available_update", None):
+            self.open_update_dialog()
+        else:
+            self.check_updates()
+
     actions = [
-        ("Ayarlar", "ayarlar tercihler", self.open_settings_editor),
+        ("Ayarlar", "ayarlar tercihler settings", self.open_settings_editor),
         ("Sembol ekle / çıkar", "sembol ekle çıkar ticker", self.open_symbol_editor),
         ("Gruplar", "grup düzenle", self.open_group_editor),
         ("Portföy pozisyonları", "portföy pozisyon", self.open_portfolio_editor),
         ("Portföy dağılımı", "dağılım pasta grafik", self.open_portfolio_allocation),
+        ("Nakit ve hareketler", "nakit temettü realize cashflow", self.open_portfolio_cashflow_editor),
+        ("Portföy gizliliği", "gizlilik privacy maskele", self.toggle_portfolio_privacy),
         ("Korelasyon matrisi", "korelasyon matris", self.open_correlation_matrix),
         ("Alarmlar", "alarm düzenle", self.open_alarm_editor),
         ("Yenile", "yenile tazele refresh", self.refresh_now),
+        ("Mini heatmap", "heatmap ısı haritası", self.toggle_heatmap),
+        ("Makro şerit", "makro endeks spy qqq vix usdtry", self.toggle_macro_strip),
         ("Ticker modu", "ticker kayan yazı", self.toggle_ticker),
         ("Odak modu", "odak focus", self.toggle_focus),
+        ("Güncelleme denetle", "güncelleme sürüm update", _update_action),
         ("Gizle", "gizle sakla", self.hide_window),
         ("Çıkış", "çıkış kapat exit", self.exit_app),
     ]
     for label, keys, fn in actions:
         commands.append((label, keys, fn))
+    theme_labels = getattr(_swm(), "THEME_LABEL", {}) or {}
+    for tkey in getattr(_swm(), "THEME_ORDER", ()):
+        ttitle = theme_labels.get(tkey, tkey.title())
+        commands.append(
+            (
+                "Tema: %s" % ttitle,
+                "tema theme %s %s" % (tkey, ttitle),
+                partial(self.set_theme, tkey),
+            )
+        )
+    dlg._palette_commands = commands  # type: ignore[attr-defined]
 
     state: dict[str, Any] = {"sel": 0, "matches": []}
 

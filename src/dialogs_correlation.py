@@ -70,10 +70,10 @@ def open_correlation_matrix(self) -> tk.Toplevel:
         subtitle="Gün içi getiri korelasyonu · hücre üzerine gelerek çift ilişkisini incele.",
         badge="%d" % len(symbols),
     )
-    label_w = s(58)
-    cell_w = s(42)
-    cell_h = s(25)
     n = len(symbols)
+    label_w = s(54 if n >= 10 else 58)
+    cell_w = s(30 if n >= 12 else (36 if n >= 8 else 42))
+    cell_h = s(20 if n >= 12 else (22 if n >= 8 else 25))
     legend_h = s(24)
     width = max(s(320), pad * 2 + label_w + n * cell_w)
     height = max(s(96), pad + s(24) + n * cell_h + legend_h)

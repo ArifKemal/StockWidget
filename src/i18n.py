@@ -416,6 +416,12 @@ _DIRECT: dict[str, str] = {
     "Hazır · SHA-256 doğrulaması zorunludur.": "Ready · SHA-256 verification required.",
     "SHA256SUMS.txt alınıyor ve indirme başlıyor…": "Fetching SHA256SUMS.txt and starting download…",
     "SHA-256 doğrulandı. Güncelleme başlatılıyor…": "SHA-256 verified. Starting update…",
+    "Grup adı yaz; boş bırakılan sembol grupsuz kalır.": "Enter a group name; blank leaves the symbol ungrouped.",
+    "Boş alan alarm yok demektir. Eşik aşıldığında bir kez tepsi bildirimi gelir; fiyat geri dönünce alarm yeniden kurulur.": "Empty means no alarm. A tray notification fires once on breach and re-arms when price returns.",
+    "Fiyatı bilinen pozisyon yok.": "No positions with known prices.",
+    "Portföy geçmişi 2. günden itibaren grafik olarak görünür.": "Portfolio history chart appears starting from day 2.",
+    "Portföy gizliliği": "Portfolio privacy",
+    "Güncelleme denetle": "Check for updates",
     "Fiyat, değişim %, K/Z %, HACIM×, RSI (1–99) ve SMA20 kesişimi.":
         "Price, daily %, P/L %, VOL×, RSI (1–99) and SMA20 cross.",
     "Gün içi getiri korelasyonu · mevcut grafik serilerinden yerel hesap.":

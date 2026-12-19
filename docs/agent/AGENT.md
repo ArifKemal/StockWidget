@@ -21,6 +21,7 @@ saf veri/config/ağ mantığı ayrı modüllerde. Sembol listesi
   `dialogs.py`'den ayrılan bağımsız diyalog modülü
 - `dialogs_allocation.py` / `dialogs_correlation.py` / `dialogs_palette.py` —
   portföy dağılım grafiği, korelasyon matrisi ve Ctrl+K komut paleti
+- `portfolio_chart.py` — `dialogs_portfolio.py`'den ayrılan ayarlanabilir portföy takip grafiği (7G/30G/90G/TÜMÜ, Değer/Getiri %, PIL gradient, maliyet çizgisi, crosshair ve 1-gün boş durum kartı)
 - `detail_news_ui.py` — detay paneli haber rayının canvas çizimi ve hover/tıklama etiketleri
 - `data_transfer_ui.py` — portföy CSV içe/dışa aktarma ve tam yedekleme/geri
   yükleme UI akışları; path/sürüm/test patch noktalarını `_swm()` ile ana modülden okur
@@ -1508,3 +1509,7 @@ temiz çalışır; kod değişikliği yok.
 - **Uygulama içi tek tıkla güncelleme (2026-12-19):**
   - `src/updater.py` eklendi: kurulum türünü (`setup`, `onefile`, `scoop`, `source`) algılar, resmi GitHub Release varlığını `SHA256SUMS.txt` ile akışlı indirip sabit zamanlı SHA-256 doğrulamasından geçirir (uyuşmazsa dosyayı siler), `setup` için `/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`, `onefile` için `.exe.bak` yedekli güvenli değiştirme betiği başlatır.
   - `src/stock_widget.py` `open_update_dialog`: alt çubuk `↑ vX.Y.Z`, Ayarlar rozeti ve manuel güncelleme denetiminden açılan modern ilerleme çubuklu güncelleme penceresi (`İndir ve Güncelle` + `GitHub'da aç`).
+- **Denetim & mimari temizlik turu (2026-12-19):**
+  - `src/dialogs_palette.py`: Eksik 5 komut (`Makro şerit`, `Mini heatmap`, `Nakit ve hareketler`, `Portföy gizliliği`, `Güncelleme denetle`) ve `THEMES` üzerinden dinamik 9 tema eklendi.
+  - `src/portfolio_chart.py`: Portföy geçmişi grafiği `dialogs_portfolio.py`'den ayrıldı (~416 satır azalma) ve `<2` gün geçmiş için bilgi kartı eklendi.
+  - `src/dialogs_correlation.py`: `8+`/`12+` sembolde kompakt hücre boyutu eklendi; `src/i18n.py` son 3 çevrilmemiş metin kapatıldı; `tools/update_installed.ps1` isteğe bağlı `-Nuitka` bayrağı kazandı.
