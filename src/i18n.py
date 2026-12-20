@@ -436,6 +436,13 @@ _DIRECT: dict[str, str] = {
     "SEC Röntgen yalnızca ABD borsasındaki şirketler için geçerlidir.": "SEC X-Ray is available for US-listed companies only.",
     "SEC EDGAR kaydı bulunamadı (ETF veya yabancı kod olabilir).": "No SEC EDGAR record found (may be an ETF or foreign ticker).",
     "SEC EDGAR verisi alınamadı; biraz sonra yeniden dene.": "Could not fetch SEC EDGAR data; try again shortly.",
+    "Kopyala": "Copy",
+    "Özet panoya kopyalandı.": "Summary copied to clipboard.",
+    "Kritik 8-K (90g)": "Critical 8-K (90d)",
+    "SON 4 ÇEYREK TRENDİ": "LAST 4 QUARTERS TREND",
+    "Nakit": "Cash",
+    "Hisse": "Shares",
+    "Yeterli veri yok": "Not enough data",
     "Fiyat, değişim %, K/Z %, HACIM×, RSI (1–99) ve SMA20 kesişimi.":
         "Price, daily %, P/L %, VOL×, RSI (1–99) and SMA20 cross.",
     "Gün içi getiri korelasyonu · mevcut grafik serilerinden yerel hesap.":

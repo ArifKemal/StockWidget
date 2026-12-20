@@ -131,6 +131,116 @@ class SecXrayTest(unittest.TestCase):
         self.assertEqual(res2["status"], "ok")
         self.assertEqual(fake_session.get.call_count, 3)
 
+    def test_4q_cash_and_shares_history_with_sti_alignment(self):
+        facts = {
+            "facts": {
+                "us-gaap": {
+                    "CashAndCashEquivalentsAtCarryingValue": {
+                        "units": {
+                            "USD": [
+                                {"end": "2025-12-31", "filed": "2026-03-01", "val": 10_000_000},
+                                {"end": "2026-03-31", "filed": "2026-05-10", "val": 12_000_000},
+                                {"end": "2026-06-30", "filed": "2026-08-10", "val": 15_000_000},
+                                {"end": "2026-09-30", "filed": "2026-11-10", "val": 20_000_000},
+                                {"end": "2026-12-31", "filed": "2027-02-20", "val": 25_000_000},
+                            ]
+                        }
+                    },
+                    "ShortTermInvestments": {
+                        "units": {
+                            "USD": [
+                                {"end": "2026-09-30", "filed": "2026-11-10", "val": 5_000_000},
+                                {"end": "2026-12-31", "filed": "2027-02-20", "val": 10_000_000},
+                            ]
+                        }
+                    },
+                    "CommonStockSharesOutstanding": {
+                        "units": {
+                            "shares": [
+                                {"end": "2026-03-31", "filed": "2026-05-10", "val": 50_000_000},
+                                {"end": "2026-04-05", "filed": "2026-05-10", "val": 50_500_000},
+                                {"end": "2026-06-30", "filed": "2026-08-10", "val": 60_000_000},
+                                {"end": "2026-09-30", "filed": "2026-11-10", "val": 75_000_000},
+                                {"end": "2026-12-31", "filed": "2027-02-20", "val": 90_000_000},
+                            ]
+                        }
+                    },
+                }
+            }
+        }
+        out = sec_xray.parse_company_facts(facts)
+        self.assertEqual(len(out["cash_history"]), 4)
+        self.assertEqual(
+            [p["value"] for p in out["cash_history"]],
+            [12_000_000.0, 15_000_000.0, 25_000_000.0, 35_000_000.0],
+        )
+        # 2026-03-31 ve 2026-04-05 arası <45 gün olduğu için tek dönem sayılır
+        self.assertEqual(len(out["shares_history"]), 4)
+        self.assertEqual(
+            [p["value"] for p in out["shares_history"]],
+            [50_500_000.0, 60_000_000.0, 75_000_000.0, 90_000_000.0],
+        )
+
+    def test_parse_submissions_8k_items_and_critical_detection(self):
+        subs = {
+            "name": "SmallCap Bio",
+            "filings": {
+                "recent": {
+                    "form": ["8-K", "8-K", "10-Q"],
+                    "filingDate": ["2026-12-10", "2026-11-25", "2026-11-10"],
+                    "accessionNumber": ["0001-26-1", "0001-26-2", "0001-26-3"],
+                    "primaryDocument": ["a.htm", "b.htm", "c.htm"],
+                    "items": [["3.02", "9.01"], ["2.02", "9.01"], []],
+                }
+            },
+        }
+        out = sec_xray.parse_submissions(subs, "0001234567", today=datetime.date(2026, 12, 19))
+        self.assertEqual(out["critical_8k_count_90d"], 1)
+        self.assertIn("3.02 Özel hisse satışı", out["critical_8k_90d"][0]["items_label"])
+        self.assertTrue(out["recent_filings"][0].get("critical"))
+        self.assertIn("2.02 Bilanço/sonuç", out["recent_filings"][1]["items_label"])
+        self.assertFalse(out["recent_filings"][1].get("critical"))
+
+    def test_format_xray_summary_markdown(self):
+        sample = {
+            "status": "ok",
+            "symbol": "ONDS",
+            "company_name": "Ondas Holdings Inc.",
+            "cash": 35_000_000.0,
+            "debt": 10_000_000.0,
+            "cash_date": "2026-09-30",
+            "cash_positive": False,
+            "runway_months": 14.5,
+            "monthly_ocf": -2_400_000.0,
+            "dilution_1y_pct": 22.4,
+            "cash_history": [
+                {"date": "2026-06-30", "value": 42_000_000.0},
+                {"date": "2026-09-30", "value": 35_000_000.0},
+            ],
+            "shares_history": [
+                {"date": "2026-06-30", "value": 80_000_000.0},
+                {"date": "2026-09-30", "value": 95_000_000.0},
+            ],
+            "dilution_count_180d": 1,
+            "dilution_filings": [{"form": "424B5", "date": "2026-10-01", "url": "https://www.sec.gov/x"}],
+            "critical_8k_count_90d": 1,
+            "critical_8k_90d": [
+                {"form": "8-K", "date": "2026-11-01", "items_label": "3.02 Özel hisse satışı", "url": "https://www.sec.gov/y"}
+            ],
+            "form4_90d": 3,
+            "rule144_90d": 1,
+            "edgar_url": "https://www.sec.gov/edgar/browse/?CIK=0001646188",
+        }
+        txt = sec_xray.format_xray_summary(sample)
+        self.assertIn("### SEC Röntgen · ONDS", txt)
+        self.assertIn("$35.0M / $10.0M", txt)
+        self.assertIn("14.5 ay", txt)
+        self.assertIn("+22.4%", txt)
+        self.assertIn("$42.0M → $35.0M", txt)
+        self.assertIn("80.0M → 95.0M", txt)
+        self.assertIn("3.02 Özel hisse satışı", txt)
+        self.assertEqual(sec_xray.format_xray_summary({"status": "error"}), "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -36,7 +36,20 @@ DILUTION_FORMS = frozenset(
 )
 INSIDER_FORMS = frozenset({"4", "4/A"})
 RULE144_FORMS = frozenset({"144", "144/A"})
-PERIODIC_FORMS = frozenset({"10-Q", "10-K", "20-F", "6-K", "8-K"})
+PERIODIC_FORMS = frozenset({"10-Q", "10-K", "20-F", "6-K", "8-K", "8-K/A"})
+
+ITEM_8K_LABELS: dict[str, str] = {
+    "1.01": "Kritik anlaşma",
+    "1.02": "Anlaşma feshi",
+    "1.03": "İflas/konkordato",
+    "2.02": "Bilanço/sonuç",
+    "2.06": "Değer düşüklüğü",
+    "3.01": "Kotasyon uyarısı",
+    "3.02": "Özel hisse satışı",
+    "4.02": "Tablo düzeltme",
+    "5.02": "Yönetici değişikliği",
+}
+CRITICAL_8K_ITEMS = frozenset({"1.03", "2.06", "3.01", "3.02", "4.02"})
 
 _US_SIMPLE_RE = re.compile(r"^[A-Z]{1,5}(?:[.-][A-Z])?$")
 
@@ -178,8 +191,79 @@ def _latest_ocf_monthly(gaap: dict[str, Any]) -> tuple[float | None, int | None,
     return best_val / months, int(round(months)), best_end
 
 
+def _collect_instant_series(
+    section: dict[str, Any],
+    tags: tuple[str, ...],
+    unit_key: str = "USD",
+) -> dict[datetime.date, float]:
+    """Verilen anlık XBRL etiketlerinden tarih bazlı en taze değer haritası çıkarır."""
+    by_date: dict[datetime.date, tuple[datetime.date, float]] = {}
+    for tag in tags:
+        node = section.get(tag)
+        if not isinstance(node, dict):
+            continue
+        rows = (node.get("units") or {}).get(unit_key)
+        if not isinstance(rows, list):
+            continue
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            val = r.get("val")
+            end = _parse_date(r.get("end"))
+            if not isinstance(val, (int, float)) or end is None:
+                continue
+            filed = _parse_date(r.get("filed")) or end
+            prev = by_date.get(end)
+            if prev is None or filed > prev[0]:
+                by_date[end] = (filed, float(val))
+    return {d: v[1] for d, v in by_date.items()}
+
+
+def _quarterly_tail(
+    series: list[tuple[datetime.date, float]],
+    limit: int = 4,
+    min_gap_days: int = 45,
+) -> list[dict[str, Any]]:
+    """Artan seriden en güncel `limit` belirgin rapor dönemini kronolojik döndürür."""
+    picked: list[tuple[datetime.date, float]] = []
+    for dt, val in reversed(series):
+        if picked and (picked[-1][0] - dt).days < min_gap_days:
+            continue
+        picked.append((dt, val))
+        if len(picked) >= limit:
+            break
+    picked.reverse()
+    return [{"date": d.isoformat(), "value": v} for d, v in picked]
+
+
+def _collect_cash_history(gaap: dict[str, Any], limit: int = 4) -> list[dict[str, Any]]:
+    """Son 4 rapor dönemi için Nakit + Kısa Vadeli Yatırım trendini çıkarır."""
+    cash_map = _collect_instant_series(
+        gaap,
+        (
+            "CashAndCashEquivalentsAtCarryingValue",
+            "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+        ),
+    )
+    if not cash_map:
+        return []
+    sti_map = _collect_instant_series(
+        gaap, ("ShortTermInvestments", "MarketableSecuritiesCurrent")
+    )
+    sti_dates = sorted(sti_map.keys())
+    combined: list[tuple[datetime.date, float]] = []
+    for dt in sorted(cash_map.keys()):
+        total = cash_map[dt]
+        for s_dt in sti_dates:
+            if abs((dt - s_dt).days) <= 10:
+                total += sti_map[s_dt]
+                break
+        combined.append((dt, total))
+    return _quarterly_tail(combined, limit=limit)
+
+
 def parse_company_facts(facts: dict[str, Any]) -> dict[str, Any]:
-    """SEC companyfacts JSON'undan nakit, borç, runway ve 1Y seyreltme çıkarır."""
+    """SEC companyfacts JSON'undan nakit, borç, runway, 1Y seyreltme ve 4Ç trend çıkarır."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
 
     cash, cash_end = _latest_instant(
@@ -238,6 +322,9 @@ def parse_company_facts(facts: dict[str, Any]) -> dict[str, Any]:
             if prev_shares > 0:
                 dilution_1y_pct = (shares_latest / prev_shares - 1.0) * 100.0
 
+    cash_history = _collect_cash_history(gaap, limit=4)
+    shares_history = _quarterly_tail(shares_series, limit=4) if shares_series else []
+
     return {
         "cash": total_cash,
         "cash_date": cash_end.isoformat() if cash_end else None,
@@ -249,7 +336,26 @@ def parse_company_facts(facts: dict[str, Any]) -> dict[str, Any]:
         "cash_positive": cash_positive,
         "shares": shares_latest,
         "dilution_1y_pct": dilution_1y_pct,
+        "cash_history": cash_history,
+        "shares_history": shares_history,
     }
+
+
+def _format_8k_items(raw_items: Any) -> tuple[str, bool]:
+    """8-K items listesinden okunabilir etiket ve kritik uyarı bayrağı üretir."""
+    if isinstance(raw_items, str):
+        codes = [c.strip() for c in raw_items.split(",") if c.strip()]
+    elif isinstance(raw_items, list):
+        codes = [str(c).strip() for c in raw_items if str(c).strip()]
+    else:
+        return "", False
+    critical = any(c in CRITICAL_8K_ITEMS for c in codes)
+    # Önce kritik/bilinen kodları öne al, 9.01 (ekler) gibi genel kodları gizle
+    labeled = [f"{c} {ITEM_8K_LABELS[c]}" for c in codes if c in ITEM_8K_LABELS]
+    if labeled:
+        return " · ".join(labeled[:2]), critical
+    non_exhibit = [c for c in codes if c != "9.01"]
+    return (", ".join(non_exhibit[:2]) if non_exhibit else ""), critical
 
 
 def parse_submissions(
@@ -257,19 +363,21 @@ def parse_submissions(
     cik: str,
     today: datetime.date | None = None,
 ) -> dict[str, Any]:
-    """SEC submissions JSON'undan son 180 gün seyreltme, insider ve önemli bildirimleri çıkarır."""
+    """SEC submissions JSON'undan son 180 gün seyreltme, kritik 8-K, insider ve bildirimleri çıkarır."""
     now_d = today or datetime.date.today()
     recent = (subs.get("filings") or {}).get("recent") or {}
     forms = recent.get("form") or []
     dates = recent.get("filingDate") or []
     accns = recent.get("accessionNumber") or []
     docs = recent.get("primaryDocument") or []
+    items_list = recent.get("items") or []
     cik_num = str(int(cik)) if cik.isdigit() else cik.lstrip("0")
 
     dilution_hits: list[dict[str, str]] = []
+    critical_8k_hits: list[dict[str, str]] = []
     form4_90d = 0
     rule144_90d = 0
-    recent_filings: list[dict[str, str]] = []
+    recent_filings: list[dict[str, Any]] = []
 
     n = min(len(forms), len(dates))
     for i in range(n):
@@ -287,25 +395,133 @@ def parse_submissions(
             if accn and doc
             else f"https://www.sec.gov/edgar/browse/?CIK={cik}"
         )
+        items_label = ""
+        is_crit_8k = False
+        if form in ("8-K", "8-K/A") and i < len(items_list):
+            items_label, is_crit_8k = _format_8k_items(items_list[i])
         if age <= 180 and form in DILUTION_FORMS:
             dilution_hits.append({"form": form, "date": fdate.isoformat(), "url": url})
+        if age <= 90 and is_crit_8k:
+            critical_8k_hits.append(
+                {
+                    "form": form,
+                    "date": fdate.isoformat(),
+                    "items_label": items_label,
+                    "url": url,
+                }
+            )
         if age <= 90 and form in INSIDER_FORMS:
             form4_90d += 1
         if age <= 90 and form in RULE144_FORMS:
             rule144_90d += 1
         if len(recent_filings) < 6 and (form in PERIODIC_FORMS or form in DILUTION_FORMS):
-            recent_filings.append({"form": form, "date": fdate.isoformat(), "url": url})
+            rec_item: dict[str, Any] = {
+                "form": form,
+                "date": fdate.isoformat(),
+                "url": url,
+            }
+            if items_label:
+                rec_item["items_label"] = items_label
+            if is_crit_8k:
+                rec_item["critical"] = True
+            recent_filings.append(rec_item)
 
     return {
         "company_name": str(subs.get("name") or ""),
         "cik": cik,
         "dilution_filings": dilution_hits[:5],
         "dilution_count_180d": len(dilution_hits),
+        "critical_8k_90d": critical_8k_hits[:5],
+        "critical_8k_count_90d": len(critical_8k_hits),
         "form4_90d": form4_90d,
         "rule144_90d": rule144_90d,
         "recent_filings": recent_filings,
         "edgar_url": f"https://www.sec.gov/edgar/browse/?CIK={cik}",
     }
+
+
+def _compact_num(val: float | None, prefix: str = "$") -> str:
+    """Saf özet metni için kısa sayı biçimi (UI bağımsız)."""
+    if val is None:
+        return "—"
+    neg = val < 0
+    a = abs(float(val))
+    if a >= 1e12:
+        txt = "%.2fT" % (a / 1e12)
+    elif a >= 1e9:
+        txt = "%.2fB" % (a / 1e9)
+    elif a >= 1e6:
+        txt = "%.1fM" % (a / 1e6)
+    elif a >= 1e3:
+        txt = "%.1fK" % (a / 1e3)
+    else:
+        txt = "%.0f" % a
+    return ("%s%s%s" % ("-" if neg else "", prefix, txt))
+
+
+def format_xray_summary(data: dict[str, Any]) -> str:
+    """SEC Röntgen sonucunu panoya kopyalanabilir temiz Markdown özetine çevirir."""
+    if not isinstance(data, dict) or data.get("status") != "ok":
+        return ""
+    sym = str(data.get("symbol") or "").upper()
+    cname = str(data.get("company_name") or sym)
+    lines = [f"### SEC Röntgen · {sym} ({cname})"]
+    cash_s = _compact_num(data.get("cash"))
+    debt_s = _compact_num(data.get("debt"))
+    cdate = data.get("cash_date") or "—"
+    lines.append(f"- **Nakit / Borç ({cdate}):** {cash_s} / {debt_s}")
+
+    if data.get("cash_positive"):
+        runway_s = "Nakit üretiyor"
+    elif data.get("runway_months") is not None:
+        runway_s = "%.1f ay" % float(data["runway_months"])
+    else:
+        runway_s = "—"
+    mocf = data.get("monthly_ocf")
+    ocf_s = (
+        ("+" if mocf >= 0 else "-") + _compact_num(abs(mocf)) + "/ay"
+        if mocf is not None
+        else "—"
+    )
+    lines.append(f"- **Runway / Aylık OCF:** {runway_s} ({ocf_s})")
+
+    dil = data.get("dilution_1y_pct")
+    dil_s = ("%+.1f%%" % float(dil)) if dil is not None else "—"
+    lines.append(f"- **1Y Seyreltme:** {dil_s}")
+
+    ch = data.get("cash_history") or []
+    if len(ch) >= 2:
+        trend = " → ".join(_compact_num(p.get("value")) for p in ch)
+        lines.append(f"- **Nakit Trendi (4Ç):** {trend}")
+    sh = data.get("shares_history") or []
+    if len(sh) >= 2:
+        trend = " → ".join(_compact_num(p.get("value"), prefix="") for p in sh)
+        lines.append(f"- **Hisse Trendi (4Ç):** {trend}")
+
+    d_cnt = int(data.get("dilution_count_180d") or 0)
+    d_list = data.get("dilution_filings") or []
+    if d_cnt > 0 and d_list:
+        s3_s = f"{d_cnt} başvuru ({d_list[0]['form']} · {d_list[0]['date']})"
+    else:
+        s3_s = "Temiz (0)"
+    lines.append(f"- **S-3 / 424B (180g):** {s3_s}")
+
+    c8k = int(data.get("critical_8k_count_90d") or 0)
+    c8k_list = data.get("critical_8k_90d") or []
+    if c8k > 0 and c8k_list:
+        c8k_s = f"{c8k} kayıt ({c8k_list[0].get('items_label') or c8k_list[0]['form']} · {c8k_list[0]['date']})"
+    else:
+        c8k_s = "Temiz (0)"
+    lines.append(f"- **Kritik 8-K (90g):** {c8k_s}")
+
+    f4 = int(data.get("form4_90d") or 0)
+    r144 = int(data.get("rule144_90d") or 0)
+    lines.append(f"- **Insider (90g):** {f4} Form 4 · {r144} Rule 144")
+
+    edgar_url = str(data.get("edgar_url") or "")
+    if edgar_url:
+        lines.append(f"- **EDGAR:** {edgar_url}")
+    return "\n".join(lines)
 
 
 def _load_ticker_map(session: Any = None, timeout: int = 10) -> dict[str, tuple[str, str]]:

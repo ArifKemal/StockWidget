@@ -6,14 +6,15 @@ açılır; yalnızca kullanıcı istediğinde istek atar ve sonucu 24 saat önbe
 
 from __future__ import annotations
 
+from functools import partial
 import sys
 import threading
 import tkinter as tk
-import webbrowser
-from functools import partial
 from typing import Any
+import webbrowser
 
 import sec_xray
+import ui_kit
 
 
 def _swm() -> Any:
@@ -40,28 +41,30 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
             return existing
         existing.destroy()
 
+    sw = _swm()
+    t = sw.THEME
     s = app.s
     mono = getattr(app, "mono", "Consolas")
     owner = parent if parent is not None else app.root
     dlg = tk.Toplevel(owner)
     app._xray_dialog = dlg
     app._xray_symbol = sym
-    dlg.configure(bg=_swm().CARD)
+    dlg.configure(bg=t.card)
     dlg.attributes("-topmost", True)
     dlg.title("SEC Röntgen · " + sym)
     dlg.resizable(False, False)
     try:
-        dlg.iconbitmap(_swm().ICON_FILE)
+        dlg.iconbitmap(sw.ICON_FILE)
     except tk.TclError:
         pass
-    _swm().dark_title_bar(dlg)
+    ui_kit.dark_title_bar(dlg)
     dlg.bind("<Escape>", lambda _ev: dlg.destroy())
     dlg.bind(
         "<Destroy>",
         lambda ev: setattr(app, "_xray_dialog", None) if ev.widget is dlg else None,
     )
 
-    head = _swm().dialog_header(
+    head = ui_kit.dialog_header(
         dlg,
         "SEC Röntgen",
         pad=s(16),
@@ -70,13 +73,26 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
     )
 
     rows: dict[str, Any] = {}
-    edgar_url_box: dict[str, str] = {"url": ""}
+    state_box: dict[str, Any] = {"url": "", "data": None}
+
+    def _copy_summary() -> None:
+        data = state_box.get("data")
+        summary = sec_xray.format_xray_summary(data) if isinstance(data, dict) else ""
+        if not summary:
+            return
+        try:
+            dlg.clipboard_clear()
+            dlg.clipboard_append(summary)
+            rows["status"].config(text="Özet panoya kopyalandı.", fg=t.green)
+        except tk.TclError:
+            pass
 
     def _start_fetch(force: bool = False) -> None:
-        for key in ("cash", "runway", "dilution", "s3", "ocf", "insider"):
+        state_box["data"] = None
+        for key in ("cash", "runway", "dilution", "s3", "c8k", "ocf", "insider", "trend_cash", "trend_shares"):
             if key in rows:
-                rows[key].config(text="…", fg=_swm().DIM)
-        rows["status"].config(text="SEC EDGAR sorgulanıyor…", fg=_swm().DIM)
+                rows[key].config(text="…", fg=t.dim)
+        rows["status"].config(text="SEC EDGAR sorgulanıyor…", fg=t.dim)
         for child in filings_box.winfo_children():
             child.destroy()
 
@@ -89,19 +105,30 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    _swm().modern_button(
+    ui_kit.modern_button(
         head,
         text="⟳",
-        bg=_swm().BTN,
-        fg=_swm().FG,
+        bg=t.btn,
+        fg=t.fg,
         font=("Segoe UI Symbol", 9),
         padx=s(7),
         pady=s(1),
         command=lambda: _start_fetch(force=True),
     ).pack(side="right", anchor="n")
 
+    ui_kit.modern_button(
+        head,
+        text="Kopyala",
+        bg=t.btn,
+        fg=t.muted,
+        font=("Segoe UI", 7, "bold"),
+        padx=s(7),
+        pady=s(2),
+        command=_copy_summary,
+    ).pack(side="right", anchor="n", padx=(0, s(4)))
+
     # Üst 3 KPI kartı: Nakit · Runway · 1Y Seyreltme
-    kpi_row = tk.Frame(dlg, bg=_swm().CARD)
+    kpi_row = tk.Frame(dlg, bg=t.card)
     kpi_row.pack(fill="x", padx=s(16), pady=(s(2), s(8)))
     for idx, (key, label) in enumerate(
         (
@@ -111,7 +138,7 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         )
     ):
         kpi_row.grid_columnconfigure(idx, weight=1, uniform="xray_kpi")
-        card = _swm().modern_card(kpi_row)
+        card = ui_kit.modern_card(kpi_row)
         card.grid(
             row=0,
             column=idx,
@@ -121,85 +148,120 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         tk.Label(
             card,
             text=label,
-            bg=_swm().RAISED,
-            fg=_swm().DIM,
+            bg=t.raised,
+            fg=t.dim,
             font=("Segoe UI", 6, "bold"),
             anchor="w",
         ).pack(fill="x", padx=s(8), pady=(s(6), s(1)))
         val = tk.Label(
             card,
             text="yükleniyor…",
-            bg=_swm().RAISED,
-            fg=_swm().FG,
+            bg=t.raised,
+            fg=t.fg,
             font=(mono, 9, "bold"),
             anchor="w",
         )
         val.pack(fill="x", padx=s(8), pady=(0, s(7)))
         rows[key] = val
 
-    # Orta sinyal kartı: S-3/424B · Aylık Nakit Akışı · Insider (90g)
-    sig_card = _swm().modern_card(dlg)
+    # Orta sinyal kartı: S-3/424B · Kritik 8-K · Aylık Nakit Akışı · Insider (90g)
+    sig_card = ui_kit.modern_card(dlg)
     sig_card.pack(fill="x", padx=s(16), pady=(0, s(8)))
     for idx, (key, label) in enumerate(
         (
             ("s3", "S-3 / 424B (180g)"),
+            ("c8k", "Kritik 8-K (90g)"),
             ("ocf", "Aylık nakit akışı"),
             ("insider", "Insider (90g)"),
         )
     ):
         if idx > 0:
-            tk.Frame(sig_card, bg=_swm().DIVIDER, height=1).pack(fill="x", padx=s(10))
-        rf = tk.Frame(sig_card, bg=_swm().RAISED)
-        rf.pack(fill="x", padx=s(10), pady=s(5))
+            tk.Frame(sig_card, bg=t.divider, height=1).pack(fill="x", padx=s(10))
+        rf = tk.Frame(sig_card, bg=t.raised)
+        rf.pack(fill="x", padx=s(10), pady=s(4))
         tk.Label(
             rf,
             text=label,
-            bg=_swm().RAISED,
-            fg=_swm().MUTED,
+            bg=t.raised,
+            fg=t.muted,
             font=("Segoe UI", 8),
             anchor="w",
         ).pack(side="left")
         v = tk.Label(
             rf,
             text="…",
-            bg=_swm().RAISED,
-            fg=_swm().FG,
+            bg=t.raised,
+            fg=t.fg,
             font=(mono, 8, "bold"),
             anchor="e",
         )
         v.pack(side="right", padx=(s(12), 0))
         rows[key] = v
 
+    # 4 Çeyrek Trend kartı: Nakit & Hisse adedi yönü
+    trend_card = ui_kit.modern_card(dlg)
+    trend_card.pack(fill="x", padx=s(16), pady=(0, s(8)))
+    tk.Label(
+        trend_card,
+        text="SON 4 ÇEYREK TRENDİ",
+        bg=t.raised,
+        fg=t.dim,
+        font=("Segoe UI", 6, "bold"),
+        anchor="w",
+    ).pack(fill="x", padx=s(10), pady=(s(6), s(2)))
+    for key, label in (("trend_cash", "Nakit"), ("trend_shares", "Hisse")):
+        tf = tk.Frame(trend_card, bg=t.raised)
+        tf.pack(fill="x", padx=s(10), pady=(0, s(4)))
+        tk.Label(
+            tf,
+            text=label,
+            bg=t.raised,
+            fg=t.muted,
+            font=("Segoe UI", 7),
+            width=6,
+            anchor="w",
+        ).pack(side="left")
+        tv = tk.Label(
+            tf,
+            text="…",
+            bg=t.raised,
+            fg=t.dim,
+            font=(mono, 7, "bold"),
+            anchor="e",
+        )
+        tv.pack(side="right")
+        rows[key] = tv
+
     # Alt kart: Son önemli SEC bildirimleri (tıklanabilir)
-    filings_card = _swm().modern_card(dlg)
+    filings_card = ui_kit.modern_card(dlg)
     filings_card.pack(fill="x", padx=s(16), pady=(0, s(8)))
-    fhead = tk.Frame(filings_card, bg=_swm().RAISED)
+    fhead = tk.Frame(filings_card, bg=t.raised)
     fhead.pack(fill="x", padx=s(10), pady=(s(6), s(3)))
     tk.Label(
         fhead,
         text="SON SEC BİLDİRİMLERİ",
-        bg=_swm().RAISED,
-        fg=_swm().DIM,
+        bg=t.raised,
+        fg=t.dim,
         font=("Segoe UI", 6, "bold"),
         anchor="w",
     ).pack(side="left")
-    edgar_btn = _swm().modern_button(
+    edgar_btn = ui_kit.modern_button(
         fhead,
         text="EDGAR'da aç ↗",
-        bg=_swm().BTN,
-        fg=_swm().ACCENT,
+        bg=t.btn,
+        fg=t.accent,
         font=("Segoe UI", 6, "bold"),
         padx=s(6),
         pady=s(1),
-        command=lambda: _open_sec_url(edgar_url_box["url"]),
+        command=lambda: _open_sec_url(str(state_box["url"])),
     )
     edgar_btn.pack(side="right")
 
-    filings_box = tk.Frame(filings_card, bg=_swm().RAISED)
+    filings_box = tk.Frame(filings_card, bg=t.raised)
     filings_box.pack(fill="x", padx=s(10), pady=(0, s(7)))
 
     foot = tk.Label(
-        dlg, text="", bg=_swm().CARD, fg=_swm().DIM, font=app.f_foot, anchor="w"
+        dlg, text="", bg=t.card, fg=t.dim, font=app.f_foot, anchor="w"
     )
     foot.pack(fill="x", padx=s(16), pady=(0, s(12)))
     rows["status"] = foot
@@ -209,53 +271,50 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
             return
         st = (data or {}).get("status")
         if st != "ok":
-            for k in ("cash", "runway", "dilution", "s3", "ocf", "insider"):
-                rows[k].config(text="—", fg=_swm().DIM)
+            for k in ("cash", "runway", "dilution", "s3", "c8k", "ocf", "insider", "trend_cash", "trend_shares"):
+                rows[k].config(text="—", fg=t.dim)
             if st == "unsupported":
                 msg = "SEC Röntgen yalnızca ABD borsasındaki şirketler için geçerlidir."
-                col = _swm().MUTED
+                col = t.muted
             elif st == "not_found":
                 msg = "SEC EDGAR kaydı bulunamadı (ETF veya yabancı kod olabilir)."
-                col = _swm().MUTED
+                col = t.muted
             else:
                 msg = "SEC EDGAR verisi alınamadı; biraz sonra yeniden dene."
-                col = _swm().RED
+                col = t.red
             rows["status"].config(text=msg, fg=col)
             return
 
-        edgar_url_box["url"] = str(data.get("edgar_url") or "")
+        state_box["url"] = str(data.get("edgar_url") or "")
+        state_box["data"] = data
 
         # 1. Nakit / Borç
         cash = data.get("cash")
         debt = data.get("debt")
-        cash_s = _swm().compact_number(cash, "USD") if cash is not None else "—"
-        debt_s = _swm().compact_number(debt, "USD") if debt is not None else "—"
+        cash_s = sw.compact_number(cash, "USD") if cash is not None else "—"
+        debt_s = sw.compact_number(debt, "USD") if debt is not None else "—"
         rows["cash"].config(
             text="%s / %s" % (cash_s, debt_s),
-            fg=_swm().FG if cash is not None else _swm().DIM,
+            fg=t.fg if cash is not None else t.dim,
         )
 
         # 2. Runway
         if data.get("cash_positive"):
-            rows["runway"].config(text="Nakit üretiyor", fg=_swm().GREEN)
+            rows["runway"].config(text="Nakit üretiyor", fg=t.green)
         elif data.get("runway_months") is not None:
             rm = float(data["runway_months"])
-            r_col = (
-                _swm().RED if rm < 6.0 else (_swm().AMBER if rm < 15.0 else _swm().GREEN)
-            )
+            r_col = t.red if rm < 6.0 else (t.amber if rm < 15.0 else t.green)
             rows["runway"].config(text="%.1f ay" % rm, fg=r_col)
         else:
-            rows["runway"].config(text="—", fg=_swm().DIM)
+            rows["runway"].config(text="—", fg=t.dim)
 
         # 3. 1Y Seyreltme
         dil = data.get("dilution_1y_pct")
         if dil is not None:
-            d_col = (
-                _swm().RED if dil > 10.0 else (_swm().AMBER if dil > 2.0 else _swm().GREEN)
-            )
+            d_col = t.red if dil > 10.0 else (t.amber if dil > 2.0 else t.green)
             rows["dilution"].config(text="%+.1f%%" % dil, fg=d_col)
         else:
-            rows["dilution"].config(text="—", fg=_swm().DIM)
+            rows["dilution"].config(text="—", fg=t.dim)
 
         # 4. S-3 / 424B (180g)
         d_cnt = int(data.get("dilution_count_180d") or 0)
@@ -264,32 +323,70 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
             last_f = d_list[0]
             rows["s3"].config(
                 text="%d başvuru · %s (%s)" % (d_cnt, last_f["form"], last_f["date"]),
-                fg=_swm().RED,
+                fg=t.red,
             )
         else:
-            rows["s3"].config(text="Temiz (0)", fg=_swm().GREEN)
+            rows["s3"].config(text="Temiz (0)", fg=t.green)
 
-        # 5. Aylık nakit akışı
+        # 5. Kritik 8-K (90g)
+        c8k_cnt = int(data.get("critical_8k_count_90d") or 0)
+        c8k_list = data.get("critical_8k_90d") or []
+        if c8k_cnt > 0 and c8k_list:
+            top8 = c8k_list[0]
+            lbl8 = top8.get("items_label") or top8.get("form", "8-K")
+            rows["c8k"].config(
+                text="%d kayıt · %s" % (c8k_cnt, lbl8),
+                fg=t.red,
+            )
+        else:
+            rows["c8k"].config(text="Temiz (0)", fg=t.green)
+
+        # 6. Aylık nakit akışı
         mocf = data.get("monthly_ocf")
         if mocf is not None:
             sign = "+" if mocf >= 0 else "-"
             rows["ocf"].config(
-                text="%s%s / ay" % (sign, _swm().compact_number(abs(mocf), "USD")),
-                fg=_swm().GREEN if mocf >= 0 else _swm().RED,
+                text="%s%s / ay" % (sign, sw.compact_number(abs(mocf), "USD")),
+                fg=t.green if mocf >= 0 else t.red,
             )
         else:
-            rows["ocf"].config(text="—", fg=_swm().DIM)
+            rows["ocf"].config(text="—", fg=t.dim)
 
-        # 6. Insider (90g)
+        # 7. Insider (90g)
         f4 = int(data.get("form4_90d") or 0)
         r144 = int(data.get("rule144_90d") or 0)
-        ins_col = _swm().AMBER if r144 > 0 else (_swm().FG if f4 > 0 else _swm().DIM)
+        ins_col = t.amber if r144 > 0 else (t.fg if f4 > 0 else t.dim)
         rows["insider"].config(
             text="%d Form 4 · %d Rule 144" % (f4, r144),
             fg=ins_col,
         )
 
-        # 7. Son bildirim satırları (tıklanabilir)
+        # 8. Son 4 Çeyrek Trendi
+        ch = data.get("cash_history") or []
+        if len(ch) >= 2:
+            c_txt = " → ".join(sw.compact_number(p["value"], "USD") for p in ch)
+            first_c, last_c = float(ch[0]["value"]), float(ch[-1]["value"])
+            c_col = (
+                t.green if last_c >= first_c
+                else (t.red if first_c > 0 and last_c < first_c * 0.8 else t.amber)
+            )
+            rows["trend_cash"].config(text=c_txt, fg=c_col)
+        else:
+            rows["trend_cash"].config(text="Yeterli veri yok", fg=t.dim)
+
+        sh = data.get("shares_history") or []
+        if len(sh) >= 2:
+            s_txt = " → ".join(sec_xray._compact_num(p["value"], prefix="") for p in sh)
+            first_s, last_s = float(sh[0]["value"]), float(sh[-1]["value"])
+            s_col = (
+                t.green if last_s <= first_s * 1.01
+                else (t.red if first_s > 0 and last_s > first_s * 1.1 else t.amber)
+            )
+            rows["trend_shares"].config(text=s_txt, fg=s_col)
+        else:
+            rows["trend_shares"].config(text="Yeterli veri yok", fg=t.dim)
+
+        # 9. Son bildirim satırları (tıklanabilir)
         for child in filings_box.winfo_children():
             child.destroy()
         recents = data.get("recent_filings") or []
@@ -297,8 +394,8 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
             tk.Label(
                 filings_box,
                 text="Son 1 yılda özet bildirim yok.",
-                bg=_swm().RAISED,
-                fg=_swm().DIM,
+                bg=t.raised,
+                fg=t.dim,
                 font=("Segoe UI", 7),
                 anchor="w",
             ).pack(fill="x")
@@ -307,14 +404,15 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
                 frm = item.get("form", "")
                 dt = item.get("date", "")
                 url = item.get("url", "")
-                is_warn = frm in sec_xray.DILUTION_FORMS
-                line = tk.Frame(filings_box, bg=_swm().RAISED, cursor="hand2")
+                items_lbl = item.get("items_label", "")
+                is_warn = frm in sec_xray.DILUTION_FORMS or bool(item.get("critical"))
+                line = tk.Frame(filings_box, bg=t.raised, cursor="hand2")
                 line.pack(fill="x", pady=1)
                 lbl_f = tk.Label(
                     line,
                     text=frm,
-                    bg=_swm().RAISED,
-                    fg=_swm().RED if is_warn else _swm().ACCENT,
+                    bg=t.raised,
+                    fg=t.red if is_warn else t.accent,
                     font=(mono, 7, "bold"),
                     anchor="w",
                     width=8,
@@ -324,43 +422,57 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
                 lbl_d = tk.Label(
                     line,
                     text=dt,
-                    bg=_swm().RAISED,
-                    fg=_swm().MUTED,
+                    bg=t.raised,
+                    fg=t.muted,
                     font=(mono, 7),
                     anchor="w",
                     cursor="hand2",
                 )
                 lbl_d.pack(side="left", padx=(s(6), 0))
+                widgets: list[tk.Widget] = [line, lbl_f, lbl_d]
+                if items_lbl:
+                    lbl_i = tk.Label(
+                        line,
+                        text=items_lbl,
+                        bg=t.raised,
+                        fg=t.amber if item.get("critical") else t.dim,
+                        font=("Segoe UI", 7),
+                        anchor="w",
+                        cursor="hand2",
+                    )
+                    lbl_i.pack(side="left", padx=(s(6), 0))
+                    widgets.append(lbl_i)
                 lbl_go = tk.Label(
                     line,
                     text="↗",
-                    bg=_swm().RAISED,
-                    fg=_swm().DIM,
+                    bg=t.raised,
+                    fg=t.dim,
                     font=("Segoe UI", 7),
                     anchor="e",
                     cursor="hand2",
                 )
                 lbl_go.pack(side="right")
+                widgets.append(lbl_go)
 
                 def _click(_e: tk.Event, u: str = url) -> None:
                     _open_sec_url(u)
 
-                for w in (line, lbl_f, lbl_d, lbl_go):
+                for w in widgets:
                     w.bind("<Button-1>", _click)
 
         cname = data.get("company_name") or sym
         cdate = data.get("cash_date") or "—"
         rows["status"].config(
             text="%s · Bilanço: %s · SEC EDGAR" % (cname, cdate),
-            fg=_swm().DIM,
+            fg=t.dim,
         )
 
     dlg._xray_rows = rows  # type: ignore[attr-defined]
     dlg._xray_fill = _fill  # type: ignore[attr-defined]
 
     dlg.update_idletasks()
-    w = max(s(390), dlg.winfo_reqwidth())
-    h = max(s(340), dlg.winfo_reqheight())
+    w = max(s(410), dlg.winfo_reqwidth())
+    h = max(s(410), dlg.winfo_reqheight())
     try:
         x = owner.winfo_rootx() + s(24)
         y = owner.winfo_rooty() + s(40)

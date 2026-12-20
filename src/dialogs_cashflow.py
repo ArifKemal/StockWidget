@@ -278,8 +278,10 @@ def open_portfolio_cashflow_editor(self) -> tk.Toplevel:
         divs: list[dict[str, Any]] = []
         reals: list[dict[str, Any]] = []
         for rec in flows:
-            clean = {key: rec[key] for key in ("date", "amount", "currency", "symbol", "note")
-                     if key in rec}
+            clean: dict[str, Any] = {
+                key: rec[key] for key in ("date", "amount", "currency", "symbol", "note")
+                if key in rec
+            }
             (divs if rec.get("kind") == "dividend" else reals).append(clean)
         self.cfg["cash"] = clean_cash(cash)
         self.cfg["dividends"] = clean_cashflow_entries(divs, False)

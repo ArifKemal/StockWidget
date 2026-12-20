@@ -59,7 +59,8 @@ scoop install stockwidget
 - **Portfolio & cashflow:** Cost basis, targets, notes, cash balances, dividends & realized P/L ledger, per-currency totals (no hidden FX guesses), CSV import/export, allocation charts (bar/donut), correlation matrix, privacy hide-amount toggle, and verified JSON backup/restore.
 - **Smart alarms:** Price, daily-change, P/L, volume-spike, `RSI`, and `SMA 20` cross alerts with quiet hours, snooze, optional sound, and tray notifications.
 - **Multi-market aware:** US (with early-close & extended hours), BIST (Istanbul + holidays), and 24/7 crypto profiles with session-aware refresh pacing.
-- **Customizable & fast:** 9 themes (including 4 cyberpunk palettes: **Neon**, **Cyber**, **Synth**, **Blade**), opacity `60–100%`, normal/compact density, large-text accessibility mode, ticker tape mode, heatmap tiles, multi-monitor edge docking, and zero-flicker cached rendering.
+- **SEC EDGAR 5-Second X-Ray (US stocks):** Keyless, on-demand official SEC EDGAR analysis (24h cached) showing cash/debt, YTD-adjusted monthly burn & runway, 1Y share dilution, 4-quarter cash & share trends, 180-day `S-3`/`424B*` filings, 90-day critical `8-K` & `Form 4`/`Rule 144` signals, clickable `sec.gov` links, and one-click Markdown summary copy.
+- **Customizable & fast:** 9 themes (including 4 cyberpunk palettes: **Neon**, **Cyber**, **Synth**, **Blade**), opacity `60–100%`, normal/compact density, large-text accessibility mode, ticker tape mode, heatmap tiles, optional macro strip, multi-monitor edge docking, zero-flicker cached rendering, and one-click SHA-256 verified in-app updates.
 - **Polite by design:** One Yahoo Finance chart request per symbol per cycle with automatic keyless Nasdaq fallback (`NQ` badge), exponential backoff, and `429 Retry-After` pacing (~300 requests/day for 5 symbols).
 
 ---
