@@ -297,6 +297,7 @@ def _build_row_menu(self, sym: str) -> tk.Menu:
             label="Fiyatı kopyala",
             command=lambda: self.copy_text(fmt_money(price, info.get("currency"))),
         )
+    m.add_command(label="SEC Röntgen…", command=lambda: self.open_sec_xray(sym))
     m.add_command(label="Yahoo Finance'te aç", command=lambda: self.open_yahoo(sym))
     if rec.get("target"):
         m.add_command(

@@ -27,6 +27,7 @@ saf veri/config/ağ mantığı ayrı modüllerde. Sembol listesi
   yükleme UI akışları; path/sürüm/test patch noktalarını `_swm()` ile ana modülden okur
 - `fundamentals.py` — Yahoo temel veri yanıtlarının saf parserı ve compact sayı biçimi
 - `fundamentals_ui.py` — detay panelinin kullanıcı tetiklemeli temel veri penceresi
+- `sec_xray.py` / `sec_xray_ui.py` — SEC EDGAR tabanlı ABD hissesi '5 Saniyelik Röntgen' motoru ve modern UI penceresi (nakit/borç, runway, 1Y seyreltme, son 180g S-3/424B, 90g Form 4/Rule 144, tıklanabilir SEC bildirimleri; 24 saat önbellekli)
 - `rendering.py` — PIL sparkline/mum grafiği üretimi; Tk'den bağımsız Image döndürür
 - `menus.py` — sağ tık menü kurulumu (ana menü, grup/liste/sıralama cascadeleri,
   satır menüsü); aynı `self`-parametreli bağlama deseni
@@ -1513,3 +1514,5 @@ temiz çalışır; kod değişikliği yok.
   - `src/dialogs_palette.py`: Eksik 5 komut (`Makro şerit`, `Mini heatmap`, `Nakit ve hareketler`, `Portföy gizliliği`, `Güncelleme denetle`) ve `THEMES` üzerinden dinamik 9 tema eklendi.
   - `src/portfolio_chart.py`: Portföy geçmişi grafiği `dialogs_portfolio.py`'den ayrıldı (~416 satır azalma) ve `<2` gün geçmiş için bilgi kartı eklendi.
   - `src/dialogs_correlation.py`: `8+`/`12+` sembolde kompakt hücre boyutu eklendi; `src/i18n.py` son 3 çevrilmemiş metin kapatıldı; `tools/update_installed.ps1` isteğe bağlı `-Nuitka` bayrağı kazandı.
+- **SEC EDGAR '5 Saniyelik Röntgen' aracı (2026-12-19):**
+  - `src/sec_xray.py` + `src/sec_xray_ui.py`: API anahtarsız resmi SEC EDGAR JSON API'si üzerinden ABD hisseleri için nakit/borç, YTD-düzeltmeli aylık nakit yakımı ve runway, 1 yıllık hisse seyreltmesi (`%`), son 180 gün S-3/424B seyreltme başvuruları, son 90 gün Form 4/Rule 144 insider özeti ve tıklanabilir SEC bildirimleri (`24 saat` önbellekli). Detay paneli sağ tık, ana satır sağ tık ve `Ctrl+K` komut paletinden açılır.

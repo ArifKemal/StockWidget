@@ -663,6 +663,39 @@ class UiSmokeTest(unittest.TestCase):
         self.assertTrue(corr_dlg.winfo_exists())
         corr_dlg.destroy()
 
+    def test_sec_xray_dialog_smoke(self):
+        """SEC Röntgen penceresi açılır, sinyalleri doldurur ve temiz kapanır."""
+        self.app.build_ui()
+        self.pump()
+        sample = {
+            "status": "ok",
+            "symbol": "ONDS",
+            "company_name": "Ondas Inc.",
+            "cik": "0001646188",
+            "cash": 788_000_000.0,
+            "cash_date": "2026-09-30",
+            "debt": 12_000_000.0,
+            "monthly_ocf": -31_000_000.0,
+            "runway_months": 25.4,
+            "cash_positive": False,
+            "dilution_1y_pct": 79.1,
+            "dilution_count_180d": 3,
+            "dilution_filings": [{"form": "424B7", "date": "2026-12-09", "url": "https://www.sec.gov/"}],
+            "form4_90d": 5,
+            "rule144_90d": 4,
+            "recent_filings": [{"form": "10-Q", "date": "2026-11-12", "url": "https://www.sec.gov/"}],
+            "edgar_url": "https://www.sec.gov/edgar/browse/?CIK=0001646188",
+        }
+        with mock.patch("sec_xray.fetch_sec_xray", return_value=sample):
+            dlg = self.app.open_sec_xray("ONDS")
+            self.pump()
+            dlg._xray_fill(sample)
+            self.pump()
+        self.assertTrue(dlg.winfo_exists())
+        self.assertIn("25.4", dlg._xray_rows["runway"].cget("text"))
+        self.assertIn("+79.1%", dlg._xray_rows["dilution"].cget("text"))
+        dlg.destroy()
+
     def test_borderless_dwm_win10_fallback_and_win11_path(self):
         """Win10'da DWM fallback False döner; Win11'de köşe/çerçeve ve tema güncellemesi çalışır."""
         import ui_kit

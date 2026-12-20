@@ -78,6 +78,13 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
     commands: list[tuple[str, str, Callable[[], Any]]] = []
     for sym in self.cfg.get("symbols") or []:
         commands.append(("%s detay" % sym, sym, sym_action(sym)))
+        commands.append(
+            (
+                "%s SEC Röntgen" % sym,
+                "%s sec röntgen xray dilution runway" % sym,
+                partial(self.open_sec_xray, sym),
+            )
+        )
     def _update_action() -> None:
         if getattr(self, "_available_update", None):
             self.open_update_dialog()

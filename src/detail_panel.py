@@ -1671,6 +1671,9 @@ class DetailPanel:
     def _open_fundamentals(self) -> None:
         fundamentals_ui.open_fundamentals_panel(self)
 
+    def _open_sec_xray(self) -> None:
+        self.app.open_sec_xray(self.symbol, parent=self.win)
+
     def _fetch_fundamentals_worker(self) -> None:
         fundamentals_ui.fetch_fundamentals_worker(self)
 
@@ -1785,6 +1788,7 @@ class DetailPanel:
         menu.add_cascade(label="Karşılaştırma hedefi", menu=cmp_menu)
         menu.add_separator()
         menu.add_command(label="Temel veriler…", command=self._open_fundamentals)
+        menu.add_command(label="SEC Röntgen…", command=self._open_sec_xray)
         menu.add_command(label="Grafiği sıfırla", command=self._reset_zoom)
         try:
             menu.tk_popup(event.x_root, event.y_root)

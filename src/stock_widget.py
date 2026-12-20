@@ -47,6 +47,7 @@ from portfolio_logic import (  # noqa: F401  (eski genel API korunur)
     position_currency, previous_close_value, reference_close)
 import widget_features
 import updater as _updater
+import sec_xray_ui as _sec_xray_ui
 from detail_panel import DetailPanel
 import dialogs as _dialogs
 import menus as _menus
@@ -1159,6 +1160,12 @@ class StockWidget:
     open_portfolio_cashflow_editor = _dialogs.open_portfolio_cashflow_editor
     open_alarm_editor = _dialogs.open_alarm_editor
     open_portfolio_allocation = _dialogs.open_portfolio_allocation
+
+    def open_sec_xray(
+        self, sym: str, parent: tk.Misc | None = None
+    ) -> tk.Toplevel:
+        """Seçili sembol için SEC EDGAR 5 Saniyelik Röntgen penceresini açar."""
+        return _sec_xray_ui.open_sec_xray_panel(self, sym, parent=parent)
     open_symbol_editor = _dialogs.open_symbol_editor
     open_group_editor = _dialogs.open_group_editor
     open_correlation_matrix = _dialogs.open_correlation_matrix
