@@ -9,19 +9,31 @@
 from __future__ import annotations
 
 import datetime
+import os
 import re
 import threading
 import time
+import xml.etree.ElementTree as ET
 from typing import Any
 
 import requests
 
-SEC_USER_AGENT = "StockWidgetDesktop admin@stockwidget-app.org"
+SEC_USER_AGENT = (
+    (os.environ.get("SW_SEC_USER_AGENT") or "").strip()
+    or "StockWidgetDesktop ArifKemal@users.noreply.github.com"
+)
 SEC_HEADERS = {
     "User-Agent": SEC_USER_AGENT,
     "Accept": "application/json",
     "Accept-Encoding": "gzip, deflate",
 }
+SEC_XML_HEADERS = {
+    "User-Agent": SEC_USER_AGENT,
+    "Accept": "application/xml, text/xml, */*",
+    "Accept-Encoding": "gzip, deflate",
+}
+FORM4_SAMPLE_LIMIT = 4
+FORM4_BUDGET_SEC = 3.5
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
@@ -376,6 +388,7 @@ def parse_submissions(
     dilution_hits: list[dict[str, str]] = []
     critical_8k_hits: list[dict[str, str]] = []
     form4_90d = 0
+    form4_xml_urls: list[str] = []
     rule144_90d = 0
     recent_filings: list[dict[str, Any]] = []
 
@@ -412,6 +425,12 @@ def parse_submissions(
             )
         if age <= 90 and form in INSIDER_FORMS:
             form4_90d += 1
+            if len(form4_xml_urls) < FORM4_SAMPLE_LIMIT and accn and doc:
+                raw_doc = doc.rsplit("/", 1)[-1]
+                if raw_doc.lower().endswith(".xml"):
+                    form4_xml_urls.append(
+                        f"https://www.sec.gov/Archives/edgar/data/{cik_num}/{accn.replace('-', '')}/{raw_doc}"
+                    )
         if age <= 90 and form in RULE144_FORMS:
             rule144_90d += 1
         if len(recent_filings) < 6 and (form in PERIODIC_FORMS or form in DILUTION_FORMS):
@@ -426,18 +445,152 @@ def parse_submissions(
                 rec_item["critical"] = True
             recent_filings.append(rec_item)
 
+    tickers_raw = subs.get("tickers")
+    tickers_count = len(tickers_raw) if isinstance(tickers_raw, list) else 0
+
     return {
         "company_name": str(subs.get("name") or ""),
         "cik": cik,
+        "sic": str(subs.get("sic") or "").strip(),
+        "sic_desc": str(subs.get("sicDescription") or "").strip(),
+        "entity_type": str(subs.get("entityType") or "").strip(),
+        "tickers_count": tickers_count,
         "dilution_filings": dilution_hits[:5],
         "dilution_count_180d": len(dilution_hits),
         "critical_8k_90d": critical_8k_hits[:5],
         "critical_8k_count_90d": len(critical_8k_hits),
         "form4_90d": form4_90d,
+        "form4_xml_urls": form4_xml_urls,
         "rule144_90d": rule144_90d,
         "recent_filings": recent_filings,
         "edgar_url": f"https://www.sec.gov/edgar/browse/?CIK={cik}",
     }
+
+
+def _xml_child_text(elem: ET.Element, *names: str) -> str:
+    cur: ET.Element | None = elem
+    for name in names:
+        if cur is None:
+            return ""
+        nxt: ET.Element | None = None
+        for ch in cur:
+            local = ch.tag.rsplit("}", 1)[-1]
+            if local == name:
+                nxt = ch
+                break
+        cur = nxt
+    return (cur.text or "").strip() if cur is not None else ""
+
+
+def parse_form4_xml(xml_text: str) -> tuple[float, float, int, int]:
+    """Form 4 XML içindeki açık piyasa alım (`P`) ve satım (`S`) toplamlarını döndürür.
+
+    RSU/opsiyon tahsisleri (`A`, `M`, `F`, `G`) gürültü yaratmaması için dışlanır.
+    Dönüş: `(buy_usd, sell_usd, buy_count, sell_count)`.
+    """
+    if not xml_text or "<" not in xml_text:
+        return 0.0, 0.0, 0, 0
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return 0.0, 0.0, 0, 0
+
+    buy_usd = sell_usd = 0.0
+    buy_cnt = sell_cnt = 0
+    for node in root.iter():
+        if node.tag.rsplit("}", 1)[-1] != "nonDerivativeTransaction":
+            continue
+        code = _xml_child_text(node, "transactionCoding", "transactionCode").upper()
+        if code not in ("P", "S"):
+            continue
+        sh_s = _xml_child_text(node, "transactionAmounts", "transactionShares", "value")
+        pr_s = _xml_child_text(node, "transactionAmounts", "transactionPricePerShare", "value")
+        try:
+            shares = float(sh_s)
+            price = float(pr_s)
+        except ValueError:
+            continue
+        if shares <= 0 or price <= 0:
+            continue
+        usd = shares * price
+        if code == "P":
+            buy_usd += usd
+            buy_cnt += 1
+        else:
+            sell_usd += usd
+            sell_cnt += 1
+    return buy_usd, sell_usd, buy_cnt, sell_cnt
+
+
+def _fetch_form4_net_summary(
+    xml_urls: list[str],
+    session: Any = None,
+    timeout: int = 8,
+    throttle: bool = True,
+) -> dict[str, Any]:
+    """Son 90 gün içinden en güncel birkaç Form 4 XML'ini özetler (hata halinde sessiz düşer)."""
+    buy_usd = sell_usd = 0.0
+    buy_cnt = sell_cnt = sampled = 0
+    if not xml_urls:
+        return {
+            "insider_buy_usd_90d": 0.0,
+            "insider_sell_usd_90d": 0.0,
+            "insider_buy_count_90d": 0,
+            "insider_sell_count_90d": 0,
+            "insider_sampled_90d": 0,
+        }
+    http = session if session is not None else requests
+    req_timeout = min(timeout, 4)
+    deadline = time.monotonic() + FORM4_BUDGET_SEC
+    for idx, url in enumerate(xml_urls[:FORM4_SAMPLE_LIMIT]):
+        if time.monotonic() >= deadline:
+            break
+        if throttle and idx > 0:
+            time.sleep(0.11)  # SEC 10 req/s sınırına saygı
+        try:
+            resp = http.get(url, headers=SEC_XML_HEADERS, timeout=req_timeout)
+            resp.raise_for_status()
+            b_u, s_u, b_c, s_c = parse_form4_xml(getattr(resp, "text", "") or "")
+            buy_usd += b_u
+            sell_usd += s_u
+            buy_cnt += b_c
+            sell_cnt += s_c
+            sampled += 1
+        except (requests.exceptions.RequestException, ValueError):
+            continue
+    return {
+        "insider_buy_usd_90d": buy_usd,
+        "insider_sell_usd_90d": sell_usd,
+        "insider_buy_count_90d": buy_cnt,
+        "insider_sell_count_90d": sell_cnt,
+        "insider_sampled_90d": sampled,
+    }
+
+
+def detect_non_operating_warning(
+    facts_data: dict[str, Any],
+    subs_data: dict[str, Any],
+    instrument_type: str = "",
+) -> str:
+    """ETF/ETN, çoklu ETN ihraççısı banka veya XBRL bilançosu olmayan kaydı tespit eder."""
+    itype = (instrument_type or "").strip().upper()
+    sic = str(subs_data.get("sic") or "").strip()
+    sic_desc = str(subs_data.get("sic_desc") or "").lower()
+    tickers_count = int(subs_data.get("tickers_count") or 0)
+
+    if itype in ("ETF", "MUTUALFUND", "INDEX") or sic in ("6722", "6726") or any(
+        kw in sic_desc for kw in ("investment office", "management investment", "etf", "etn")
+    ):
+        return "etf_etn"
+    if sic.startswith("60") and tickers_count >= 5:
+        return "etn_issuer"
+    if (
+        facts_data.get("cash") is None
+        and facts_data.get("monthly_ocf") is None
+        and facts_data.get("shares") is None
+    ):
+        return "no_xbrl"
+    return ""
 
 
 def _compact_num(val: float | None, prefix: str = "$") -> str:
@@ -516,7 +669,22 @@ def format_xray_summary(data: dict[str, Any]) -> str:
 
     f4 = int(data.get("form4_90d") or 0)
     r144 = int(data.get("rule144_90d") or 0)
-    lines.append(f"- **Insider (90g):** {f4} Form 4 · {r144} Rule 144")
+    buy_usd = float(data.get("insider_buy_usd_90d") or 0.0)
+    sell_usd = float(data.get("insider_sell_usd_90d") or 0.0)
+    if buy_usd > 0 or sell_usd > 0:
+        parts = []
+        if buy_usd > 0:
+            parts.append(f"+{_compact_num(buy_usd)} alım")
+        if sell_usd > 0:
+            parts.append(f"-{_compact_num(sell_usd)} satım")
+        lines.append(f"- **Insider (90g):** {f4} Form 4 ({' / '.join(parts)}) · {r144} Rule 144")
+    else:
+        lines.append(f"- **Insider (90g):** {f4} Form 4 · {r144} Rule 144")
+
+    if data.get("non_operating_warning"):
+        lines.append(
+            "- **Not:** Bu kayıt ETF/ETN ihraççısı veya XBRL bilançosu sunmayan bir kuruluş olabilir."
+        )
 
     edgar_url = str(data.get("edgar_url") or "")
     if edgar_url:
@@ -558,6 +726,7 @@ def fetch_sec_xray(
     force: bool = False,
     session: Any = None,
     timeout: int = 12,
+    instrument_type: str = "",
 ) -> dict[str, Any]:
     """Sembol için 5 kritik SEC röntgen sinyalini döner (24 saat önbellekli)."""
     sym = (symbol or "").strip().upper()
@@ -574,26 +743,47 @@ def fetch_sec_xray(
             if fail_ts and now - fail_ts < XRAY_FAIL_TTL:
                 return {"status": "error", "symbol": sym, "message": "SEC geçici olarak yanıt vermedi."}
 
+    own_session: requests.Session | None = None
     try:
-        tmap = _load_ticker_map(session=session, timeout=timeout)
+        if session is None:
+            own_session = requests.Session()
+            http: Any = own_session
+        else:
+            http = session
+        tmap = _load_ticker_map(session=http, timeout=timeout)
         entry = tmap.get(sym) or tmap.get(sym.replace(".", "-"))
         if not entry:
             return {"status": "not_found", "symbol": sym}
         cik, title = entry
-        http = session if session is not None else requests
         r_facts = http.get(FACTS_URL.format(cik=cik), headers=SEC_HEADERS, timeout=timeout)
         r_facts.raise_for_status()
         r_subs = http.get(SUBMISSIONS_URL.format(cik=cik), headers=SEC_HEADERS, timeout=timeout)
         r_subs.raise_for_status()
         facts_data = parse_company_facts(r_facts.json() or {})
         subs_data = parse_submissions(r_subs.json() or {}, cik)
+        warning = detect_non_operating_warning(
+            facts_data, subs_data, instrument_type=instrument_type
+        )
+        form4_urls = subs_data.pop("form4_xml_urls", [])
+        insider_net = (
+            _fetch_form4_net_summary(
+                form4_urls,
+                session=http,
+                timeout=timeout,
+                throttle=own_session is not None,
+            )
+            if form4_urls and not warning
+            else _fetch_form4_net_summary([], session=http, timeout=timeout, throttle=False)
+        )
         out: dict[str, Any] = {
             "status": "ok",
             "symbol": sym,
             "company_name": subs_data.get("company_name") or title,
             "cik": cik,
+            "non_operating_warning": warning,
             **facts_data,
             **subs_data,
+            **insider_net,
         }
         with _LOCK:
             if len(_XRAY_CACHE) >= XRAY_CACHE_MAX:
@@ -605,3 +795,6 @@ def fetch_sec_xray(
         with _LOCK:
             _XRAY_FAIL_CACHE[sym] = now
         return {"status": "error", "symbol": sym, "message": str(exc)}
+    finally:
+        if own_session is not None:
+            own_session.close()

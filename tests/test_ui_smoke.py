@@ -664,7 +664,7 @@ class UiSmokeTest(unittest.TestCase):
         corr_dlg.destroy()
 
     def test_sec_xray_dialog_smoke(self):
-        """SEC Röntgen penceresi açılır, sinyalleri doldurur ve temiz kapanır."""
+        """SEC Röntgen penceresi açılır, v2 sinyallerini kırpmadan sığdırır ve temiz kapanır."""
         self.app.build_ui()
         self.pump()
         sample = {
@@ -681,9 +681,33 @@ class UiSmokeTest(unittest.TestCase):
             "dilution_1y_pct": 79.1,
             "dilution_count_180d": 3,
             "dilution_filings": [{"form": "424B7", "date": "2026-12-09", "url": "https://www.sec.gov/"}],
+            "critical_8k_count_90d": 2,
+            "critical_8k_90d": [
+                {"form": "8-K", "date": "2026-12-01", "items_label": "3.02 Özel hisse satışı", "url": "https://www.sec.gov/"}
+            ],
+            "cash_history": [
+                {"date": "2025-12-31", "value": 120_000_000.0},
+                {"date": "2026-03-31", "value": 240_000_000.0},
+                {"date": "2026-06-30", "value": 510_000_000.0},
+                {"date": "2026-09-30", "value": 788_000_000.0},
+            ],
+            "shares_history": [
+                {"date": "2025-12-31", "value": 85_000_000.0},
+                {"date": "2026-03-31", "value": 105_000_000.0},
+                {"date": "2026-06-30", "value": 132_000_000.0},
+                {"date": "2026-09-30", "value": 152_000_000.0},
+            ],
             "form4_90d": 5,
             "rule144_90d": 4,
-            "recent_filings": [{"form": "10-Q", "date": "2026-11-12", "url": "https://www.sec.gov/"}],
+            "insider_buy_usd_90d": 420_000.0,
+            "insider_sell_usd_90d": 110_000.0,
+            "recent_filings": [
+                {"form": "8-K", "date": "2026-12-10", "items_label": "3.02 Özel hisse satışı", "critical": True, "url": "https://www.sec.gov/"},
+                {"form": "424B7", "date": "2026-12-09", "url": "https://www.sec.gov/"},
+                {"form": "10-Q", "date": "2026-11-12", "url": "https://www.sec.gov/"},
+                {"form": "8-K", "date": "2026-11-01", "items_label": "2.02 Bilanço/sonuç", "url": "https://www.sec.gov/"},
+                {"form": "10-K", "date": "2026-03-15", "url": "https://www.sec.gov/"},
+            ],
             "edgar_url": "https://www.sec.gov/edgar/browse/?CIK=0001646188",
         }
         with mock.patch("sec_xray.fetch_sec_xray", return_value=sample):
@@ -694,6 +718,10 @@ class UiSmokeTest(unittest.TestCase):
         self.assertTrue(dlg.winfo_exists())
         self.assertIn("25.4", dlg._xray_rows["runway"].cget("text"))
         self.assertIn("+79.1%", dlg._xray_rows["dilution"].cget("text"))
+        self.assertIn("+$420.0K", dlg._xray_rows["insider"].cget("text"))
+        # Pencere veri dolduktan sonra kırpılmamalı
+        self.assertGreaterEqual(dlg.winfo_width(), dlg.winfo_reqwidth())
+        self.assertGreaterEqual(dlg.winfo_height(), dlg.winfo_reqheight())
         dlg.destroy()
 
     def test_borderless_dwm_win10_fallback_and_win11_path(self):

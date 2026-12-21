@@ -127,12 +127,80 @@ class UpdaterTest(unittest.TestCase):
     def test_build_onefile_replace_script(self):
         script = updater.build_onefile_replace_script(
             Path(r"C:\Temp\StockWidget-1.9.0.exe"),
-            Path(r"C:\Apps\StockWidget.exe"),
+            Path(r"C:\Apps\100%Clean\StockWidget.exe"),
             12345,
         )
         self.assertIn("set PID=12345", script)
         self.assertIn(".exe.bak", script)
+        self.assertIn("100%%Clean", script)
         self.assertIn('start "" "%DST%"', script)
+
+    def test_nuitka_onefile_compiled_containing_dir_and_pid(self):
+        import os
+        import sys
+        from types import SimpleNamespace
+        import win32_ipc
+
+        with tempfile.TemporaryDirectory() as td:
+            outer = Path(td) / "StockWidget-1.9.0.exe"
+            outer.write_bytes(b"MZ")
+            new_bin = Path(td) / "StockWidget-1.9.1.exe"
+            new_bin.write_bytes(b"MZ")
+            fake_compiled = SimpleNamespace(containing_dir=str(td))
+            with (
+                mock.patch.object(win32_ipc, "_compiled_info", return_value=fake_compiled),
+                mock.patch.object(sys, "argv", [str(outer)]),
+                mock.patch.dict(os.environ, {"NUITKA_ONEFILE_PARENT": "4242"}, clear=False),
+            ):
+                self.assertEqual(updater.detect_install_mode(), "onefile")
+                self.assertEqual(updater._real_executable_path(), outer)
+                self.assertEqual(updater._real_process_pid(), 4242)
+                self.assertTrue(win32_ipc.is_frozen())
+                with mock.patch.object(win32_ipc, "_swm", return_value=None):
+                    self.assertEqual(win32_ipc.app_launch_command(), f'"{outer}"')
+                with mock.patch("updater.subprocess.Popen") as popen_mock:
+                    script_path = updater.launch_onefile_replace(new_bin)
+                    popen_mock.assert_called_once()
+                body = script_path.read_text(encoding="utf-8")
+                self.assertIn("set PID=4242", body)
+                self.assertIn(str(outer), body)
+
+    def test_repair_startup_if_stale(self):
+        import winreg
+        import win32_ipc
+
+        stale_cmd = r'"C:\Users\u\AppData\Local\Temp\onefile_1234\StockWidget.exe"'
+        good_cmd = r'"C:\Apps\StockWidget.exe"'
+
+        class _FakeKey:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with (
+            mock.patch.object(win32_ipc, "_swm", return_value=None),
+            mock.patch.object(win32_ipc, "is_frozen", return_value=True),
+            mock.patch.object(win32_ipc, "app_launch_command", return_value=good_cmd),
+            mock.patch.object(winreg, "OpenKey", return_value=_FakeKey()),
+            mock.patch.object(winreg, "QueryValueEx", return_value=(stale_cmd, 1)),
+            mock.patch.object(win32_ipc, "set_startup", return_value=True) as set_mock,
+        ):
+            self.assertTrue(win32_ipc.repair_startup_if_stale())
+            set_mock.assert_called_once_with(True)
+
+        # Zaten güncel olan kayıt yeniden yazılmaz
+        with (
+            mock.patch.object(win32_ipc, "_swm", return_value=None),
+            mock.patch.object(win32_ipc, "is_frozen", return_value=True),
+            mock.patch.object(win32_ipc, "app_launch_command", return_value=good_cmd),
+            mock.patch.object(winreg, "OpenKey", return_value=_FakeKey()),
+            mock.patch.object(winreg, "QueryValueEx", return_value=(good_cmd, 1)),
+            mock.patch.object(win32_ipc, "set_startup", return_value=True) as set_mock,
+        ):
+            self.assertFalse(win32_ipc.repair_startup_if_stale())
+            set_mock.assert_not_called()
 
 
 if __name__ == "__main__":

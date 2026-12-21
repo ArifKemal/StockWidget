@@ -183,8 +183,9 @@ def open_update_dialog(
                         _updater.launch_onefile_replace(path)
                 except Exception as exc:
                     busy["on"] = False
-                    install_btn.config(state="normal", text="Tekrar dene")
-                    set_progress(0.0, "Başlatılamadı: %s" % exc, t.red)
+                    if dlg.winfo_exists():
+                        install_btn.config(state="normal", text="Tekrar dene")
+                        set_progress(0.0, "Başlatılamadı: %s" % exc, t.red)
                     return
                 self.root.after(250, self.exit_app)
 

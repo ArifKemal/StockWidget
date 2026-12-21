@@ -22,6 +22,43 @@ def _swm() -> Any:
     return sys.modules.get("stock_widget")
 
 
+def _compiled_info() -> Any:
+    """Nuitka'nın modül seviyesinde enjekte ettiği `__compiled__` nesnesini döndürür."""
+    comp = globals().get("__compiled__")
+    if comp is not None:
+        return comp
+    for name in ("stock_widget", "__main__"):
+        mod = sys.modules.get(name)
+        if mod is not None:
+            comp = getattr(mod, "__compiled__", None)
+            if comp is not None:
+                return comp
+    return None
+
+
+def is_frozen() -> bool:
+    """PyInstaller (`sys.frozen`) veya Nuitka (`__compiled__`) ikilisi mi?"""
+    return bool(getattr(sys, "frozen", False) or _compiled_info() is not None)
+
+
+def real_executable_path() -> str:
+    """Nuitka `--onefile` kipinde `%TEMP%` yerine gerçek dış `.exe` yolunu döndürür.
+
+    Nuitka 4.x dış ikilinin klasörünü `__compiled__.containing_dir` alanına yazar;
+    dosya adını `sys.argv[0]` üzerinden okuyarak `StockWidget-1.9.0.exe` gibi
+    yeniden adlandırılmış dosya adlarını da korur.
+    """
+    comp = _compiled_info()
+    containing_dir = getattr(comp, "containing_dir", None) if comp is not None else None
+    if isinstance(containing_dir, str) and containing_dir.strip():
+        argv0 = (sys.argv[0] if sys.argv else "") or ""
+        base = os.path.basename(argv0)
+        if not base or not base.lower().endswith(".exe"):
+            base = os.path.basename(sys.executable) or "StockWidget.exe"
+        return os.path.join(os.path.abspath(containing_dir), base)
+    return sys.executable
+
+
 def cleanup_stale_mei(max_age: int = 7 * 24 * 3600) -> None:
     """Çökmelerden kalan eski PyInstaller `_MEIxxxx` klasörlerini siler.
 
@@ -29,7 +66,7 @@ def cleanup_stale_mei(max_age: int = 7 * 24 * 3600) -> None:
     bir onefile uygulamasının dizinini yanlışlıkla silmemek için.
     """
     sw = _swm()
-    frozen = bool(getattr(sw, "FROZEN", getattr(sys, "frozen", False)))
+    frozen = bool(getattr(sw, "FROZEN", is_frozen()))
     if not frozen:
         return
     current = os.path.normcase(getattr(sys, "_MEIPASS", "") or "")
@@ -72,10 +109,10 @@ def startup_enabled() -> Any:
 def app_launch_command() -> Any:
     """Otomatik başlatma için komut: exe ise exe, kaynak ise pythonw + script."""
     sw = _swm()
-    frozen = bool(getattr(sw, "FROZEN", getattr(sys, "frozen", False)))
+    frozen = bool(getattr(sw, "FROZEN", is_frozen()))
     base_dir = getattr(sw, "BASE_DIR", os.path.dirname(os.path.abspath(__file__)))
     if frozen:
-        return '"%s"' % sys.executable
+        return '"%s"' % real_executable_path()
     pyw = sys.executable
     if pyw.lower().endswith("python.exe"):
         pyw = pyw[:-10] + "pythonw.exe"
@@ -99,6 +136,34 @@ def set_startup(enabled: bool) -> Any:
         return True
     except (OSError, ImportError):
         return False
+
+
+def repair_startup_if_stale() -> bool:
+    """Otomatik başlatma açıksa ve kayıtlı komut mevcut ikiliyle uyuşmuyorsa onarır.
+
+    Örneğin v1.8.0 Nuitka `--onefile` sürümünde `%TEMP%` geçici yolunu kaydetmiş
+    olan kullanıcıların başlangıç kaydını açılışta sessizce gerçek yola günceller.
+    """
+    sw = _swm()
+    frozen = bool(getattr(sw, "FROZEN", is_frozen()))
+    if not frozen:
+        return False
+    run_key = getattr(sw, "RUN_KEY", r"Software\Microsoft\Windows\CurrentVersion\Run")
+    run_name = getattr(sw, "RUN_NAME", "StockWidget")
+    launch_fn = getattr(sw, "app_launch_command", app_launch_command)
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key) as k:
+            current, _ = winreg.QueryValueEx(k, run_name)
+    except (OSError, ImportError):
+        return False
+    expected = launch_fn()
+    if isinstance(current, str) and current.strip().lower() == expected.strip().lower():
+        return False
+    if set_startup(True):
+        log.info("otomatik başlatma yolu güncellendi: %s", expected)
+        return True
+    return False
 
 
 def acquire_single_instance() -> Any:

@@ -241,6 +241,74 @@ class SecXrayTest(unittest.TestCase):
         self.assertIn("3.02 Özel hisse satışı", txt)
         self.assertEqual(sec_xray.format_xray_summary({"status": "error"}), "")
 
+    def test_parse_form4_xml_open_market_only(self):
+        xml_sample = """<?xml version="1.0"?>
+        <ownershipDocument>
+          <nonDerivativeTable>
+            <nonDerivativeTransaction>
+              <transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+              <transactionAmounts>
+                <transactionShares><value>10000</value></transactionShares>
+                <transactionPricePerShare><value>5.50</value></transactionPricePerShare>
+              </transactionAmounts>
+            </nonDerivativeTransaction>
+            <nonDerivativeTransaction>
+              <transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+              <transactionAmounts>
+                <transactionShares><value>2000</value></transactionShares>
+                <transactionPricePerShare><value>6.00</value></transactionPricePerShare>
+              </transactionAmounts>
+            </nonDerivativeTransaction>
+            <nonDerivativeTransaction>
+              <transactionCoding><transactionCode>A</transactionCode></transactionCoding>
+              <transactionAmounts>
+                <transactionShares><value>50000</value></transactionShares>
+                <transactionPricePerShare><value>5.00</value></transactionPricePerShare>
+              </transactionAmounts>
+            </nonDerivativeTransaction>
+          </nonDerivativeTable>
+        </ownershipDocument>"""
+        buy_u, sell_u, buy_c, sell_c = sec_xray.parse_form4_xml(xml_sample)
+        self.assertAlmostEqual(buy_u, 55_000.0)
+        self.assertAlmostEqual(sell_u, 12_000.0)
+        self.assertEqual((buy_c, sell_c), (1, 1))
+        self.assertEqual(sec_xray.parse_form4_xml("<broken"), (0.0, 0.0, 0, 0))
+
+    def test_detect_non_operating_warning_cases(self):
+        ok_facts = {"cash": 100.0, "monthly_ocf": -5.0, "shares": 10_000.0}
+        empty_facts = {"cash": None, "monthly_ocf": None, "shares": None}
+        self.assertEqual(
+            sec_xray.detect_non_operating_warning(ok_facts, {"sic": "3663", "tickers_count": 1}),
+            "",
+        )
+        self.assertEqual(
+            sec_xray.detect_non_operating_warning(ok_facts, {}, instrument_type="ETF"),
+            "etf_etn",
+        )
+        self.assertEqual(
+            sec_xray.detect_non_operating_warning(ok_facts, {"sic": "6029", "tickers_count": 20}),
+            "etn_issuer",
+        )
+        self.assertEqual(
+            sec_xray.detect_non_operating_warning(empty_facts, {"sic": "7372", "tickers_count": 1}),
+            "no_xbrl",
+        )
+
+    def test_format_xray_summary_with_insider_net_and_warning(self):
+        sample = {
+            "status": "ok",
+            "symbol": "ONDS",
+            "company_name": "Ondas Inc.",
+            "form4_90d": 4,
+            "rule144_90d": 1,
+            "insider_buy_usd_90d": 250_000.0,
+            "insider_sell_usd_90d": 50_000.0,
+            "non_operating_warning": "no_xbrl",
+        }
+        txt = sec_xray.format_xray_summary(sample)
+        self.assertIn("+$250.0K alım / -$50.0K satım", txt)
+        self.assertIn("ETF/ETN", txt)
+
 
 if __name__ == "__main__":
     unittest.main()

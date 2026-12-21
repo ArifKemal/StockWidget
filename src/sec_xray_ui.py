@@ -87,17 +87,23 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         except tk.TclError:
             pass
 
+    quote_info = (getattr(app, "last", None) or {}).get(sym) or {}
+    instrument_type = str(quote_info.get("instrument_type") or "")
+
     def _start_fetch(force: bool = False) -> None:
         state_box["data"] = None
         for key in ("cash", "runway", "dilution", "s3", "c8k", "ocf", "insider", "trend_cash", "trend_shares"):
             if key in rows:
                 rows[key].config(text="…", fg=t.dim)
+        warn_card.pack_forget()
         rows["status"].config(text="SEC EDGAR sorgulanıyor…", fg=t.dim)
         for child in filings_box.winfo_children():
             child.destroy()
 
         def _worker() -> None:
-            data = sec_xray.fetch_sec_xray(sym, force=force)
+            data = sec_xray.fetch_sec_xray(
+                sym, force=force, instrument_type=instrument_type
+            )
             try:
                 dlg.after(0, partial(_fill, data))
             except (tk.TclError, RuntimeError):
@@ -126,6 +132,23 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         pady=s(2),
         command=_copy_summary,
     ).pack(side="right", anchor="n", padx=(0, s(4)))
+
+    # ETF / ETN / XBRL'siz ihraççı uyarı bandı (yalnızca gerektiğinde görünür)
+    warn_card = tk.Frame(
+        dlg, bg=t.raised, highlightbackground=t.amber, highlightthickness=1
+    )
+    warn_lbl = tk.Label(
+        warn_card,
+        text="",
+        bg=t.raised,
+        fg=t.amber,
+        font=("Segoe UI", 7),
+        anchor="w",
+        justify="left",
+        wraplength=s(430),
+    )
+    warn_lbl.pack(fill="x", padx=s(8), pady=s(5))
+    rows["warning"] = warn_lbl
 
     # Üst 3 KPI kartı: Nakit · Runway · 1Y Seyreltme
     kpi_row = tk.Frame(dlg, bg=t.card)
@@ -261,16 +284,54 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
     filings_box.pack(fill="x", padx=s(10), pady=(0, s(7)))
 
     foot = tk.Label(
-        dlg, text="", bg=t.card, fg=t.dim, font=app.f_foot, anchor="w"
+        dlg,
+        text="",
+        bg=t.card,
+        fg=t.dim,
+        font=app.f_foot,
+        anchor="w",
+        justify="left",
+        wraplength=s(450),
     )
     foot.pack(fill="x", padx=s(16), pady=(0, s(12)))
     rows["status"] = foot
+
+    def _fit_dialog(reposition: bool = False) -> None:
+        if not dlg.winfo_exists():
+            return
+        dlg.update_idletasks()
+        scr_w = max(s(640), dlg.winfo_screenwidth())
+        scr_h = max(s(480), dlg.winfo_screenheight())
+        w = min(max(s(420), dlg.winfo_reqwidth()), scr_w - s(32))
+        h = min(max(s(360), dlg.winfo_reqheight()), scr_h - s(64))
+        if reposition:
+            try:
+                x = owner.winfo_rootx() + s(24)
+                y = owner.winfo_rooty() + s(40)
+            except tk.TclError:
+                x, y = 120, 120
+        else:
+            try:
+                x = dlg.winfo_x()
+                y = dlg.winfo_y()
+            except tk.TclError:
+                x, y = 120, 120
+        x = max(s(8), min(x, scr_w - w - s(8)))
+        y = max(s(8), min(y, scr_h - h - s(40)))
+        dlg.geometry("%dx%d+%d+%d" % (w, h, x, y))
+
+    _WARN_TEXTS = {
+        "etf_etn": "⚠ ETF / ETN kaydı algılandı: SEC seyreltme ve 424B sayıları hisse değil fon/ihraççı bildirimlerini yansıtabilir.",
+        "etn_issuer": "⚠ Bu kod çoklu ETN ihraç eden bir banka CIK'ine eşleşiyor; 424B ve hisse verileri ana ihraççıya aittir.",
+        "no_xbrl": "⚠ XBRL bilanço verisi bulunamadı (özel şirket, Form D veya yabancı ihraççı olabilir).",
+    }
 
     def _fill(data: dict[str, Any]) -> None:
         if not dlg.winfo_exists():
             return
         st = (data or {}).get("status")
         if st != "ok":
+            warn_card.pack_forget()
             for k in ("cash", "runway", "dilution", "s3", "c8k", "ocf", "insider", "trend_cash", "trend_shares"):
                 rows[k].config(text="—", fg=t.dim)
             if st == "unsupported":
@@ -283,10 +344,21 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
                 msg = "SEC EDGAR verisi alınamadı; biraz sonra yeniden dene."
                 col = t.red
             rows["status"].config(text=msg, fg=col)
+            _fit_dialog(reposition=False)
             return
 
         state_box["url"] = str(data.get("edgar_url") or "")
         state_box["data"] = data
+
+        warn_code = str(data.get("non_operating_warning") or "")
+        if not warn_code and instrument_type.upper() in ("ETF", "MUTUALFUND", "INDEX"):
+            warn_code = "etf_etn"
+        if warn_code in _WARN_TEXTS:
+            warn_lbl.config(text=_WARN_TEXTS[warn_code])
+            if not warn_card.winfo_ismapped():
+                warn_card.pack(fill="x", padx=s(16), pady=(0, s(8)), before=kpi_row)
+        else:
+            warn_card.pack_forget()
 
         # 1. Nakit / Borç
         cash = data.get("cash")
@@ -308,10 +380,16 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         else:
             rows["runway"].config(text="—", fg=t.dim)
 
+        is_non_op = warn_code in _WARN_TEXTS
+
         # 3. 1Y Seyreltme
         dil = data.get("dilution_1y_pct")
         if dil is not None:
-            d_col = t.red if dil > 10.0 else (t.amber if dil > 2.0 else t.green)
+            d_col = (
+                t.dim
+                if is_non_op
+                else (t.red if dil > 10.0 else (t.amber if dil > 2.0 else t.green))
+            )
             rows["dilution"].config(text="%+.1f%%" % dil, fg=d_col)
         else:
             rows["dilution"].config(text="—", fg=t.dim)
@@ -321,12 +399,18 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         d_list = data.get("dilution_filings") or []
         if d_cnt > 0:
             last_f = d_list[0]
-            rows["s3"].config(
-                text="%d başvuru · %s (%s)" % (d_cnt, last_f["form"], last_f["date"]),
-                fg=t.red,
-            )
+            if is_non_op:
+                rows["s3"].config(
+                    text="%d başvuru (ihraççı) · %s" % (d_cnt, last_f["form"]),
+                    fg=t.dim,
+                )
+            else:
+                rows["s3"].config(
+                    text="%d başvuru · %s (%s)" % (d_cnt, last_f["form"], last_f["date"]),
+                    fg=t.red,
+                )
         else:
-            rows["s3"].config(text="Temiz (0)", fg=t.green)
+            rows["s3"].config(text="Temiz (0)", fg=t.dim if is_non_op else t.green)
 
         # 5. Kritik 8-K (90g)
         c8k_cnt = int(data.get("critical_8k_count_90d") or 0)
@@ -336,10 +420,10 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
             lbl8 = top8.get("items_label") or top8.get("form", "8-K")
             rows["c8k"].config(
                 text="%d kayıt · %s" % (c8k_cnt, lbl8),
-                fg=t.red,
+                fg=t.dim if is_non_op else t.red,
             )
         else:
-            rows["c8k"].config(text="Temiz (0)", fg=t.green)
+            rows["c8k"].config(text="Temiz (0)", fg=t.dim if is_non_op else t.green)
 
         # 6. Aylık nakit akışı
         mocf = data.get("monthly_ocf")
@@ -352,14 +436,28 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         else:
             rows["ocf"].config(text="—", fg=t.dim)
 
-        # 7. Insider (90g)
+        # 7. Insider (90g) + Form 4 açık piyasa net alım/satım özeti
         f4 = int(data.get("form4_90d") or 0)
         r144 = int(data.get("rule144_90d") or 0)
-        ins_col = t.amber if r144 > 0 else (t.fg if f4 > 0 else t.dim)
-        rows["insider"].config(
-            text="%d Form 4 · %d Rule 144" % (f4, r144),
-            fg=ins_col,
-        )
+        buy_usd = float(data.get("insider_buy_usd_90d") or 0.0)
+        sell_usd = float(data.get("insider_sell_usd_90d") or 0.0)
+        if buy_usd > 0 or sell_usd > 0:
+            net_parts = []
+            if buy_usd > 0:
+                net_parts.append("+%s" % sec_xray._compact_num(buy_usd))
+            if sell_usd > 0:
+                net_parts.append("-%s" % sec_xray._compact_num(sell_usd))
+            ins_txt = "%d Form 4 (%s) · %d R144" % (f4, " / ".join(net_parts), r144)
+            if buy_usd > 0 and buy_usd >= sell_usd and r144 == 0:
+                ins_col = t.green
+            elif sell_usd > buy_usd and buy_usd == 0:
+                ins_col = t.red
+            else:
+                ins_col = t.amber
+        else:
+            ins_txt = "%d Form 4 · %d Rule 144" % (f4, r144)
+            ins_col = t.amber if r144 > 0 else (t.fg if f4 > 0 else t.dim)
+        rows["insider"].config(text=ins_txt, fg=ins_col)
 
         # 8. Son 4 Çeyrek Trendi
         ch = data.get("cash_history") or []
@@ -466,19 +564,12 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
             text="%s · Bilanço: %s · SEC EDGAR" % (cname, cdate),
             fg=t.dim,
         )
+        _fit_dialog(reposition=False)
 
     dlg._xray_rows = rows  # type: ignore[attr-defined]
     dlg._xray_fill = _fill  # type: ignore[attr-defined]
 
-    dlg.update_idletasks()
-    w = max(s(410), dlg.winfo_reqwidth())
-    h = max(s(410), dlg.winfo_reqheight())
-    try:
-        x = owner.winfo_rootx() + s(24)
-        y = owner.winfo_rooty() + s(40)
-    except tk.TclError:
-        x, y = 120, 120
-    dlg.geometry("%dx%d+%d+%d" % (w, h, x, y))
+    _fit_dialog(reposition=True)
 
     _start_fetch(force=False)
     return dlg

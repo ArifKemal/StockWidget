@@ -26,7 +26,7 @@ jobs:
       - name: Bağımlılıklar
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt nuitka zstandard ordered-set cyclonedx-bom==9.0.0
+          python -m pip install -r requirements.txt ruff==0.13.3 "mypy>=1.10,<2" nuitka zstandard ordered-set cyclonedx-bom==9.0.0
 
       - name: Nuitka önbelleği
         uses: actions/cache@v4
@@ -47,8 +47,10 @@ jobs:
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
           python tools/bump_version.py "$v"
 
-      - name: Testler
+      - name: Lint, tip kontrolü ve testler
         run: |
+          python -m ruff check .
+          python -m mypy
           python -m py_compile src/stock_widget.py
           python -m unittest discover -s tests -t .
 
@@ -59,9 +61,15 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item dist-onefile\StockWidget.exe "StockWidget-$env:APP_VERSION.exe" -Force
+          $fullExe = (Resolve-Path "StockWidget-$env:APP_VERSION.exe").Path
           # Penceresiz exe'nin stdout'u PowerShell `&` ile gelmez; cmd /c kullan.
-          $v = (cmd /c "`"$PWD\StockWidget-$env:APP_VERSION.exe`" --version 2>&1").Trim()
+          $v = (cmd /c "`"$fullExe`" --version 2>&1").Trim()
           if ($v -ne "StockWidget $env:APP_VERSION") { throw "Sürüm uyuşmuyor: $v" }
+          $p = (cmd /c "`"$fullExe`" --print-exe-path 2>&1").Trim()
+          Write-Host "onefile --print-exe-path -> $p"
+          if ($p.ToLower() -ne $fullExe.ToLower()) {
+            throw "Nuitka onefile gerçek yolu uyuşmuyor: $p != $fullExe"
+          }
 
       - name: Portatif ZIP
         shell: pwsh

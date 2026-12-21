@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, "feature/**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -69,7 +70,7 @@ jobs:
   build:
     needs: test
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -79,24 +80,48 @@ jobs:
           cache: pip
 
       - name: Bağımlılıklar
+        shell: pwsh
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
+          if ("${{ github.event_name }}" -ne "pull_request") {
+            python -m pip install nuitka zstandard ordered-set
+          }
 
-      - name: Paketleme (PyInstaller)
+      - name: Nuitka önbelleği
+        if: github.event_name != 'pull_request'
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\Nuitka\Nuitka\Cache
+          key: nuitka-${{ runner.os }}-py312-${{ hashFiles('requirements.txt', 'tools/build_nuitka.py') }}
+          restore-keys: |
+            nuitka-${{ runner.os }}-py312-
+
+      - name: Paketleme (main/dispatch -> Nuitka, PR -> PyInstaller)
+        shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean packaging/StockWidget.spec
-          python -m PyInstaller --noconfirm --clean --distpath dist-onefile packaging/StockWidget-onefile.spec
+          if ("${{ github.event_name }}" -eq "pull_request") {
+            python -m PyInstaller --noconfirm --clean packaging/StockWidget.spec
+            python -m PyInstaller --noconfirm --clean --distpath dist-onefile packaging/StockWidget-onefile.spec
+          } else {
+            python tools/build_nuitka.py
+          }
 
-      - name: Exe sürüm dumanı
+      - name: Exe sürüm ve gerçek yol dumanı
         shell: pwsh
         run: |
           # Penceresiz exe'nin stdout'u PowerShell `&` ile gelmez; cmd /c kullan.
           $expected = (python src/stock_widget.py --version).Trim()
           foreach ($exe in @("dist-onefile\StockWidget.exe", "dist\StockWidget\StockWidget.exe")) {
-            $v = (cmd /c "`"$PWD\$exe`" --version 2>&1").Trim()
+            $fullExe = (Resolve-Path $exe).Path
+            $v = (cmd /c "`"$fullExe`" --version 2>&1").Trim()
             Write-Host "$exe -> $v"
             if ($v -ne $expected) { throw "Sürüm uyuşmuyor: $exe ($v != $expected)" }
+            $p = (cmd /c "`"$fullExe`" --print-exe-path 2>&1").Trim()
+            Write-Host "$exe --print-exe-path -> $p"
+            if ($p.ToLower() -ne $fullExe.ToLower()) {
+              throw "Gerçek exe yolu uyuşmuyor: $p != $fullExe"
+            }
           }
 
       - name: GUI duman testi (pencere açılıp kapanıyor mu?)

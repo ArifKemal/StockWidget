@@ -443,6 +443,13 @@ _DIRECT: dict[str, str] = {
     "Nakit": "Cash",
     "Hisse": "Shares",
     "Yeterli veri yok": "Not enough data",
+    "Son 1 yılda özet bildirim yok.": "No summary filings in the last 1 year.",
+    "⚠ ETF / ETN kaydı algılandı: SEC seyreltme ve 424B sayıları hisse değil fon/ihraççı bildirimlerini yansıtabilir.":
+        "⚠ ETF / ETN detected: SEC dilution and 424B counts may reflect fund/issuer filings rather than equity.",
+    "⚠ Bu kod çoklu ETN ihraç eden bir banka CIK'ine eşleşiyor; 424B ve hisse verileri ana ihraççıya aittir.":
+        "⚠ This ticker maps to a multi-ETN bank issuer CIK; 424B and share counts belong to the issuing bank.",
+    "⚠ XBRL bilanço verisi bulunamadı (özel şirket, Form D veya yabancı ihraççı olabilir).":
+        "⚠ No XBRL financial statements found (may be a private, Form D, or foreign issuer).",
     "Fiyat, değişim %, K/Z %, HACIM×, RSI (1–99) ve SMA20 kesişimi.":
         "Price, daily %, P/L %, VOL×, RSI (1–99) and SMA20 cross.",
     "Gün içi getiri korelasyonu · mevcut grafik serilerinden yerel hesap.":

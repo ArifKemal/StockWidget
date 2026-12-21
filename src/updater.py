@@ -12,12 +12,13 @@ import hmac
 import os
 import re
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
 import requests
+
+import win32_ipc
 
 RELEASE_DOWNLOAD_BASE = "https://github.com/ArifKemal/StockWidget/releases/download"
 MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024  # 100 MB güvenlik üst sınırı
@@ -36,6 +37,24 @@ def normalize_version(version: str) -> str:
     return v
 
 
+def _real_executable_path() -> Path:
+    """Nuitka `--onefile` kipinde geçici `%TEMP%` yerine gerçek dış `.exe` yolunu döndürür."""
+    return Path(win32_ipc.real_executable_path())
+
+
+def _real_process_pid() -> int:
+    """Nuitka `--onefile` kipinde dış başlatıcı PID'ini, yoksa mevcut PID'i döndürür."""
+    raw = (os.environ.get("NUITKA_ONEFILE_PARENT") or "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return os.getpid()
+
+
+def _escape_cmd_val(path: Path) -> str:
+    """Windows `.cmd` `set \"K=V\"` satırı için `%` ve `\"` karakterlerini kaçırır."""
+    return str(path).replace("%", "%%").replace('"', '""')
+
+
 def detect_install_mode(
     exe_path: str | Path | None = None,
     frozen: bool | None = None,
@@ -49,11 +68,11 @@ def detect_install_mode(
       - "onefile": Tek dosya portatif/yerel `StockWidget.exe`
     """
     is_frozen = bool(
-        getattr(sys, "frozen", False) or "__compiled__" in globals()
+        win32_ipc.is_frozen() or "__compiled__" in globals()
     ) if frozen is None else bool(frozen)
     if not is_frozen:
         return "source"
-    path = Path(exe_path) if exe_path is not None else Path(sys.executable)
+    path = Path(exe_path) if exe_path is not None else _real_executable_path()
     low = str(path).lower().replace("/", "\\")
     if "\\scoop\\apps\\" in low or "\\scoop\\shims\\" in low:
         return "scoop"
@@ -204,9 +223,9 @@ def build_onefile_replace_script(
     new_exe: Path, target_exe: Path, pid: int
 ) -> str:
     """Tek dosya exe'yi mevcut süreç kapanınca güvenli değiştiren .cmd içeriği."""
-    src = str(new_exe).replace('"', '""')
-    dst = str(target_exe).replace('"', '""')
-    bak = str(target_exe.with_suffix(".exe.bak")).replace('"', '""')
+    src = _escape_cmd_val(new_exe)
+    dst = _escape_cmd_val(target_exe)
+    bak = _escape_cmd_val(target_exe.with_suffix(".exe.bak"))
     return (
         "@echo off\r\n"
         "setlocal\r\n"
@@ -245,8 +264,8 @@ def launch_onefile_replace(
     """Doğrulanmış tek dosya exe'yi geçici .cmd ile mevcut exe üzerine uygular."""
     if not new_exe.is_file():
         raise UpdateError("İndirilen güncelleme dosyası bulunamadı.")
-    dst = Path(target_exe) if target_exe is not None else Path(sys.executable)
-    cur_pid = os.getpid() if pid is None else int(pid)
+    dst = Path(target_exe) if target_exe is not None else _real_executable_path()
+    cur_pid = _real_process_pid() if pid is None else int(pid)
     script_path = new_exe.parent / "apply_update.cmd"
     script_path.write_text(
         build_onefile_replace_script(new_exe, dst, cur_pid),
