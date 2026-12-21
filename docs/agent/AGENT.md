@@ -6,10 +6,15 @@ saf veri/config/ağ mantığı ayrı modüllerde. Sembol listesi
 ücretsiz chart endpoint'ini kullanır. UI metinleri Türkçe, UTF-8.
 
 ## Dosyalar
-- `stock_widget.py` — Tkinter UI, veri çevrimi, tray, kısayol, portföy pencereleri, ayarlar, otomatik başlatma; eski genel API için uyumluluk cephesi
+- `stock_widget.py` — Tkinter UI, ana kart çizimi, ayarlar, güncelleme denetimi; eski genel API için uyumluluk cephesi
+- `ticker_ui.py` — makro özet şeridi, ısı haritası şeridi ve kayan yazı (ticker) görünümü (`sw.THEME` tipli)
+- `fetch_engine.py` — veri çekme döngüsü, kuyruk tüketimi, piyasa faz özeti ve alarm değerlendirme/bildirim motoru
+- `tray_ui.py` — sistem tepsisi (`pystray`) simgesi ve pencere göster/gizle solma yaşam döngüsü
+- `win32_ipc.py` — Win32 tek örnek, sinyal/IPC, global kısayol, otomatik başlatma, Nuitka `--onefile` gerçek `.exe` yolu (`is_frozen`/`real_executable_path`) ve `_MEI` temizliği
+- `market_data.py` — grafik serisi bellek/disk önbelleği, Yahoo crumb, temel veriler ve sembol çözümleme
+- `updater.py` / `updater_ui.py` — uygulama içi SHA-256 doğrulamalı tek tıkla güncelleme motoru (`setup.exe /SILENT` veya Nuitka/PyInstaller `onefile` güvenli değiştirme) ve modern penceresi
 - `ui_kit.py` — paylaşılan modern Tkinter bileşenleri (`dark_title_bar`, `modern_button`, `modern_entry`, `modern_checkbutton`, `modern_scrollbar`, `modern_card`, `dialog_header`, `round_rect`), renk/animasyon ve Tk yaşam döngüsü yardımcıları; `apply_palette` içinde `sync_theme(theme)` ile senkronlanır
-- `updater.py` — uygulama içi SHA-256 doğrulamalı tek tıkla güncelleme yardımcısı (`setup.exe /SILENT` veya `onefile` güvenli değiştirme + yedekli geri alma)
-- `detail_panel.py` — DetailPanel (grafik/haber/karşılaştırma UI'ı); renk ve
+- `detail_panel.py` / `detail_overlays.py` / `detail_alarm_ui.py` — DetailPanel (grafik/haber/karşılaştırma UI'ı), grafik katman çizimleri (osilatörler, VWAP, SMA, seans bantları, olay işaretleri, alarm/pozisyon çizgileri) ve grafik sağ-tık alarm diyaloğu; renk ve
   paylaşılan yardımcılara `_swm()` ile çağrı anında ana modülden erişir
   (tema değişimi için zorunlu). Ana modül `sys.modules["stock_widget"]`'a
   kendini bağlar — script/frozen modda aynı nesne

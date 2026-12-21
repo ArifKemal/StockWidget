@@ -10,7 +10,6 @@ import ctypes.wintypes
 import datetime
 import logging
 import platform
-import random
 import shutil
 import threading
 import urllib.parse
@@ -48,10 +47,14 @@ from portfolio_logic import (  # noqa: F401  (eski genel API korunur)
 import widget_features
 import updater_ui as _updater_ui
 import sec_xray_ui as _sec_xray_ui
+import ticker_ui as _ticker_ui
+import fetch_engine as _fetch_engine
+import tray_ui as _tray_ui
 from win32_ipc import (  # noqa: F401  (eski genel API korunur)
     acquire_single_instance, app_launch_command, cleanup_stale_mei,
-    create_signal_event, hotkey_loop, request_quit, request_signal,
-    request_toggle, set_startup, signal_watch_loop, startup_enabled)
+    create_signal_event, hotkey_loop, is_frozen, real_executable_path,
+    repair_startup_if_stale, request_quit, request_signal, request_toggle,
+    set_startup, signal_watch_loop, startup_enabled)
 from market_data import (  # noqa: F401  (eski genel API korunur)
     FUNDAMENTALS_CACHE_MAX, FUNDAMENTALS_FAIL_TTL, FUNDAMENTALS_MODULES,
     FUNDAMENTALS_TTL, FUNDAMENTALS_URL, SERIES_CACHE_MAX, SERIES_URL,
@@ -116,14 +119,14 @@ from news import (  # noqa: F401  (haber yardımcıları)
 from symbol_list import filter_symbols, reorder_symbols  # noqa: F401
 
 try:
-    import pystray
+    import pystray  # noqa: F401  (tray_ui tarafından kullanılır)
     TRAY_AVAILABLE = True
 except ImportError:
     TRAY_AVAILABLE = False
 
 RESAMPLE_LANCZOS: Any
 try:
-    from PIL import Image, ImageDraw, ImageTk
+    from PIL import Image, ImageDraw, ImageTk  # noqa: F401  (tray_ui/dialogs)
     PIL_AVAILABLE = True
     try:
         RESAMPLE_LANCZOS = Image.Resampling.LANCZOS
@@ -151,8 +154,10 @@ def market_active() -> bool:
     return market_phase() is not None
 
 APP_NAME = "StockWidget"
-APP_VERSION = "1.8.0"
-FROZEN = bool(getattr(sys, "frozen", False))
+APP_VERSION = "1.9.0"
+FROZEN = bool(
+    getattr(sys, "frozen", False) or "__compiled__" in globals() or is_frozen()
+)
 
 UPDATE_URL = ("https://api.github.com/repos/ArifKemal/StockWidget/"
               "releases/latest")
@@ -199,7 +204,7 @@ API_STATS_FILE = os.path.join(DATA_DIR, "api_stats.json")
 SERIES_CACHE_FILE = os.path.join(DATA_DIR, "series-cache.json")
 # Eski sürümler config'i script/exe yanına yazıyordu; ilk açılışta taşınır.
 LEGACY_CONFIG = os.path.join(
-    os.path.dirname(os.path.abspath(sys.executable)) if FROZEN else BASE_DIR,
+    os.path.dirname(os.path.abspath(real_executable_path())) if FROZEN else BASE_DIR,
     "config.json")
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "StockWidget"
@@ -752,6 +757,50 @@ class StockWidget:
     _refresh_watchlist_menu = _menus._refresh_watchlist_menu
     _style_menus = _menus._style_menus
     _build_row_menu = _menus._build_row_menu
+
+    # Şeritler ve ticker modu (ticker_ui.py)
+    _draw_macro_strip = _ticker_ui._draw_macro_strip
+    _redraw_macro_strip = _ticker_ui._redraw_macro_strip
+    _ensure_macro_quotes = _ticker_ui._ensure_macro_quotes
+    _draw_heatmap_strip = _ticker_ui._draw_heatmap_strip
+    toggle_ticker = _ticker_ui.toggle_ticker
+    _ticker_text_for = _ticker_ui._ticker_text_for
+    _build_ticker_ui = _ticker_ui._build_ticker_ui
+    _build_ticker_items = _ticker_ui._build_ticker_items
+    _ticker_symbol_at = _ticker_ui._ticker_symbol_at
+    _ticker_paused = _ticker_ui._ticker_paused
+    _ticker_advance = _ticker_ui._ticker_advance
+    _ticker_start = _ticker_ui._ticker_start
+
+    # Veri çekme motoru ve alarm değerlendirme (fetch_engine.py)
+    _check_alarms = _fetch_engine._check_alarms
+    _notify_alarms = _fetch_engine._notify_alarms
+    _record_history = _fetch_engine._record_history
+    poll_queue = _fetch_engine.poll_queue
+    _phase_for = _fetch_engine._phase_for
+    _market_active = _fetch_engine._market_active
+    _market_summary = _fetch_engine._market_summary
+    _auto_refresh_minutes = _fetch_engine._auto_refresh_minutes
+    _refresh_minutes = _fetch_engine._refresh_minutes
+    fetch_loop = _fetch_engine.fetch_loop
+    _fetch_cycle = _fetch_engine._fetch_cycle
+    _fallback_quote = _fetch_engine._fallback_quote
+    _fetch_symbols = _fetch_engine._fetch_symbols
+
+    # Tepsi simgesi ve pencere görünürlüğü (tray_ui.py)
+    _patch_tray_message_filter = staticmethod(_tray_ui._patch_tray_message_filter)
+    _tray_image = _tray_ui._tray_image
+    _create_tray_icon = _tray_ui._create_tray_icon
+    _tray_toggle_startup = _tray_ui._tray_toggle_startup
+    _setup_tray = _tray_ui._setup_tray
+    _log_tray_state = _tray_ui._log_tray_state
+    _tray_run = _tray_ui._tray_run
+    toggle_visibility = _tray_ui.toggle_visibility
+    show_window = _tray_ui.show_window
+    _end_fade = _tray_ui._end_fade
+    hide_window = _tray_ui.hide_window
+    _finish_hide = _tray_ui._finish_hide
+    close_window = _tray_ui.close_window
 
     # menus.py'deki _build_menu tarafından kurulan attribute'lar
     menu: tk.Menu
@@ -1569,297 +1618,7 @@ class StockWidget:
         extra += self._macro_extra_height()
         return (self.HEADER_H + n * self.ROW_H + self.s(30) + extra)
 
-    def _draw_macro_strip(self, y: float) -> None:
-        """Opsiyonel tek satırlık makro özet şeridi (SPY · QQQ · VIX · USD/TRY)."""
-        c = self.canvas
-        c.delete("macro_strip")
-        count = len(MACRO_STRIP_SYMBOLS)
-        if not count:
-            return
-        width = self.W - 2 * self.PAD
-        slot_w = width / float(count)
-        mid_y = y + self.s(9)
-        quotes = getattr(self, "_macro_quotes", {}) or {}
-        last = getattr(self, "last", {}) or {}
-        for idx, (sym, label) in enumerate(MACRO_STRIP_SYMBOLS):
-            info = quotes.get(sym) or last.get(sym) or {}
-            price = _to_float(info.get("price"))
-            pct = _to_float(info.get("change_pct"))
-            if sym in ("^VIX", "USDTRY=X"):
-                val_txt = (("%.1f" if sym == "^VIX" else "%.2f") % price) if price is not None else "—"
-            else:
-                val_txt = ("%+.1f%%" % pct) if pct is not None else "—"
-            col = (
-                GREEN if pct is not None and pct > 0
-                else RED if pct is not None and pct < 0
-                else MUTED
-            )
-            cx = self.PAD + slot_w * (idx + 0.5)
-            c.create_text(
-                cx,
-                mid_y,
-                text="%s %s" % (label, val_txt),
-                anchor="center",
-                fill=col if val_txt != "—" else DIM,
-                font=("Segoe UI", 7, "bold"),
-                tags=("macro_strip",),
-            )
-
-    def _redraw_macro_strip(self) -> None:
-        if not self.cfg.get("macro_strip") or self.cfg.get("ticker_mode"):
-            return
-        my = getattr(self, "_macro_y", None)
-        if my is not None:
-            try:
-                self._draw_macro_strip(my)
-            except tk.TclError:
-                pass
-
-    def _ensure_macro_quotes(self, force: bool = False) -> None:
-        """Makro şerit açıksa 5 dk TTL ile arka planda özet verileri çeker."""
-        if not self.cfg.get("macro_strip") or self._macro_busy or self.stop_flag.is_set():
-            return
-        now = time.time()
-        if not force and now - getattr(self, "_macro_ts", 0.0) < MACRO_STRIP_TTL and self._macro_quotes:
-            return
-        self._macro_busy = True
-
-        def _worker() -> None:
-            fetched: dict[str, QuoteDict] = {}
-            try:
-                for sym, _lbl in MACRO_STRIP_SYMBOLS:
-                    if self.stop_flag.is_set():
-                        break
-                    if sym in self.last and not force:
-                        fetched[sym] = self.last[sym]
-                        continue
-                    try:
-                        fetched[sym] = fetch_quote(sym, False)
-                    except Exception:
-                        pass
-            finally:
-                def _apply() -> None:
-                    self._macro_busy = False
-                    if fetched:
-                        self._macro_quotes.update(fetched)
-                        self._macro_ts = time.time()
-                        self._redraw_macro_strip()
-
-                try:
-                    self.root.after(0, _apply)
-                except (tk.TclError, RuntimeError):
-                    self._macro_busy = False
-
-        threading.Thread(target=_worker, daemon=True).start()
-
     # ---------- UI ----------
-
-    def _draw_heatmap_strip(self, y: float) -> None:
-        """Değişim yüzdesine göre renklenen tıklanabilir mini sembol matrisi."""
-        c = self.canvas
-        symbols = list(self._view_symbols or [])
-        if not symbols:
-            return
-        cols = min(10, len(symbols))
-        gap = self.s(3)
-        width = self.W - 2 * self.PAD
-        cell_w = max(self.s(18), (width - (cols - 1) * gap) / float(cols))
-        cell_h = self.s(18)
-        for idx, sym in enumerate(symbols):
-            row, col = divmod(idx, 10)
-            x1 = self.PAD + col * (cell_w + gap)
-            y1 = y + row * self.s(21)
-            x2 = min(self.W - self.PAD, x1 + cell_w)
-            info = self.last.get(sym) or {}
-            pct = _to_float(info.get("change_pct"))
-            fill = widget_features.heat_color(pct, RAISED, GREEN, RED)
-            tag = "heatcell_%d" % idx
-            self._round_rect(x1, y1, x2, y1 + cell_h, self.s(4),
-                             fill=fill, tags=(tag, "heatmap_cell"))
-            label = sym if len(sym) <= 5 else sym[:4] + "…"
-            c.create_text((x1 + x2) / 2.0, y1 + cell_h / 2.0, text=label,
-                          fill=FG, font=("Segoe UI", 6, "bold"), tags=(tag,))
-
-            def open_cell(_event: Any, symbol: str=sym) -> None:
-                self.root.after(0, self.open_detail, symbol)
-
-            c.tag_bind(tag, "<Button-1>", open_cell)
-
-    # ---------- ticker modu ----------
-
-
-    def toggle_ticker(self) -> None:
-        self.cfg["ticker_mode"] = not bool(self.cfg.get("ticker_mode"))
-        save_config(self.cfg)
-        self._ticker_gen = getattr(self, "_ticker_gen", 0) + 1
-        self._render_keys.clear()
-        self.build_ui()
-        self._restore_position()
-
-    def _ticker_text_for(self, sym: str) -> tuple[str, str]:
-        """Tek sembollük kayan yazı parçası ve rengi."""
-        info = self.last.get(sym) or {}
-        price = _to_float(info.get("price"))
-        pct = _to_float(info.get("change_pct"))
-        ext = (info.get("ext_session")
-               if self.cfg.get("extended_hours", True) else None)
-        if ext and info.get("ext_price") is not None                 and info.get("ext_change_pct") is not None:
-            price = _to_float(info.get("ext_price"))
-            pct = _to_float(info.get("ext_change_pct"))
-        if price is None or pct is None:
-            return "%s —" % sym, DIM
-        up = pct >= 0
-        col = GREEN if up else RED
-        if self.offline or getattr(self, "stale", False):
-            col = MUTED
-        arrow = "▲" if up else "▼"
-        text = "%s %s %s%+.2f%%" % (sym, fmt_money(price, info.get("currency")),
-                                    arrow, pct)
-        if info.get("source") == "nasdaq":
-            text = "NQ " + text
-        return text, col
-
-    def _build_ticker_ui(self) -> None:
-        """Tek satır kayan yazı görünümü: liste/portföy/heatmap yerine."""
-        c = self.canvas
-        W, H = self.W, self._ticker_height()
-        self._pf_y: int | None = None
-        if getattr(self, "_native_dwm", False):
-            self.root.configure(bg=CARD)
-            c.configure(bg=CARD)
-            update_borderless_dwm_border(self.root, border_color=DIVIDER)
-            c.create_rectangle(0, 0, W, H, fill=CARD, outline="")
-        else:
-            r = self.s(12)
-            if getattr(self, "_win10_rgn", False):
-                self.root.configure(bg=CARD)
-                c.configure(bg=CARD)
-            self._round_rect(0, 0, W - 1, H - 1, r, fill=CARD,
-                             outline=DIVIDER)
-            self._round_rect(1, 1, W - 2, H - 2, max(2, r - 1), fill="",
-                             outline=blend_color(FG, CARD, 0.90))
-            if getattr(self, "_win10_rgn", False):
-                apply_win10_round_region(self.root, W, H, r)
-        mid = H / 2.0
-        self._ticker_mid = mid
-        self._ticker_clip = (self.s(14), W - self.s(46))
-        self._ticker_gap = self.s(26)
-        self.close_id = c.create_text(W - self.s(14), mid, text="✕",
-                                      anchor="center", fill=DIM,
-                                      font=("Segoe UI", 8),
-                                      tags=("close_btn",))
-        dot_x = W - self.s(34)
-        dr = self.s(2.5)
-        self.dot_id = c.create_oval(dot_x - dr, mid - dr, dot_x + dr, mid + dr,
-                                    fill=MUTED, outline="",
-                                    tags=("market_dot",))
-        self._build_ticker_items()
-        # Metin kart sınırının dışına taşmasın diye iki uca maske şeridi.
-        # Şerit yalnızca metin bandını örter; yuvarlak köşelere dokunmaz.
-        band = self.s(11)
-        clip_l, clip_r = self._ticker_clip
-        c.create_rectangle(0, mid - band, clip_l, mid + band,
-                           fill=CARD, outline="", tags=("tick_mask",))
-        c.create_rectangle(clip_r, mid - band, W, mid + band,
-                           fill=CARD, outline="", tags=("tick_mask",))
-        c.tag_raise("tick_mask", "tick")
-        c.tag_raise("close_btn")
-        c.tag_raise("market_dot")
-        self._ticker_start()
-
-    def _build_ticker_items(self) -> None:
-        """Kayan yazı zincirini kurar; kısa listeler görüntüyü dolduracak
-        kadar tekrarlanır."""
-        c = self.canvas
-        c.delete("tick")
-        self._ticker_items = []
-        symbols = list(getattr(self, "_view_symbols", None) or [])
-        if not symbols:
-            return
-        clip_l, clip_r = self._ticker_clip
-        gap = self._ticker_gap
-        viewport = clip_r - clip_l
-        boost = 2 if self.cfg.get("accessibility_large") else 0
-        font = ("Segoe UI", 9 + boost, "bold")
-        x = float(clip_l)
-        items = []
-        for _ in range(8):
-            batch = []
-            for sym in symbols:
-                text, col = self._ticker_text_for(sym)
-                iid = c.create_text(x, self._ticker_mid, text=text, anchor="w",
-                                    fill=col, font=font,
-                                    tags=("tick", "ticksym_%s" % sym))
-                bb = c.bbox(iid)
-                w = float(bb[2] - bb[0]) if bb else float(self.s(90))
-                batch.append({"id": iid, "sym": sym, "x": x,
-                              "y": self._ticker_mid, "w": w})
-                x += w + gap
-            items.extend(batch)
-            widest = max((it["w"] for it in batch), default=0.0)
-            if x - clip_l >= viewport + gap + widest:
-                break
-        self._ticker_items = items
-        c.tag_raise("tick_mask", "tick")
-        c.tag_raise("close_btn")
-        c.tag_raise("market_dot")
-
-    def _ticker_symbol_at(self, x: float) -> str | None:
-        for it in getattr(self, "_ticker_items", None) or []:
-            if it["x"] <= x <= it["x"] + it["w"]:
-                return it["sym"]
-        return None
-
-    def _ticker_paused(self) -> bool:
-        if getattr(self, "_pointer_in_window", False):
-            return True
-        try:
-            if self.root.state() == "withdrawn":
-                return True
-        except (tk.TclError, AttributeError):
-            pass
-        return False
-
-    def _ticker_advance(self, dx: float | None = None) -> None:
-        items = getattr(self, "_ticker_items", None)
-        if not items:
-            return
-        step = dx if dx is not None else max(1, int(round(self.s(2))))
-        clip_l, _clip_r = getattr(self, "_ticker_clip", (0, self.W))
-        gap = getattr(self, "_ticker_gap", self.s(26))
-        for it in items:
-            it["x"] -= step
-        if len(items) > 1:
-            for it in items:
-                if it["x"] + it["w"] < clip_l:
-                    right = max(o["x"] + o["w"] for o in items)
-                    it["x"] = right + gap
-        for it in items:
-            self.canvas.coords(it["id"], it["x"], it["y"])
-
-    def _ticker_start(self) -> None:
-        self._ticker_gen = getattr(self, "_ticker_gen", 0) + 1
-        gen = self._ticker_gen
-        root = getattr(self, "root", None)
-        if root is None:
-            return
-
-        def step() -> None:
-            if gen != getattr(self, "_ticker_gen", 0):
-                return
-            if not self.cfg.get("ticker_mode"):
-                return
-            try:
-                if not self._ticker_paused():
-                    self._ticker_advance()
-                self.root.after(40, step)
-            except tk.TclError:
-                pass
-
-        try:
-            root.after(40, step)
-        except tk.TclError:
-            pass
 
     def build_ui(self) -> None:
         c = self.canvas
@@ -2158,68 +1917,6 @@ class StockWidget:
             c.create_line(self.PAD, y + self.ro(32), self.PAD + sw,
                           y + self.ro(32), fill=DIVIDER, width=1,
                           tags=tags)
-
-    def _check_alarms(self) -> list[str]:
-        """Yeni fiyatlarla eşikleri denetle; bildirimleri tek özette topla."""
-        events = []
-        for sym, rule in (self.cfg.get("alarms") or {}).items():
-            info = self.last.get(sym)
-            if not info:
-                continue
-            use_ext = (self.cfg.get("extended_hours", True)
-                       and rule.get("extended", False))
-            position = (self.cfg.get("positions") or {}).get(sym)
-            events.extend(evaluate_alarm(sym, info, rule, self._alarm_state,
-                                         use_ext, position))
-        if events:
-            self._notify_alarms(events)
-        return events
-
-    def _notify_alarms(self, events: Any) -> None:
-        for message in events:
-            log.warning("alarm: %s", message)
-        text = events[0]
-        if len(events) > 1:
-            text += " (+%d alarm)" % (len(events) - 1)
-        self.alarm_history = append_alarm_history(self.alarm_history, events)
-        save_alarm_history(self.alarm_history)
-        now = datetime.datetime.now()
-        quiet = (self.cfg.get("quiet_enabled")
-                 and is_quiet_time(now, self.cfg.get("quiet_start", 23),
-                                   self.cfg.get("quiet_end", 8)))
-        muted = getattr(self, "_alarm_mute_until", 0) > time.time()
-        if quiet or muted:
-            log.info("alarm bildirimi sessize alındı")
-            return
-        self._alarm_msg = text
-        self._alarm_until = time.time() + 60
-        self._update_status()
-        if self.cfg.get("alarm_sound"):
-            try:
-                import winsound
-                winsound.PlaySound("SystemExclamation",
-                                   winsound.SND_ALIAS
-                                   | winsound.SND_ASYNC)
-            except Exception:
-                log.info("alarm sesi çalınamadı")
-        icon = self.tray_icon
-        if not icon:
-            return
-        try:
-            icon.notify(text, "StockWidget alarmı")
-        except Exception:
-            log.info("alarm tepsi bildirimi gösterilemedi")
-
-    def _record_history(self) -> None:
-        """Portföyün günlük toplamını (para birimi başına) yerelde sakla."""
-        totals = self._portfolio_by_currency()
-        if not totals:
-            return
-        updated = record_history(getattr(self, "history", []), totals)
-        old = getattr(self, "history", [])
-        if updated != old:
-            self.history = updated
-            save_history(updated)
 
     def _show_market_tip(self, event: tk.Event | None = None) -> None:
         text = getattr(self, "_market_detail", "")
@@ -3146,247 +2843,6 @@ class StockWidget:
         except tk.TclError:
             pass
 
-    def poll_queue(self) -> None:
-        try:
-            try:
-                while True:
-                    event = self.hotkey_queue.get_nowait()
-                    if event == "toggle":
-                        self.toggle_visibility()
-                    elif event == "quit":
-                        # --quit: tepsi/başlat menüsünden gelen temiz kapanış
-                        self.exit_app()
-                        return
-                    elif event == "registered":
-                        self._set_hotkey_hint(True)
-                    elif event == "unavailable":
-                        self._set_hotkey_hint(False)
-            except queue.Empty:
-                pass
-            try:
-                results, offline = self.queue.get_nowait()
-            except queue.Empty:
-                results, offline = None, None
-            if results is not None:
-                self.apply_data(results, offline)
-        except Exception:
-            # Bir istisna kuyruk döngüsünü kalıcı olarak durdurmasın
-            log.exception("poll_queue hatası")
-        finally:
-            if not self.stop_flag.is_set():
-                try:
-                    self.root.after(200, self.poll_queue)
-                except tk.TclError:
-                    pass
-
-    def _phase_for(self, sym: str) -> str | None:
-        info = self.last.get(sym) or {}
-        profile = exchange_profile(info, sym)
-        if profile == "generic" and not info:
-            profile = "us"       # ilk veri gelene kadar eski davranış
-        if profile == "tr":
-            return tr_phase()
-        if profile == "crypto":
-            return crypto_phase()
-        if profile == "us":
-            return market_phase()
-        return market_state_phase(info.get("market_state"))
-
-    def _market_active(self) -> bool:
-        """Herhangi bir sembolün piyasası açık mı? (ABD/BIST/kripto)"""
-        symbols = list(self.cfg.get("symbols") or [])
-        if not symbols:
-            return False
-        return any(self._phase_for(sym) is not None for sym in symbols)
-
-    def _market_summary(self) -> tuple[Any, ...]:
-        """(herhangi faz, başlık etiketi, ayrıntı satırları) üretir."""
-        profiles = {}
-        for sym in self._view_symbols or self.cfg.get("symbols") or []:
-            info = self.last.get(sym) or {}
-            profile = exchange_profile(info, sym)
-            if profile == "generic" and not info:
-                profile = "us"
-            if profile not in profiles:
-                profiles[profile] = self._phase_for(sym)
-        if not profiles:
-            profiles = {"us": market_phase()}
-        phases = list(profiles.values())
-        if "regular" in phases:
-            any_phase = "regular"
-        elif any(p in ("pre", "post") for p in phases):
-            any_phase = "pre" if "pre" in phases else "post"
-        else:
-            any_phase = None
-        details = ["%s: %s" % (PROFILE_LABEL.get(profile, profile),
-                               phase_label(phase, profile))
-                   for profile, phase in profiles.items()]
-        if len(profiles) == 1:
-            profile, phase = next(iter(profiles.items()))
-            label = phase_label(phase, profile)
-            if (profile == "us" and phase in ("pre", "post")
-                    and not self.cfg.get("extended_hours", True)):
-                label = ""
-        else:
-            label = "çoklu"
-        return any_phase, label, details
-
-    def _auto_refresh_minutes(self) -> int:
-        """Sembol sayısına göre ölçeklenen açık-piyasa aralığı.
-
-        Hedef bütçe yaklaşık günde 480 Yahoo isteği (16 saatlik aktif
-        pencere): dakika ~= 2x sembol sayısı, 5'in katına yukarı yuvarlanır.
-        Alt sınır 15 dk — otomatik profil hiçbir zaman varsayılan manual
-        davranıştan daha sık istek göndermez.
-        """
-        n = len(self.cfg.get("symbols") or []) or 1
-        return min(45, max(15, math.ceil(2 * n / 5.0) * 5))
-
-    def _refresh_minutes(self, is_open: Any) -> int:
-        if is_open:
-            profile = self.cfg.get("refresh_profile", "normal")
-            if profile == "sakin":
-                return 30
-            if profile == "aktif":
-                return 5
-            if profile == "auto":
-                return self._auto_refresh_minutes()
-            # "normal": manual anahtar (varsayılan 15) geçerli kalır.
-        key = "refresh_open" if is_open else "refresh_closed"
-        default = (INTERVAL_OPEN if is_open else INTERVAL_CLOSED) // 60
-        try:
-            return max(1, int(self.cfg.get(key, default)))
-        except (TypeError, ValueError):
-            return default
-
-    def fetch_loop(self) -> None:
-        """Veri döngüsü: tek bir hata döngüyü kalıcı olarak durdurmamalı."""
-        while not self.stop_flag.is_set():
-            try:
-                delay = self._fetch_cycle()
-            except Exception:
-                log.exception("veri döngüsü hatası; yeniden denenecek")
-                try:
-                    self.queue.put(({}, True))
-                except Exception:
-                    pass
-                self._fetch_fail_streak = getattr(
-                    self, "_fetch_fail_streak", 0) + 1
-                delay = retry_delay(self._fetch_fail_streak)
-            self.wake.wait(delay)
-            self.wake.clear()
-
-    def _fetch_cycle(self) -> float:
-        """Bir tur veri çeker ve bir sonraki turun gecikmesini döndürür."""
-        if not hasattr(self, "_fetch_fail_streak"):
-            self._fetch_fail_streak = 0
-        extended = self.cfg.get("extended_hours", True)
-        is_open = self._market_active()
-        night_stop = (self.cfg.get("night_pause", True)
-                      and us_quiet_hours())
-        if (not is_open and not self._force_refresh
-                and (self.cfg.get("pause_when_closed") or night_stop)):
-            # Piyasa kapalı/gece: ağ isteği yok, yalnızca açılışı yakalamak
-            # için saat kontrol edilir (60 s'de bir, istek üretmez).
-            return PAUSE_POLL
-        self._force_refresh = False
-        symbols = list(self.cfg.get("symbols") or [])
-        if not symbols:
-            # Boş liste: sadece bekle, çevrimdışı sayma
-            self.queue.put(({}, False))
-            return self._refresh_minutes(False) * 60
-        results, failures, attempted, backoff = self._fetch_symbols(
-            symbols, extended)
-        error_text = fetch_error_summary(
-            getattr(self, "_fetch_error_kinds", {}))
-        if results:
-            self._fetch_fail_streak = 0
-            self._last_success_at = time.time()
-            if error_text:
-                log.info("fetch: %d/%d başarılı (%s)",
-                         len(results), attempted, error_text)
-            else:
-                log.info("fetch: %d/%d başarılı", len(results), attempted)
-        elif attempted:
-            self._fetch_fail_streak = getattr(
-                self, "_fetch_fail_streak", 0) + 1
-            suffix = " (%s)" % error_text if error_text else ""
-            log.warning("fetch: %d/%d başarısız%s [üst üste %d]",
-                        failures, attempted, suffix,
-                        self._fetch_fail_streak)
-        if backoff:
-            # 429: kalan sembolleri de zorlamak durumu kötüleştirir.
-            # Retry-After'ın üstüne küçük jitter: eşzamanlı istemciler
-            # aynı saniyede geri dönmesin.
-            self.queue.put((results, not results))
-            return backoff + random.uniform(3, min(30, backoff * 0.1))
-        is_open = self._market_active()
-        interval = self._refresh_minutes(is_open) * 60
-        offline = bool(attempted) and not results
-        if offline:
-            interval = retry_delay(self._fetch_fail_streak)
-        self.queue.put((results, offline))
-        return interval
-
-    def _fallback_quote(self, sym: str, extended: bool) -> QuoteDict | None:
-        """Yedek kaynak kapalıysa/başarısızsa None döner."""
-        if not getattr(self, "_fallback_enabled", False):
-            return None
-        try:
-            return fetch_fallback_quote(sym, extended)
-        except Exception:
-            return None
-
-    def _fetch_symbols(self, symbols: Any, extended: bool) -> tuple[dict[str, QuoteDict], int, int, float | None]:
-        """Sembolleri sırayla çeker; 429 gelirse kalanları atlar."""
-        results = {}
-        failures = attempted = 0
-        fallback_count = 0
-        backoff = None
-        kinds = self._fetch_error_kinds = {}
-        for i, sym in enumerate(symbols):
-            if self.stop_flag.is_set():
-                break
-            if i and self.stop_flag.wait(0.4):
-                break
-            attempted += 1
-            try:
-                results[sym] = fetch_quote(sym, extended)
-            except requests.exceptions.HTTPError as exc:
-                response = getattr(exc, "response", None)
-                status = getattr(response, "status_code", 0)
-                if status == 429:
-                    failures += 1
-                    kind = fetch_error_kind(exc)
-                    kinds[kind] = kinds.get(kind, 0) + 1
-                    backoff = _retry_after(response)
-                    log.warning("429: kalan semboller atlandı (%s sn)", backoff)
-                    break
-                fallback = self._fallback_quote(sym, extended)
-                if fallback:
-                    results[sym] = fallback
-                    fallback_count += 1
-                    log.info("%s: Yahoo HTTP %s, Nasdaq yedeği", sym, status)
-                    continue
-                failures += 1
-                kind = fetch_error_kind(exc)
-                kinds[kind] = kinds.get(kind, 0) + 1
-                log.warning("%s: HTTP %s", sym, status)
-            except Exception as exc:
-                fallback = self._fallback_quote(sym, extended)
-                if fallback:
-                    results[sym] = fallback
-                    fallback_count += 1
-                    log.info("%s: Yahoo hatası, Nasdaq yedeği", sym)
-                    continue
-                failures += 1
-                kind = fetch_error_kind(exc)
-                kinds[kind] = kinds.get(kind, 0) + 1
-                log.warning("%s: %s", sym, exc)
-        if fallback_count:
-            log.info("fetch: %d/%d Nasdaq yedeğinden", fallback_count, attempted)
-        return results, failures, attempted, backoff
-
     # ---------- güncelleme ----------
 
     @staticmethod
@@ -3536,206 +2992,6 @@ class StockWidget:
         info["notified"] = info["version"]
         write_update_cache(info)
 
-    # ---------- tray ----------
-
-    @staticmethod
-    def _patch_tray_message_filter() -> None:
-        """Frozen exe'de pystray'in mesaj filtresi çağrısı WinError 5 veriyor.
-
-        ChangeWindowMessageFilterEx yalnızca explorer yeniden başladığında
-        simgenin geri gelmesini sağlar; başarısız olursa tepsi simgesi yine
-        çalışır (Shell_NotifyIcon etkilenmez). Bu yüzden hatayı yutuyoruz.
-        """
-        try:
-            from pystray._util import win32 as pystray_win32
-        except ImportError:
-            return
-        original = pystray_win32.ChangeWindowMessageFilterEx
-        state = {"warned": False}
-
-        def tolerant(*args: Any, **kwargs: Any) -> Any:
-            try:
-                return original(*args, **kwargs)
-            except OSError:
-                if not state["warned"]:
-                    state["warned"] = True
-                    log.info("tepsi mesaj filtresi uygulanamadı (önemsiz)")
-                return 0
-
-        pystray_win32.ChangeWindowMessageFilterEx = tolerant
-
-    def _tray_image(self) -> Any:
-        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle([2, 2, 62, 62], radius=14, fill=(20, 22, 27, 255))
-        for x, top, bot, col in ((16, 26, 46, (61, 220, 132, 255)),
-                                 (30, 18, 40, (61, 220, 132, 255)),
-                                 (44, 22, 48, (255, 90, 95, 255))):
-            d.line([x, top - 5, x, bot + 5], fill=col, width=2)
-            d.rounded_rectangle([x - 4, top, x + 4, bot], radius=2, fill=col)
-        return img
-
-    def _create_tray_icon(self) -> Any:
-        # pystray menü callback'leri tray thread'inde çalışır; Tk'ye dokunmamaları
-        # için hepsi root.after ile ana thread'e taşınır (bkz. AGENT.md "Tk tek thread").
-        menu = pystray.Menu(
-            pystray.MenuItem(
-                T("Göster / Gizle"),
-                lambda *a: self.root.after(0, self.toggle_visibility),
-                default=True),
-            pystray.MenuItem(T("Yenile"), lambda *a: self.refresh_now()),
-            pystray.MenuItem(
-                T("Ayarlar…"),
-                lambda *a: self.root.after(0, self.open_settings_editor)),
-            pystray.MenuItem(
-                T("Semboller…"),
-                lambda *a: self.root.after(0, self.open_symbol_editor)),
-            pystray.MenuItem(
-                T("Alarmlar…"),
-                lambda *a: self.root.after(0, self.open_alarm_editor)),
-            pystray.MenuItem(
-                T("Portföy…"),
-                lambda *a: self.root.after(0, self.open_portfolio_editor)),
-            pystray.MenuItem(
-                T("Gruplar…"),
-                lambda *a: self.root.after(0, self.open_group_editor)),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem(
-                T("Odak modu"),
-                lambda *a: self.root.after(0, self.toggle_focus),
-                checked=lambda item: bool(self.cfg.get("focus_mode"))),
-            pystray.MenuItem(
-                T("Önceki sembol"),
-                lambda *a: self.root.after(0, lambda: self._focus_step(-1))),
-            pystray.MenuItem(
-                T("Sonraki sembol"),
-                lambda *a: self.root.after(0, lambda: self._focus_step(1))),
-            pystray.MenuItem(
-                T("Alarmları 1 saat sustur"),
-                lambda *a: self.root.after(0, lambda: self.mute_alarms(60))),
-            pystray.MenuItem(
-                T("Alarm susturmayı kaldır"),
-                lambda *a: self.root.after(0, self.unmute_alarms)),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem(
-                T("Windows'ta otomatik başlat"),
-                lambda *a: self.root.after(0, self._tray_toggle_startup),
-                checked=lambda item: startup_enabled()),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem(T("Çıkış"),
-                             lambda *a: self.root.after(0, self.exit_app)),
-        )
-        return pystray.Icon("StockWidget", self._tray_image(),
-                            "%s %s" % (APP_NAME, APP_VERSION), menu)
-
-    def _tray_toggle_startup(self) -> None:
-        set_startup(not startup_enabled())
-        if self.tray_icon:
-            try:
-                self.tray_icon.update_menu()
-            except Exception:
-                pass
-        self._refresh_settings()
-
-    def _setup_tray(self) -> None:
-        if os.environ.get("SW_DISABLE_TRAY"):
-            return
-        if not (TRAY_AVAILABLE and PIL_AVAILABLE):
-            return
-        self._patch_tray_message_filter()
-        self.tray_icon = self._create_tray_icon()
-        threading.Thread(target=self._tray_run, daemon=True).start()
-        self.root.after(1500, self._log_tray_state)
-
-    def _log_tray_state(self) -> None:
-        """Tanı: tepsi simgesi bildirim alanına eklendi mi?"""
-        if not self.tray_icon:
-            return
-        try:
-            visible = bool(self.tray_icon.visible)
-        except Exception:
-            visible = False
-        log.info("tepsi simgesi: %s", "hazır" if visible else "görünür değil")
-
-    def _tray_run(self) -> None:
-        # Tepsi simgesi bazı oturumlarda (uzak masaüstü/servis) engellenebilir;
-        # bu durumda widget penceresi çalışmaya devam etmeli.
-        if self.tray_icon is None:
-            return
-        try:
-            self.tray_icon.run()
-        except Exception:
-            self._tray_ok = False
-            log.exception("tepsi simgesi başlatılamadı")
-
-    def toggle_visibility(self, icon: Any=None, item: Any=None) -> None:
-        if self.root.winfo_viewable():
-            self.hide_window()
-        else:
-            self.show_window()
-
-    def show_window(self) -> None:
-        """Kartı kısa bir solmayla göster."""
-        self._fade_gen = getattr(self, "_fade_gen", 0) + 1
-        gen = self._fade_gen
-        self.root.deiconify()
-        self.root.lift()
-        root = self.root
-        if not anim_enabled():
-            root.attributes("-alpha", self.alpha)
-            return
-        root.attributes("-alpha", 0.0)
-        fade(root, 0.0, self.alpha, ANIM_MS,
-             done=lambda: self._end_fade(gen),
-             alive=lambda: gen == self._fade_gen)
-
-    def _end_fade(self, gen: Any) -> None:
-        if gen != getattr(self, "_fade_gen", 0):
-            return
-        try:
-            self.root.attributes("-alpha", self.alpha)
-        except tk.TclError:
-            pass
-
-    def hide_window(self) -> None:
-        self.close_detail(animate=False)
-        self._hide_market_tip()
-        # Ana pencere gizlenirken açık pencereler tek başına kalmasın
-        for attr in ("_settings_dlg", "_portfolio_dlg", "_editor",
-                     "_alarms_dlg", "_groups_dlg"):
-            dlg = getattr(self, attr, None)
-            if dlg is None:
-                continue
-            try:
-                dlg.destroy()
-            except tk.TclError:
-                pass
-        if not anim_enabled() or not self.root.winfo_viewable():
-            self.root.withdraw()
-            return
-        self._fade_gen = getattr(self, "_fade_gen", 0) + 1
-        gen = self._fade_gen
-        fade(self.root, self.alpha, 0.0, ANIM_CLOSE_MS,
-             done=lambda: self._finish_hide(gen),
-             alive=lambda: gen == self._fade_gen)
-
-    def _finish_hide(self, gen: Any) -> None:
-        if gen != getattr(self, "_fade_gen", 0):
-            return
-        try:
-            self.root.attributes("-alpha", self.alpha)
-            self.root.withdraw()
-        except tk.TclError:
-            pass
-
-    def close_window(self) -> None:
-        """✕ / Alt+F4: tercihe göre tepsiye gizle ya da tamamen çık."""
-        can_restore = bool(self._tray_ok or self.hotkey_ok is True)
-        if self.cfg.get("close_to_tray", True) and can_restore:
-            self.hide_window()
-        else:
-            self.exit_app()
-
     # ---------- lifecycle ----------
 
     def exit_app(self) -> None:
@@ -3769,6 +3025,12 @@ def main() -> None:
         except Exception:
             pass
         return
+    if "--print-exe-path" in sys.argv:
+        try:
+            print(real_executable_path())
+        except Exception:
+            pass
+        return
     if "--paths" in sys.argv:
         # Destek/hata ayıklama: hangi ayar ve log dosyası kullanılıyor?
         try:
@@ -3792,6 +3054,7 @@ def main() -> None:
         return
     migrate_legacy_config()
     cleanup_stale_mei()
+    repair_startup_if_stale()
     log.info("başladı (pid %s)", os.getpid())
     toggle_event = create_signal_event(TOGGLE_EVENT)
     quit_event = create_signal_event(QUIT_EVENT)
