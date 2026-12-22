@@ -56,11 +56,15 @@ def real_executable_path() -> str:
         if not base or not base.lower().endswith(".exe"):
             base = os.path.basename(sys.executable) or "StockWidget.exe"
         candidate = os.path.join(os.path.abspath(containing_dir), base)
-        # Nuitka --onefile'da containing_dir dış .exe klasörüdür (candidate mevcuttur);
-        # --standalone (onedir) kipinde .dist klasörünün bir üstünü verir ve
-        # sys.executable zaten gerçek ikili yoludur.
+        # 1) Nuitka --onefile: containing_dir dış .exe klasörüdür (candidate mevcuttur).
         if os.path.isfile(candidate):
             return candidate
+        # 2) Nuitka --standalone (onedir): sys.executable sahte "<dist>/python.exe"
+        # döndürür; gerçek ikili yolu sys.argv[0] üzerindedir.
+        if argv0:
+            argv0_abs = os.path.abspath(argv0)
+            if argv0_abs.lower().endswith(".exe") and os.path.isfile(argv0_abs):
+                return argv0_abs
     return sys.executable
 
 

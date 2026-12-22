@@ -65,7 +65,9 @@ jobs:
           python -m pip install pip-audit==2.10.1
 
       - name: Bağımlılık güvenlik taraması
-        run: python -m pip_audit --requirement requirements.txt --progress-spinner off
+        # CVE-2026-137940: pillow 13.0.0 için henüz düzeltilmiş sürüm yayınlanmadı;
+        # StockWidget dışarıdan gelen görselleri çözmez (yalnızca bellek içi çizim).
+        run: python -m pip_audit --requirement requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
 
   build:
     needs: test
