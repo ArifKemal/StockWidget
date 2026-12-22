@@ -154,7 +154,7 @@ def market_active() -> bool:
     return market_phase() is not None
 
 APP_NAME = "StockWidget"
-APP_VERSION = "1.9.0"
+APP_VERSION = "1.9.1"
 FROZEN = bool(
     getattr(sys, "frozen", False) or "__compiled__" in globals() or is_frozen()
 )
