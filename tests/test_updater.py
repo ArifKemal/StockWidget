@@ -165,6 +165,22 @@ class UpdaterTest(unittest.TestCase):
                 self.assertIn("set PID=4242", body)
                 self.assertIn(str(outer), body)
 
+            # Nuitka --standalone (onedir): containing_dir bir üst klasördür,
+            # orada exe yoksa sys.executable korunmalı (Inno Setup / Scoop).
+            app_dir = Path(td) / "StockWidget"
+            app_dir.mkdir()
+            standalone_exe = app_dir / "StockWidget.exe"
+            standalone_exe.write_bytes(b"MZ")
+            (app_dir / "unins000.exe").write_bytes(b"MZ")
+            fake_standalone = SimpleNamespace(containing_dir=str(td))
+            with (
+                mock.patch.object(win32_ipc, "_compiled_info", return_value=fake_standalone),
+                mock.patch.object(sys, "executable", str(standalone_exe)),
+                mock.patch.object(sys, "argv", [str(standalone_exe)]),
+            ):
+                self.assertEqual(win32_ipc.real_executable_path(), str(standalone_exe))
+                self.assertEqual(updater.detect_install_mode(), "setup")
+
     def test_repair_startup_if_stale(self):
         import winreg
         import win32_ipc
