@@ -7,6 +7,7 @@ import sys
 import tkinter as tk
 from functools import partial
 from typing import TYPE_CHECKING, Any
+import ui_kit
 
 if TYPE_CHECKING:
     from stock_widget import TkAnchor
@@ -93,7 +94,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         text=cur,
         bg=_swm().RAISED,
         fg=_swm().ACCENT,
-        font=("Segoe UI", 7, "bold"),
+        font=ui_kit.ui_font(7, "bold"),
         highlightthickness=1,
         highlightbackground=_swm().DIVIDER,
     )
@@ -121,14 +122,14 @@ def open_portfolio_editor(self) -> tk.Toplevel:
             text=label,
             bg=_swm().RAISED,
             fg=_swm().DIM,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold"),
         ).pack(anchor="w")
         big = tk.Label(
             cell, text="—", bg=_swm().RAISED, fg=_swm().FG, font=(self.mono, 11, "bold")
         )
         big.pack(anchor="w")
         sub = tk.Label(
-            cell, text="", bg=_swm().RAISED, fg=_swm().DIM, font=("Segoe UI", 6)
+            cell, text="", bg=_swm().RAISED, fg=_swm().DIM, font=ui_kit.ui_font(6)
         )
         sub.pack(anchor="w")
         stats[key] = (big, sub)
@@ -169,7 +170,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
             text=text,
             bg=_swm().CARD,
             fg=_swm().DIM,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold"),
             anchor=anchor,
         ).grid(row=0, column=col, sticky="ew", padx=PADS[col])
 
@@ -251,7 +252,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
             insertbackground=_swm().FG,
             relief="flat",
             width=10,
-            font=("Segoe UI", 7),
+            font=ui_kit.ui_font(7),
             highlightthickness=1,
             highlightbackground=_swm().ENTRY_BORDER,
             highlightcolor=_swm().ACCENT,
@@ -296,7 +297,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
             text="",
             bg=_swm().RAISED,
             fg=_swm().DIM,
-            font=("Segoe UI", 7, "bold"),
+            font=ui_kit.ui_font(7, "bold"),
             anchor="e",
         )
         pnl_lbl.pack(fill="x")
@@ -319,7 +320,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
             bd=0,
             activebackground=_swm().RED_DIM,
             activeforeground=_swm().RED,
-            font=("Segoe UI", 8),
+            font=ui_kit.ui_font(8),
             cursor="hand2",
             command=clear_entries,
         )
@@ -537,7 +538,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         selectcolor=_swm().RAISED,
         bd=0,
         highlightthickness=0,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         cursor="hand2",
         command=lambda: self._set_portfolio_show_cost(show_cost.get()),
     ).pack(side="left")
@@ -549,7 +550,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().BTN_HOVER,
         activeforeground=_swm().FG,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         cursor="hand2",
         command=self.open_portfolio_cashflow_editor,
     ).pack(side="left", padx=(s(8), 0), ipadx=s(8), ipady=s(3))
@@ -561,7 +562,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().BTN_HOVER,
         activeforeground=_swm().FG,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         cursor="hand2",
         command=self.import_portfolio_csv,
     ).pack(side="left", padx=(s(8), 0), ipadx=s(8), ipady=s(3))
@@ -573,7 +574,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().BTN_HOVER,
         activeforeground=_swm().FG,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         cursor="hand2",
         command=self.export_portfolio_csv,
     ).pack(side="left", padx=(s(6), 0), ipadx=s(8), ipady=s(3))
@@ -585,7 +586,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().ACCENT_HOVER,
         activeforeground="#ffffff",
-        font=("Segoe UI", 9, "bold"),
+        font=ui_kit.ui_font(9, "bold"),
         cursor="hand2",
         command=save,
     ).pack(side="right", ipadx=s(26), ipady=s(5))
@@ -597,7 +598,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().BTN_HOVER,
         activeforeground=_swm().FG,
-        font=("Segoe UI", 9),
+        font=ui_kit.ui_font(9),
         cursor="hand2",
         command=dlg.destroy,
     ).pack(side="right", padx=(0, s(6)), ipadx=s(16), ipady=s(5))

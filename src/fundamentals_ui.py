@@ -6,6 +6,7 @@ edilebilir bir modülde kalır.
 """
 
 from __future__ import annotations
+import ui_kit
 
 import sys
 import threading
@@ -65,7 +66,7 @@ def open_fundamentals_panel(self) -> None:
         text="⟳",
         bg=_swm().BTN,
         fg=_swm().FG,
-        font=("Segoe UI Symbol", 9),
+        font=ui_kit.ui_font(9, family="Segoe UI Symbol"),
         padx=s(7),
         pady=s(1),
         command=_reload,
@@ -96,7 +97,7 @@ def open_fundamentals_panel(self) -> None:
             text=label,
             bg=_swm().RAISED,
             fg=_swm().DIM,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold"),
             anchor="w",
         ).pack(fill="x", padx=s(8), pady=(s(6), s(1)))
         val = tk.Label(
@@ -131,7 +132,7 @@ def open_fundamentals_panel(self) -> None:
             text=label,
             bg=_swm().RAISED,
             fg=_swm().MUTED,
-            font=("Segoe UI", 8),
+            font=ui_kit.ui_font(8),
             anchor="w",
         ).pack(side="left")
         value = tk.Label(

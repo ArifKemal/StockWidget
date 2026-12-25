@@ -5,6 +5,7 @@ metot olarak bağlanır. Renk/yardımcı erişimi çağrı anında ana modülden
 """
 
 from __future__ import annotations
+import ui_kit
 
 import math
 import sys
@@ -203,7 +204,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
             text=label,
             bd=0,
             cursor="hand2",
-            font=("Segoe UI", 8, "bold"),
+            font=ui_kit.ui_font(8, "bold"),
             padx=s(10),
             pady=s(2),
             command=partial(pick, mode),
@@ -216,7 +217,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         text="Palet",
         bd=0,
         cursor="hand2",
-        font=("Segoe UI", 7, "bold"),
+        font=ui_kit.ui_font(7, "bold"),
         padx=s(8),
         pady=s(2),
         command=toggle_palette,
@@ -426,7 +427,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                 cy - s(13),
                 text=fshort,
                 fill=color_for(fname) if act is not None else _swm().MUTED,
-                font=("Segoe UI", 7, "bold"),
+                font=ui_kit.ui_font(7, "bold"),
             )
             canvas.create_text(
                 cx,
@@ -534,7 +535,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                 anchor="nw",
                 text="Fiyatı bilinen pozisyon yok.",
                 fill=_swm().MUTED,
-                font=("Segoe UI", 9),
+                font=ui_kit.ui_font(9),
             )
             canvas.config(height=y + s(44))
             return
@@ -566,7 +567,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                 text="%s · %d varlık" % (cur, len(rows)),
                 anchor="w",
                 fill=_swm().AMBER,
-                font=("Segoe UI", 8, "bold"),
+                font=ui_kit.ui_font(8, "bold"),
             )
             canvas.create_text(
                 pad + inner_w - s(12),
@@ -596,7 +597,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                         text="GRUPLAR",
                         anchor="w",
                         fill=_swm().MUTED,
-                        font=("Segoe UI", 7, "bold"),
+                        font=ui_kit.ui_font(7, "bold"),
                     )
                     cy += row_h
                     draw_bars(group_rows, cur, cy, group=True)

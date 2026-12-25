@@ -5,6 +5,7 @@ import sys
 import tkinter as tk
 from functools import partial
 from typing import Any
+import ui_kit
 
 
 def _swm() -> Any:
@@ -68,7 +69,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
             text="↑ v%s" % avail["version"],
             bg=_swm().ACCENT,
             fg="#ffffff",
-            font=("Segoe UI", 7, "bold"),
+            font=ui_kit.ui_font(7, "bold"),
             padx=s(7),
             pady=s(2),
             command=self.open_update_dialog,
@@ -112,7 +113,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
             text=title,
             bg=_swm().CARD,
             fg=_swm().DIM,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold"),
             anchor="w",
         ).pack(fill="x", padx=s(2), pady=(s(10), s(3)))
         card = tk.Frame(
@@ -134,7 +135,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
             text=title,
             bg=_swm().RAISED,
             fg=_swm().FG,
-            font=("Segoe UI", 9),
+            font=ui_kit.ui_font(9),
             anchor="w",
         ).pack(anchor="w")
         hint_lbl = None
@@ -144,7 +145,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
                 text=hint,
                 bg=_swm().RAISED,
                 fg=_swm().DIM,
-                font=("Segoe UI", 7),
+                font=ui_kit.ui_font(7),
                 anchor="w",
                 justify="left",
             )
@@ -200,7 +201,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
                     fg=_swm().MUTED,
                     activebackground=_swm().RAISED,
                     activeforeground=_swm().FG,
-                    font=("Segoe UI", 8),
+                    font=ui_kit.ui_font(8),
                     cursor="hand2",
                     padx=s(4 if swatches else 5),
                     pady=s(2),
@@ -215,7 +216,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
             sel = value == cur
             btn.configure(
                 fg=_swm().FG if sel else _swm().MUTED,
-                font=("Segoe UI", 8, "bold" if sel else "normal"),
+                font=ui_kit.ui_font(8, "bold" if sel else "normal"),
             )
             line.configure(bg=_swm().ACCENT if sel else _swm().RAISED)
         return box
@@ -268,7 +269,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
             bd=0,
             activebackground=_swm().BTN_HOVER,
             activeforeground=_swm().FG,
-            font=("Segoe UI", 8),
+            font=ui_kit.ui_font(8),
             cursor="hand2",
             padx=s(9),
             pady=s(3),
@@ -529,7 +530,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
         text="Kaynak: Yahoo Finance; yedek: Nasdaq.",
         bg=_swm().CARD,
         fg=_swm().DIM,
-        font=("Segoe UI", 7),
+        font=ui_kit.ui_font(7),
         anchor="w",
         justify="left",
         wraplength=s(280),
@@ -589,7 +590,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
         bd=0,
         activebackground=_swm().BTN_HOVER,
         activeforeground=_swm().RED,
-        font=("Segoe UI", 9),
+        font=ui_kit.ui_font(9),
         cursor="hand2",
         command=self._confirm_reset_settings,
     ).pack(side="left", ipadx=s(12), ipady=s(4))
@@ -610,7 +611,7 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
         bd=0,
         activebackground=_swm().ACCENT_HOVER,
         activeforeground="#ffffff",
-        font=("Segoe UI", 9, "bold"),
+        font=ui_kit.ui_font(9, "bold"),
         cursor="hand2",
         command=dlg.destroy,
     ).pack(side="right", ipadx=s(26), ipady=s(5))

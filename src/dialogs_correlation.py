@@ -5,6 +5,7 @@ metot olarak bağlanır.
 """
 
 from __future__ import annotations
+import ui_kit
 
 import sys
 import tkinter as tk
@@ -88,7 +89,7 @@ def open_correlation_matrix(self) -> tk.Toplevel:
             text="Matris için en az iki sembol gerekli.",
             anchor="nw",
             fill=_swm().MUTED,
-            font=("Segoe UI", 9),
+            font=ui_kit.ui_font(9),
         )
         return dlg
 
@@ -194,7 +195,7 @@ def open_correlation_matrix(self) -> tk.Toplevel:
         text=default_msg,
         bg=_swm().RAISED,
         fg=_swm().DIM,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         anchor="w",
     )
     info_lbl.pack(fill="x", padx=s(10), pady=s(6))

@@ -220,7 +220,7 @@ def open_alarm_dialog(self: Any, price: float | None = None) -> tk.Toplevel:
         bd=0,
         activebackground=t.accent_hover,
         activeforeground="#ffffff",
-        font=("Segoe UI", 8, "bold"),
+        font=ui_kit.ui_font(8, "bold"),
         cursor="hand2",
         command=lambda: submit("above"),
     ).pack(side="left", expand=True, fill="x", ipady=s(4))
@@ -232,7 +232,7 @@ def open_alarm_dialog(self: Any, price: float | None = None) -> tk.Toplevel:
         bd=0,
         activebackground=t.accent_hover,
         activeforeground="#ffffff",
-        font=("Segoe UI", 8, "bold"),
+        font=ui_kit.ui_font(8, "bold"),
         cursor="hand2",
         command=lambda: submit("below"),
     ).pack(side="left", expand=True, fill="x", padx=(s(5), 0), ipady=s(4))
@@ -244,7 +244,7 @@ def open_alarm_dialog(self: Any, price: float | None = None) -> tk.Toplevel:
         text="GÜNLÜK ±% DEĞİŞİM ALARMI",
         bg=t.raised,
         fg=t.muted,
-        font=("Segoe UI", 7, "bold"),
+        font=ui_kit.ui_font(7, "bold"),
         anchor="w",
     ).pack(fill="x", padx=s(8), pady=(s(6), s(3)))
     pct_row = tk.Frame(pct_card, bg=t.raised)
@@ -290,7 +290,7 @@ def open_alarm_dialog(self: Any, price: float | None = None) -> tk.Toplevel:
             text="±%%%d" % preset,
             bg=t.btn,
             fg=t.fg,
-            font=("Segoe UI", 7, "bold"),
+            font=ui_kit.ui_font(7, "bold"),
             padx=s(6),
             pady=s(2),
             command=lambda p=preset: submit_pct(float(p)),
@@ -300,7 +300,7 @@ def open_alarm_dialog(self: Any, price: float | None = None) -> tk.Toplevel:
         text="±% Kur",
         bg=t.accent,
         fg="#ffffff",
-        font=("Segoe UI", 7, "bold"),
+        font=ui_kit.ui_font(7, "bold"),
         padx=s(8),
         pady=s(2),
         command=lambda: submit_pct(),
@@ -314,7 +314,7 @@ def open_alarm_dialog(self: Any, price: float | None = None) -> tk.Toplevel:
         bd=0,
         activebackground=t.btn_hover,
         activeforeground=t.fg,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         cursor="hand2",
         command=dlg.destroy,
     ).pack(fill="x", padx=s(14), pady=(0, s(12)), ipady=s(3))

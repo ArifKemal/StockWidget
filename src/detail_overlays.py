@@ -8,6 +8,7 @@ from __future__ import annotations
 import bisect
 import math
 import sys
+import tkinter as tk
 from typing import Any, cast
 
 from chart_math import sma, zoom_bounds
@@ -15,12 +16,54 @@ from data_parse import _to_float
 from formatting import fmt_money
 from market_calendar import exchange_profile
 from market_time import SESSION_LABEL
+import rendering
 import ui_kit
 import widget_features
+
+try:
+    from PIL import ImageTk
+
+    _PIL_OK = True
+except Exception:
+    ImageTk = None  # type: ignore[assignment]
+    _PIL_OK = False
 
 
 def _swm() -> Any:
     return sys.modules["stock_widget"]
+
+
+def _draw_aa_series(
+    self: Any,
+    x0: float,
+    y0: float,
+    w: float,
+    h: float,
+    series: list[dict[str, Any]],
+    tags: tuple[str, ...] = (),
+) -> bool:
+    """PIL varsa 4x anti-aliased eğri katmanı çizer; yoksa False döner."""
+    win = getattr(self, "win", None)
+    if not _PIL_OK or ImageTk is None or not isinstance(win, tk.Misc) or w < 4 or h < 4:
+        return False
+    local_series: list[dict[str, Any]] = []
+    for item in series:
+        pts = item.get("points") or ()
+        if len(pts) < 2:
+            continue
+        shifted = [(px - x0, py - y0) for px, py in pts]
+        local_series.append({**item, "points": shifted})
+    if not local_series:
+        return False
+    img = rendering.render_polyline_layer(w, h, local_series)
+    photo = ImageTk.PhotoImage(img, master=win)
+    photos = getattr(self, "_overlay_photos", None)
+    if photos is None:
+        photos = []
+        self._overlay_photos = photos
+    photos.append(photo)
+    self.canvas.create_image(x0, y0, image=photo, anchor="nw", tags=tags)
+    return True
 
 
 def draw_oscillators(self: Any, pad: float, x2: float, y0: float) -> None:
@@ -48,7 +91,7 @@ def draw_oscillators(self: Any, pad: float, x2: float, y0: float) -> None:
     step = (x2 - pad) / float(max(1, n - 1))
     h = s(26)
     y = float(y0)
-    font6 = ("Segoe UI", 6)
+    font6 = ui_kit.ui_font(6, scalable=False)
     rsi_period = 14
 
     def xat(i: int) -> float:
@@ -66,19 +109,29 @@ def draw_oscillators(self: Any, pad: float, x2: float, y0: float) -> None:
             ly = rsi_y(level)
             c.create_line(pad, ly, x2, ly, fill=t.dim, dash=(2, 3))
         if series:
-            pts: list[float] = []
+            pts_xy: list[tuple[float, float]] = []
             cur = None
             for i in range(n):
                 si = src_idx[i] - rsi_period
                 if 0 <= si < len(series):
-                    pts.extend((xat(i), rsi_y(series[si])))
+                    pts_xy.append((xat(i), rsi_y(series[si])))
                     if i == n - 1:
                         cur = series[si]
-            if len(pts) >= 4:
-                c.create_line(*cast(Any, pts), fill=t.accent, width=max(1, int(round(self.app.S))))
+            if len(pts_xy) >= 2:
+                lw = max(1.0, float(self.app.S))
+                if not _draw_aa_series(
+                    self,
+                    pad,
+                    y,
+                    x2 - pad,
+                    h,
+                    [{"points": pts_xy, "color": t.accent, "width": lw}],
+                ):
+                    flat: list[float] = [v for pair in pts_xy for v in pair]
+                    c.create_line(*cast(Any, flat), fill=t.accent, width=max(1, int(round(lw))))
             if cur is not None:
                 ncol = t.green if cur <= 30 else t.red if cur >= 70 else t.fg
-                c.create_text(x2 + s(4), y + h / 2.0, text="%.0f" % cur, anchor="w", fill=ncol, font=("Segoe UI", 6, "bold"))
+                c.create_text(x2 + s(4), y + h / 2.0, text="%.0f" % cur, anchor="w", fill=ncol, font=ui_kit.ui_font(6, "bold", scalable=False))
         y += h + s(6)
 
     if self.osc_macd_var.get():
@@ -106,16 +159,31 @@ def draw_oscillators(self: Any, pad: float, x2: float, y0: float) -> None:
                 col = t.green if val >= 0 else t.red
                 yv = macd_y(val * 2)
                 c.create_rectangle(bx - bw / 2.0, min(yv, mid), bx + bw / 2.0, max(yv, mid), fill=col, outline="")
-            for series, colr, is_signal in ((vis_line, t.fg, False), (vis_sig, t.amber, True)):
-                pts2: list[float] = []
-                for i, val in enumerate(series):
-                    pts2.extend((xat(i), macd_y(val)))
-                if len(pts2) >= 4:
-                    kw: dict[str, Any] = {"dash": (3, 2)} if is_signal else {}
-                    c.create_line(*cast(Any, pts2), fill=colr, width=max(1, int(round(self.app.S))), **kw)
+            lw = max(1.0, float(self.app.S))
+            macd_series: list[dict[str, Any]] = [
+                {
+                    "points": [(xat(i), macd_y(val)) for i, val in enumerate(vis_line)],
+                    "color": t.fg,
+                    "width": lw,
+                },
+                {
+                    "points": [(xat(i), macd_y(val)) for i, val in enumerate(vis_sig)],
+                    "color": t.amber,
+                    "width": lw,
+                    "dash": (3.0, 2.0),
+                },
+            ]
+            if not _draw_aa_series(self, pad, y, x2 - pad, h, macd_series):
+                for series, colr, is_signal in ((vis_line, t.fg, False), (vis_sig, t.amber, True)):
+                    pts2: list[float] = []
+                    for i, val in enumerate(series):
+                        pts2.extend((xat(i), macd_y(val)))
+                    if len(pts2) >= 4:
+                        kw: dict[str, Any] = {"dash": (3, 2)} if is_signal else {}
+                        c.create_line(*cast(Any, pts2), fill=colr, width=max(1, int(round(lw))), **kw)
             last = vis_hist[-1]
             ncol = t.green if last >= 0 else t.red
-            c.create_text(x2 + s(4), mid, text="%+.2f" % last, anchor="w", fill=ncol, font=("Segoe UI", 6, "bold"))
+            c.create_text(x2 + s(4), mid, text="%+.2f" % last, anchor="w", fill=ncol, font=ui_kit.ui_font(6, "bold", scalable=False))
 
 
 def draw_session_bands(
@@ -155,7 +223,7 @@ def draw_session_bands(
                 text=SESSION_LABEL.get(phase, phase.upper()),
                 anchor="sw",
                 fill=t.dim,
-                font=("Segoe UI", 6),
+                font=ui_kit.ui_font(6, scalable=False),
                 tags=("sessionband",),
             )
 
@@ -176,7 +244,7 @@ def draw_vwap(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
         return
     t = _swm().THEME
     step = (x2 - pad) / float(max(1, n - 1))
-    points: list[float] = []
+    pts_xy: list[tuple[float, float]] = []
     for i in range(n):
         si = src_idx[i]
         if not (0 <= si < len(series)):
@@ -187,15 +255,26 @@ def draw_vwap(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
         y = self._chart_y(val)
         if y is None or not (y1 <= y <= y2):
             continue
-        points.extend((pad + step * i, y))
-    if len(points) >= 4:
-        self.canvas.create_line(
-            *points,
-            fill=t.amber,
-            width=max(1, int(round(self.app.S))),
-            dash=(3, 2),
+        pts_xy.append((pad + step * i, float(y)))
+    if len(pts_xy) >= 2:
+        lw = max(1.0, float(self.app.S))
+        if not _draw_aa_series(
+            self,
+            pad,
+            y1,
+            x2 - pad,
+            y2 - y1,
+            [{"points": pts_xy, "color": t.amber, "width": lw, "dash": (3.0, 2.0)}],
             tags=("vwapline",),
-        )
+        ):
+            points = [v for pair in pts_xy for v in pair]
+            self.canvas.create_line(
+                *points,
+                fill=t.amber,
+                width=max(1, int(round(lw))),
+                dash=(3, 2),
+                tags=("vwapline",),
+            )
         lbl_x = pad + self.s(36 if self.sma_var.get() else 2)
         self.canvas.create_text(
             lbl_x,
@@ -203,7 +282,7 @@ def draw_vwap(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
             text="VWAP",
             anchor="w",
             fill=t.amber,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold", scalable=False),
             tags=("vwapline",),
         )
 
@@ -220,7 +299,7 @@ def draw_sma(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
         return
     t = _swm().THEME
     full_sma = sma(src_closes, 20)
-    points: list[float] = []
+    pts_xy: list[tuple[float, float]] = []
     step = (x2 - pad) / float(max(1, n - 1))
     for index in range(n):
         si = src_idx[index]
@@ -232,22 +311,33 @@ def draw_sma(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
         y = self._chart_y(value)
         if y is None or not (y1 <= y <= y2):
             continue
-        points.extend((pad + step * index, y))
-    if len(points) >= 4:
-        self.canvas.create_line(
-            *points,
-            fill=t.accent_hover,
-            width=max(1, int(round(self.app.S))),
-            dash=(4, 2),
+        pts_xy.append((pad + step * index, float(y)))
+    if len(pts_xy) >= 2:
+        lw = max(1.0, float(self.app.S))
+        if not _draw_aa_series(
+            self,
+            pad,
+            y1,
+            x2 - pad,
+            y2 - y1,
+            [{"points": pts_xy, "color": t.accent_hover, "width": lw, "dash": (4.0, 2.0)}],
             tags=("smaline",),
-        )
+        ):
+            points = [v for pair in pts_xy for v in pair]
+            self.canvas.create_line(
+                *points,
+                fill=t.accent_hover,
+                width=max(1, int(round(lw))),
+                dash=(4, 2),
+                tags=("smaline",),
+            )
         self.canvas.create_text(
             pad + self.s(2),
             y1 + self.s(4),
             text="SMA20",
             anchor="w",
             fill=t.accent_hover,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold", scalable=False),
             tags=("smaline",),
         )
 
@@ -272,15 +362,28 @@ def draw_benchmark(self: Any, pad: float, x2: float, y1: float, y2: float) -> No
     low, high = min(pct), max(pct)
     spread = (high - low) or 1.0
     step = (x2 - pad) / float(len(pct) - 1)
-    points: list[float] = []
-    for index, value in enumerate(pct):
-        points.extend((pad + step * index, y2 - (value - low) / spread * (y2 - y1)))
-    self.canvas.create_line(
-        *points,
-        fill=t.amber,
-        width=max(1, int(round(self.app.S))),
-        dash=(2, 3),
-    )
+    pts_xy: list[tuple[float, float]] = [
+        (pad + step * index, y2 - (value - low) / spread * (y2 - y1))
+        for index, value in enumerate(pct)
+    ]
+    lw = max(1.0, float(self.app.S))
+    if not _draw_aa_series(
+        self,
+        pad,
+        y1,
+        x2 - pad,
+        y2 - y1,
+        [{"points": pts_xy, "color": t.amber, "width": lw, "dash": (2.5, 2.5)}],
+        tags=("benchline",),
+    ):
+        points = [v for pair in pts_xy for v in pair]
+        self.canvas.create_line(
+            *points,
+            fill=t.amber,
+            width=max(1, int(round(lw))),
+            dash=(2, 3),
+            tags=("benchline",),
+        )
     label = "%s %+.2f%%" % (self._compare_target(), pct[-1])
     self.canvas.create_text(
         x2 - self.s(2),
@@ -288,7 +391,7 @@ def draw_benchmark(self: Any, pad: float, x2: float, y1: float, y2: float) -> No
         text=label,
         anchor="e",
         fill=t.amber,
-        font=("Segoe UI", 6, "bold"),
+        font=ui_kit.ui_font(6, "bold", scalable=False),
     )
 
 
@@ -327,7 +430,7 @@ def draw_event_markers(
             continue
         x = pad + (x2 - pad) * idx / float(max(1, len(stamps) - 1))
         self.canvas.create_text(
-            x, y1 + self.s(5), text=label, fill=color, font=("Segoe UI", 6, "bold")
+            x, y1 + self.s(5), text=label, fill=color, font=ui_kit.ui_font(6, "bold", scalable=False)
         )
         self.canvas.create_line(
             x, y1 + self.s(9), x, y2 - self.s(2), fill=color, dash=(1, 4)
@@ -355,6 +458,12 @@ def draw_alarm_lines(
     p = getattr(self, "_plot", None)
     raw_lo = p.get("raw_lo", lo) if p else lo
     raw_hi = p.get("raw_hi", hi) if p else hi
+    has_top_left = bool(
+        getattr(self, "sma_var", None) and self.sma_var.get()
+    ) or bool(
+        getattr(self, "vwap_var", None) and self.vwap_var.get() and self.tf == "1D"
+    )
+    top_slot = 1 if has_top_left else 0
     for kind, label in (("above", "üst alarm"), ("below", "alt alarm")):
         value = _to_float(rules.get(kind))
         if value is None or raw_hi <= raw_lo:
@@ -362,12 +471,13 @@ def draw_alarm_lines(
         if value > raw_hi:
             self.canvas.create_text(
                 pad + self.s(2),
-                y1 + self.s(4),
+                y1 + self.s(4 + top_slot * 9),
                 text="↑ %s" % fmt_money(value, cur),
                 anchor="w",
                 fill=t.amber,
-                font=("Segoe UI", 6, "bold"),
+                font=ui_kit.ui_font(6, "bold", scalable=False),
             )
+            top_slot += 1
             continue
         if value < raw_lo:
             self.canvas.create_text(
@@ -376,7 +486,7 @@ def draw_alarm_lines(
                 text="↓ %s" % fmt_money(value, cur),
                 anchor="w",
                 fill=t.amber,
-                font=("Segoe UI", 6, "bold"),
+                font=ui_kit.ui_font(6, "bold", scalable=False),
             )
             continue
         y = self._chart_y(value)
@@ -389,7 +499,7 @@ def draw_alarm_lines(
             text=label,
             anchor="w",
             fill=t.amber,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold", scalable=False),
         )
 
 
@@ -427,7 +537,7 @@ def draw_position_lines(
                 text="↑ %s %s" % (label, fmt_money(value, cur)),
                 anchor="e",
                 fill=color,
-                font=("Segoe UI", 6, "bold"),
+                font=ui_kit.ui_font(6, "bold", scalable=False),
                 tags=("posline",),
             )
             top_slot += 1
@@ -439,7 +549,7 @@ def draw_position_lines(
                 text="↓ %s %s" % (label, fmt_money(value, cur)),
                 anchor="e",
                 fill=color,
-                font=("Segoe UI", 6, "bold"),
+                font=ui_kit.ui_font(6, "bold", scalable=False),
                 tags=("posline",),
             )
             bot_slot += 1
@@ -456,6 +566,6 @@ def draw_position_lines(
             text=label,
             anchor="w",
             fill=color,
-            font=("Segoe UI", 6),
+            font=ui_kit.ui_font(6, scalable=False),
             tags=("posline",),
         )

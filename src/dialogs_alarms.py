@@ -8,6 +8,7 @@ import math
 import sys
 import tkinter as tk
 from typing import TYPE_CHECKING, Any
+import ui_kit
 
 if TYPE_CHECKING:
     from stock_widget import TkAnchor
@@ -77,7 +78,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
         selectcolor=_swm().CARD,
         bd=0,
         highlightthickness=0,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         cursor="hand2",
     ).pack(side="left")
     q_start = _swm().modern_entry(
@@ -95,7 +96,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
     q_start.insert(0, str(self.cfg.get("quiet_start", 23)))
     q_start.pack(side="left", padx=(s(6), 0), ipady=s(2))
     tk.Label(
-        quiet_row, text="–", bg=_swm().RAISED, fg=_swm().MUTED, font=("Segoe UI", 8)
+        quiet_row, text="–", bg=_swm().RAISED, fg=_swm().MUTED, font=ui_kit.ui_font(8)
     ).pack(side="left", padx=s(3))
     q_end = _swm().modern_entry(
         quiet_row,
@@ -112,7 +113,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
     q_end.insert(0, str(self.cfg.get("quiet_end", 8)))
     q_end.pack(side="left", ipady=s(2))
     tk.Label(
-        quiet_row, text="(0–23)", bg=_swm().RAISED, fg=_swm().DIM, font=("Segoe UI", 6)
+        quiet_row, text="(0–23)", bg=_swm().RAISED, fg=_swm().DIM, font=ui_kit.ui_font(6)
     ).pack(side="left", padx=(s(4), 0))
 
     sound_on = tk.BooleanVar(value=bool(self.cfg.get("alarm_sound")))
@@ -127,7 +128,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
         selectcolor=_swm().CARD,
         bd=0,
         highlightthickness=0,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         cursor="hand2",
     ).pack(side="left", padx=(s(12), 0))
 
@@ -175,7 +176,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
             text=label,
             bg=_swm().CARD,
             fg=_swm().DIM,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold"),
             anchor=anchor,
         ).grid(row=0, column=col, sticky="ew", padx=(0, s(4)), pady=(0, s(4)))
 
@@ -258,7 +259,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
             bd=0,
             activebackground=_swm().RED_DIM,
             activeforeground=_swm().RED,
-            font=("Segoe UI", 8),
+            font=ui_kit.ui_font(8),
             cursor="hand2",
             command=lambda: clear_row(sym),
         )
@@ -407,7 +408,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
             text="Son alarmlar:\n" + "\n".join(lines),
             bg=_swm().CARD,
             fg=_swm().DIM,
-            font=("Segoe UI", 6),
+            font=ui_kit.ui_font(6),
             justify="left",
             anchor="w",
             wraplength=s(450),
@@ -423,7 +424,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().ACCENT_HOVER,
         activeforeground="#ffffff",
-        font=("Segoe UI", 9, "bold"),
+        font=ui_kit.ui_font(9, "bold"),
         cursor="hand2",
         command=save,
     ).pack(side="right", ipadx=s(22), ipady=s(4))
@@ -435,7 +436,7 @@ def open_alarm_editor(self, focus_sym: Any=None) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().BTN_HOVER,
         activeforeground=_swm().FG,
-        font=("Segoe UI", 9),
+        font=ui_kit.ui_font(9),
         cursor="hand2",
         command=dlg.destroy,
     ).pack(side="right", padx=(0, s(6)), ipadx=s(14), ipady=s(4))

@@ -8,6 +8,7 @@ panelde kalır.
 import sys
 import tkinter as tk
 from typing import Any
+import ui_kit
 
 import i18n
 from news import NEWS_MAX, format_item_time, source_color, source_initial
@@ -30,7 +31,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
         text="HABERLER",
         anchor="w",
         fill=_swm().MUTED,
-        font=("Segoe UI", 8, "bold"),
+        font=ui_kit.ui_font(8, "bold"),
         tags=("newsheader",),
     )
     if count:
@@ -42,7 +43,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
             text=str(count),
             anchor="w",
             fill=_swm().DIM,
-            font=("Segoe UI", 8, "bold"),
+            font=ui_kit.ui_font(8, "bold"),
             tags=("newscount",),
         )
     c.create_text(
@@ -51,7 +52,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
         text="↻",
         anchor="e",
         fill=_swm().ACCENT if not self.news_loading else _swm().DIM,
-        font=("Segoe UI", 12),
+        font=ui_kit.ui_font(12),
         tags=("newsrefresh",),
     )
     if not getattr(self, "news_collapsed", False):
@@ -61,7 +62,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
             text="›" if self.news_side == "right" else "‹",
             anchor="e",
             fill=_swm().DIM,
-            font=("Segoe UI", 11),
+            font=ui_kit.ui_font(11),
             tags=("newscollapse",),
         )
     src = self.news_source or "—"
@@ -73,7 +74,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
         text=head_meta,
         anchor="w",
         fill=_swm().DIM,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         tags=("newssource",),
     )
     if self.news_loading:
@@ -98,7 +99,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
             text="⚠",
             anchor="w",
             fill=_swm().AMBER,
-            font=("Segoe UI", 12),
+            font=ui_kit.ui_font(12),
         )
         c.create_text(
             x1 + s(20),
@@ -106,7 +107,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
             text="haber bulunamadı",
             anchor="w",
             fill=_swm().MUTED,
-            font=("Segoe UI", 8),
+            font=ui_kit.ui_font(8),
         )
         c.create_text(
             x1 + s(20),
@@ -114,7 +115,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
             text="tekrar dene",
             anchor="w",
             fill=_swm().ACCENT,
-            font=("Segoe UI", 8, "underline"),
+            font=ui_kit.ui_font(8, "underline"),
             tags=("newsretry",),
         )
         return
@@ -125,7 +126,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
             text="haber yok",
             anchor="w",
             fill=_swm().DIM,
-            font=("Segoe UI", 8),
+            font=ui_kit.ui_font(8),
         )
         return
 
@@ -181,7 +182,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
             y + s(1) + logo / 2.0,
             text=source_initial(source),
             fill=color,
-            font=("Segoe UI", 8, "bold"),
+            font=ui_kit.ui_font(8, "bold"),
             tags=(bg_tag, tag),
         )
         tx = x1 + logo + s(7 if lead else 5)
@@ -193,7 +194,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
             anchor="nw",
             width=tw,
             fill=_swm().FG,
-            font=("Segoe UI", 8, "bold" if lead else "normal"),
+            font=ui_kit.ui_font(8, "bold" if lead else "normal"),
             tags=(title_tag, bg_tag, tag, "newsitem"),
         )
         box = c.bbox(tid)
@@ -210,7 +211,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
                 text=meta,
                 anchor="nw",
                 fill=_swm().DIM,
-                font=("Segoe UI", 8),
+                font=ui_kit.ui_font(8),
                 tags=(bg_tag, tag),
             )
             mbox = c.bbox(mid)
@@ -227,7 +228,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
             text="›",
             anchor="e",
             fill=_swm().DIM,
-            font=("Segoe UI", 10),
+            font=ui_kit.ui_font(10),
             tags=(arrow_tag, bg_tag, tag),
         )
         # Bir sonraki kartın arka planı meta satırını kesmesin.
@@ -281,7 +282,7 @@ def draw_news(self, x1: float, x2: float, H: Any) -> None:
         text=footer,
         anchor="w",
         fill=_swm().DIM,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         tags=("newsfooter",),
     )
 

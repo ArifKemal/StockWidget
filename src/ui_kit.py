@@ -42,6 +42,60 @@ _THEME: Theme = Theme(
 )
 
 _TTK_READY = False
+_UI_FONT = "Segoe UI"
+_MONO_FONT = "Consolas"
+_FONT_BOOST = 0
+
+FONT_ROLES: dict[str, tuple[int, str, bool]] = {
+    "micro": (6, "", False),
+    "micro_b": (6, "bold", False),
+    "caption": (7, "", False),
+    "caption_b": (7, "bold", False),
+    "body": (8, "", False),
+    "body_b": (8, "bold", False),
+    "label": (9, "", False),
+    "label_b": (9, "bold", False),
+    "subhead": (10, "bold", False),
+    "title": (11, "bold", False),
+    "heading": (12, "bold", False),
+    "mono_micro": (6, "", True),
+    "mono_caption": (7, "", True),
+    "mono_caption_b": (7, "bold", True),
+    "mono_body": (8, "", True),
+    "mono_body_b": (8, "bold", True),
+    "mono_price": (11, "bold", True),
+}
+
+
+def sync_fonts(mono: str | None = None, boost: int | None = None) -> None:
+    """Etkin monospace yazı tipini ve erişilebilirlik ölçek artışını senkronlar."""
+    global _MONO_FONT, _FONT_BOOST
+    if mono:
+        _MONO_FONT = mono
+    if boost is not None:
+        _FONT_BOOST = max(0, int(boost))
+
+
+def ui_font(
+    size: int,
+    weight: str = "",
+    *,
+    mono: bool = False,
+    scalable: bool = True,
+    family: str | None = None,
+) -> tuple[Any, ...]:
+    """Merkezi tipografi yardımcısı: tutarlı aile + isteğe bağlı ölçek artışı."""
+    fam = family or (_MONO_FONT if mono else _UI_FONT)
+    pt = max(6, int(size) + (_FONT_BOOST if scalable else 0))
+    if weight:
+        return (fam, pt, weight)
+    return (fam, pt)
+
+
+def font_role(role: str, *, scalable: bool = True) -> tuple[Any, ...]:
+    """Anlamsal rol adından (micro/caption/body/title/mono_...) font tuple üretir."""
+    size, weight, is_mono = FONT_ROLES.get(role, (8, "", False))
+    return ui_font(size, weight, mono=is_mono, scalable=scalable)
 
 # Dağılım grafiği kategorik paleti — satır/ticker renklerinden bağımsız.
 # Koyu zeminde ayırt edilebilir, doygun tonlar; dilim sayısı kadar döngülenir.
@@ -84,6 +138,17 @@ def _hex_rgb(color: str) -> tuple[int, int, int]:
 def _hex_to_colorref(color: str) -> int:
     r, g, b = _hex_rgb(color)
     return (b << 16) | (g << 8) | r
+
+
+def is_light_color(hex_color: str) -> bool:
+    """Algılanan parlaklığa göre rengin açık ton olup olmadığını döndürür."""
+    r, g, b = _hex_rgb(hex_color)
+    return (0.299 * r + 0.587 * g + 0.114 * b) >= 150.0
+
+
+def contrast_fg(bg_hex: str) -> str:
+    """Verilen zemin rengi üzerinde yüksek kontrastlı metin rengi döndürür."""
+    return "#111111" if is_light_color(bg_hex) else "#ffffff"
 
 
 def is_win11() -> bool:
@@ -264,7 +329,10 @@ def modern_button(parent: tk.Misc, *args: Any, **kwargs: Any) -> tk.Button:
         else:
             btn.configure(highlightthickness=0)
     try:
-        hover = t.accent_hover if base.lower() == t.accent.lower() else _shade(base, 1.18)
+        if base.lower() == t.accent.lower():
+            hover = t.accent_hover
+        else:
+            hover = _shade(base, 0.92 if is_light_color(base) else 1.18)
     except (ValueError, TypeError):
         hover = base
     btn.configure(activebackground=hover,
@@ -384,7 +452,7 @@ def dialog_header(
         text=title,
         bg=t.card,
         fg=t.fg,
-        font=("Segoe UI", 12, "bold"),
+        font=font_role("heading"),
         anchor="w",
     ).pack(side="left")
     if badge:
@@ -393,7 +461,7 @@ def dialog_header(
             text=badge,
             bg=t.raised,
             fg=t.accent,
-            font=("Segoe UI", 7, "bold"),
+            font=font_role("caption_b"),
             highlightthickness=1,
             highlightbackground=t.divider,
         ).pack(side="left", padx=(8, 0), ipadx=5, ipady=1)
@@ -403,11 +471,11 @@ def dialog_header(
             text=subtitle,
             bg=t.card,
             fg=t.dim,
-            font=("Segoe UI", 8),
+            font=font_role("body"),
             anchor="w",
             justify="left",
         ).pack(anchor="w", pady=(2, 0))
-    tk.Frame(dlg, bg=t.divider, height=1).pack(fill="x", padx=pad, pady=(4, 6))
+    tk.Frame(dlg, bg=t.divider, height=1).pack(fill="x", padx=pad, pady=(4, 8))
     return head
 
 

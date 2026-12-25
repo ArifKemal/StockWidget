@@ -17,6 +17,7 @@ import time
 import tkinter as tk
 import webbrowser
 from typing import Any, cast
+import ui_kit
 
 import widget_features
 from chart_math import (
@@ -37,6 +38,7 @@ import fundamentals_ui
 import detail_news_ui
 import detail_overlays
 import detail_alarm_ui
+import rendering
 
 
 try:
@@ -79,6 +81,7 @@ class DetailPanel:
         self.mode = "line"
         self._res: queue.Queue[tuple[Any, Any]] = queue.Queue()
         self._chart_photo: Any = None
+        self._overlay_photos: list[Any] = []
 
         self.win = tk.Toplevel(app.root)
         self.win.overrideredirect(True)
@@ -701,7 +704,7 @@ class DetailPanel:
                     text=lbl,
                     anchor="w",
                     fill=_swm().FG,
-                    font=("Segoe UI", 7, "bold"),
+                    font=ui_kit.ui_font(7, "bold"),
                     tags=("chov",),
                 )
                 pct_txt = "%+.2f%%" % pct if pct is not None else ""
@@ -711,7 +714,7 @@ class DetailPanel:
                     text=pct_txt,
                     anchor="e",
                     fill=tcol,
-                    font=("Segoe UI", 7, "bold"),
+                    font=ui_kit.ui_font(7, "bold"),
                     tags=("chov",),
                 )
                 self._hov_items["price"] = c.create_text(
@@ -743,7 +746,7 @@ class DetailPanel:
                     text=lbl,
                     anchor="w",
                     fill=_swm().FG,
-                    font=("Segoe UI", 8, "bold"),
+                    font=ui_kit.ui_font(8, "bold"),
                     tags=("chov",),
                 )
                 self._hov_items["price"] = c.create_text(
@@ -789,7 +792,7 @@ class DetailPanel:
                 (dy1 + dy2) / 2.0,
                 text=lbl,
                 fill=_swm().FG,
-                font=("Segoe UI", 6, "bold"),
+                font=ui_kit.ui_font(6, "bold"),
                 tags=("chov", "chov_date"),
             )
 
@@ -822,7 +825,7 @@ class DetailPanel:
                 mid,
                 text=pct_txt,
                 fill=tcol,
-                font=("Segoe UI", 8, "bold"),
+                font=ui_kit.ui_font(8, "bold"),
                 tags=("chov", "chov_pct"),
             )
             lbl_end = x1 + s(10) + self.app.font_pct.measure(lbl) + s(8)
@@ -1043,7 +1046,7 @@ class DetailPanel:
     def _tech_strip(self, x1: float, x2: float, y: float, info: Any, price: float | None) -> None:
         """RSI gauge + MACD mini histogram + VWAP/ATR tek satırda görsel şerit."""
         c, s = self.canvas, self.s
-        font7 = ("Segoe UI", 7)
+        font7 = ui_kit.ui_font(7)
         spark = info.get("spark")
         x = x1
         center = y + s(4)
@@ -1158,7 +1161,7 @@ class DetailPanel:
                 (y1 + y2) / 2.0 + s(1),
                 text=_swm().TF_LABEL[tf],
                 fill=_swm().ACCENT if active else _swm().MUTED,
-                font=("Segoe UI", 8, "bold" if active else "normal"),
+                font=ui_kit.ui_font(8, "bold" if active else "normal"),
                 tags=("tf_" + tf,),
             )
 
@@ -1185,7 +1188,7 @@ class DetailPanel:
                 (y1 + y2) / 2.0,
                 text="yükleniyor…",
                 fill=_swm().DIM,
-                font=("Segoe UI", 8),
+                font=ui_kit.ui_font(8),
             )
             return
         if not spark or len(spark) < 2:
@@ -1195,7 +1198,7 @@ class DetailPanel:
                 (y1 + y2) / 2.0,
                 text=msg,
                 fill=_swm().DIM,
-                font=("Segoe UI", 8),
+                font=ui_kit.ui_font(8),
             )
             return
         full_spark = spark
@@ -1306,23 +1309,42 @@ class DetailPanel:
                         outline="",
                     )
             else:
-                pts: list[float] = []
-                for index, value in enumerate(plot_spark):
-                    pts.extend((pad + (x2 - pad) * index / float(n - 1), ymap(value)))
+                pts_xy: list[tuple[float, float]] = [
+                    (pad + (x2 - pad) * index / float(n - 1), float(ymap(value)))
+                    for index, value in enumerate(plot_spark)
+                ]
                 if self.tf == "1D" and prev and not candle and (not log or prev > 0):
                     pl = ymap(prev)
                     c.create_line(pad, pl, x2, pl, fill=_swm().DIM, dash=(2, 3))
-                c.create_line(
-                    *cast(Any, pts), fill=col, width=max(1, int(round(1.6 * self.app.S)))
-                )
-                c.create_oval(
-                    pts[-2] - s(2),
-                    pts[-1] - s(2),
-                    pts[-2] + s(2),
-                    pts[-1] + s(2),
-                    fill=col,
-                    outline="",
-                )
+                if PIL_AVAILABLE and ImageTk is not None:
+                    local_pts = [(px - pad, py - y1) for px, py in pts_xy]
+                    img = rendering.render_area_curve(
+                        x2 - pad,
+                        y2 - y1,
+                        local_pts,
+                        y2 - y1,
+                        col,
+                        _swm().CARD,
+                        fill=True,
+                        line_width=max(1.2, 1.6 * self.app.S),
+                        dot_radius=float(s(2)),
+                    )
+                    photo = ImageTk.PhotoImage(img, master=self.win)
+                    self._chart_photo = photo
+                    c.create_image(pad, y1, image=photo, anchor="nw")
+                else:
+                    pts: list[float] = [v for pair in pts_xy for v in pair]
+                    c.create_line(
+                        *cast(Any, pts), fill=col, width=max(1, int(round(1.6 * self.app.S)))
+                    )
+                    c.create_oval(
+                        pts[-2] - s(2),
+                        pts[-1] - s(2),
+                        pts[-2] + s(2),
+                        pts[-1] + s(2),
+                        fill=col,
+                        outline="",
+                    )
         self._plot = {
             "x1": pad,
             "x2": x2,
@@ -1406,7 +1428,7 @@ class DetailPanel:
             text=label,
             anchor="e",
             fill=_swm().ACCENT if self.mode == "candle" else _swm().MUTED,
-            font=("Segoe UI", 7, "bold"),
+            font=ui_kit.ui_font(7, "bold"),
             tags=("modebtn",),
         )
 
@@ -1510,7 +1532,7 @@ class DetailPanel:
                 text="%.2f" % val,
                 anchor="e",
                 fill=_swm().DIM,
-                font=("Segoe UI", 6),
+                font=ui_kit.ui_font(6),
             )
 
     def render(self) -> None:
@@ -1528,6 +1550,7 @@ class DetailPanel:
             pad = s(16)
             x2 = W - pad
         c.delete("all")
+        self._overlay_photos.clear()
         self._hov_items.clear()
         self._hov_mode = ""
         if getattr(self, "_native_dwm", False):
@@ -1582,7 +1605,7 @@ class DetailPanel:
             text=self.symbol,
             anchor="w",
             fill=_swm().FG,
-            font=("Segoe UI", 11, "bold"),
+            font=ui_kit.ui_font(11, "bold"),
         )
         if has_news and not show_news:
             c.create_text(
@@ -1591,7 +1614,7 @@ class DetailPanel:
                 text="HABER",
                 anchor="e",
                 fill=_swm().ACCENT,
-                font=("Segoe UI", 7, "bold"),
+                font=ui_kit.ui_font(7, "bold"),
                 tags=("newsopen",),
             )
         c.create_text(
@@ -1600,14 +1623,14 @@ class DetailPanel:
             text="✕",
             anchor="ne",
             fill=_swm().DIM,
-            font=("Segoe UI", 9),
+            font=ui_kit.ui_font(9),
             tags=("dclose",),
         )
         name = info.get("name") or "—"
         if len(name) > 42:
             name = name[:41] + "…"
         c.create_text(
-            pad, s(39), text=name, anchor="w", fill=_swm().MUTED, font=("Segoe UI", 7)
+            pad, s(39), text=name, anchor="w", fill=_swm().MUTED, font=ui_kit.ui_font(7)
         )
 
         c.create_text(
@@ -1631,7 +1654,7 @@ class DetailPanel:
                 py1 + ph / 2.0,
                 text=pct_txt,
                 fill=col,
-                font=("Segoe UI", 8, "bold"),
+                font=ui_kit.ui_font(8, "bold"),
             )
         change = info.get("change_abs")
         if use_ext and pct is not None:
@@ -1648,7 +1671,7 @@ class DetailPanel:
                 text=line,
                 anchor="w",
                 fill=_swm().MUTED,
-                font=("Segoe UI", 7),
+                font=ui_kit.ui_font(7),
             )
 
         self._draw_tabs(pad, s(108), s(128))
@@ -1693,7 +1716,7 @@ class DetailPanel:
             text=left_lbl,
             anchor="w",
             fill=_swm().DIM,
-            font=("Segoe UI", 6),
+            font=ui_kit.ui_font(6),
             tags=("axislbl",),
         )
         c.create_text(
@@ -1702,7 +1725,7 @@ class DetailPanel:
             text=right_lbl,
             anchor="e",
             fill=_swm().DIM,
-            font=("Segoe UI", 6),
+            font=ui_kit.ui_font(6),
             tags=("axislbl",),
         )
 
@@ -1710,10 +1733,10 @@ class DetailPanel:
 
         def pair(y: float, label: str, value: Any, vcol: Any=_swm().FG) -> None:
             c.create_text(
-                pad, y, text=label, anchor="w", fill=_swm().MUTED, font=("Segoe UI", 8)
+                pad, y, text=label, anchor="w", fill=_swm().MUTED, font=ui_kit.ui_font(8)
             )
             c.create_text(
-                x2, y, text=value, anchor="e", fill=vcol, font=("Segoe UI", 8, "bold")
+                x2, y, text=value, anchor="e", fill=vcol, font=ui_kit.ui_font(8, "bold")
             )
 
         day_lo, day_hi = info.get("day_low"), info.get("day_high")
@@ -1789,7 +1812,7 @@ class DetailPanel:
             text=meta_txt or "—",
             anchor="w",
             fill=_swm().DIM,
-            font=("Segoe UI", 7),
+            font=ui_kit.ui_font(7),
         )
         when = info.get("quote_ts")
         if when:
@@ -1810,7 +1833,7 @@ class DetailPanel:
             text=right_txt,
             anchor="e",
             fill=_swm().DIM,
-            font=("Segoe UI", 7),
+            font=ui_kit.ui_font(7),
         )
         self._tech_strip(pad, x2, s(399) + ody, info, price)
         view = list(getattr(self.app, "_view_symbols", None) or [])
@@ -1830,7 +1853,7 @@ class DetailPanel:
                 text=ctxt,
                 anchor="w",
                 fill=_swm().ACCENT,
-                font=("Segoe UI", 7, "bold"),
+                font=ui_kit.ui_font(7, "bold"),
                 tags=("corr_open",),
             )
         if show_news:

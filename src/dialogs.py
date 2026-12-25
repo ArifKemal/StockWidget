@@ -15,6 +15,7 @@ import time
 import tkinter as tk
 from functools import partial
 from typing import Any
+import ui_kit
 
 from config_store import (
     MAX_SYMBOLS,
@@ -90,7 +91,7 @@ def open_symbol_editor(self) -> tk.Toplevel:
         fg=_swm().FG,
         insertbackground=_swm().FG,
         relief="flat",
-        font=("Segoe UI", 10),
+        font=ui_kit.ui_font(10),
         highlightthickness=1,
         highlightbackground=_swm().ENTRY_BORDER,
         highlightcolor=_swm().ACCENT,
@@ -133,7 +134,7 @@ def open_symbol_editor(self) -> tk.Toplevel:
                 bd=0,
                 activebackground=_swm().RED_DIM,
                 activeforeground=_swm().RED,
-                font=("Segoe UI", 9),
+                font=ui_kit.ui_font(9),
                 cursor="hand2",
                 command=partial(do_remove, sym),
             )
@@ -267,7 +268,7 @@ def open_symbol_editor(self) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().ACCENT_HOVER,
         activeforeground="#ffffff",
-        font=("Segoe UI", 9, "bold"),
+        font=ui_kit.ui_font(9, "bold"),
         cursor="hand2",
         command=do_add,
     )
@@ -280,7 +281,7 @@ def open_symbol_editor(self) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().BTN_HOVER,
         activeforeground=_swm().FG,
-        font=("Segoe UI", 9),
+        font=ui_kit.ui_font(9),
         cursor="hand2",
         command=dlg.destroy,
     ).pack(fill="x", padx=s(14), pady=(s(6), s(14)), ipady=s(3))
@@ -364,7 +365,7 @@ def open_group_editor(self) -> tk.Toplevel:
             fg=_swm().FG,
             insertbackground=_swm().FG,
             relief="flat",
-            font=("Segoe UI", 9),
+            font=ui_kit.ui_font(9),
             highlightthickness=1,
             highlightbackground=_swm().ENTRY_BORDER,
             highlightcolor=_swm().ACCENT,
@@ -407,7 +408,7 @@ def open_group_editor(self) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().ACCENT_HOVER,
         activeforeground="#ffffff",
-        font=("Segoe UI", 9, "bold"),
+        font=ui_kit.ui_font(9, "bold"),
         cursor="hand2",
         command=save,
     ).pack(side="right", ipadx=s(22), ipady=s(4))
@@ -419,7 +420,7 @@ def open_group_editor(self) -> tk.Toplevel:
         bd=0,
         activebackground=_swm().BTN_HOVER,
         activeforeground=_swm().FG,
-        font=("Segoe UI", 9),
+        font=ui_kit.ui_font(9),
         cursor="hand2",
         command=dlg.destroy,
     ).pack(side="right", padx=(0, s(6)), ipadx=s(14), ipady=s(4))
@@ -508,7 +509,7 @@ def save_watchlist_dialog(self) -> None:
         bd=0,
         activebackground=_swm().ACCENT_HOVER,
         activeforeground="#ffffff",
-        font=("Segoe UI", 9, "bold"),
+        font=ui_kit.ui_font(9, "bold"),
         cursor="hand2",
         command=save,
     ).pack(pady=s(10), ipadx=s(20), ipady=s(3))

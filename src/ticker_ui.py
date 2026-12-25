@@ -5,6 +5,7 @@
 modülünden çağırır.
 """
 from __future__ import annotations
+import ui_kit
 
 import sys
 import threading
@@ -60,7 +61,7 @@ def _draw_macro_strip(self: Any, y: float) -> None:
             text="%s %s" % (label, val_txt),
             anchor="center",
             fill=col if val_txt != "—" else t.dim,
-            font=("Segoe UI", 7, "bold"),
+            font=ui_kit.ui_font(7, "bold"),
             tags=("macro_strip",),
         )
 
@@ -150,7 +151,7 @@ def _draw_heatmap_strip(self: Any, y: float) -> None:
             y1 + cell_h / 2.0,
             text=label,
             fill=t.fg,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold"),
             tags=(tag,),
         )
 
@@ -246,7 +247,7 @@ def _build_ticker_ui(self: Any) -> None:
         text="✕",
         anchor="center",
         fill=t.dim,
-        font=("Segoe UI", 8),
+        font=ui_kit.ui_font(8),
         tags=("close_btn",),
     )
     dot_x = W - self.s(34)

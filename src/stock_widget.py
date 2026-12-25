@@ -21,6 +21,7 @@ from tkinter import filedialog, messagebox
 from logging.handlers import RotatingFileHandler
 from functools import partial
 from typing import Any, Literal
+import ui_kit
 
 import requests
 
@@ -998,12 +999,13 @@ class StockWidget:
 
     def _setup_fonts(self) -> None:
         boost = 2 if self.cfg.get("accessibility_large") else 0
-        self.f_title = ("Segoe UI", 7 + boost, "bold")
-        self.f_sym = ("Segoe UI", 10 + boost, "bold")
-        self.f_price = (self.mono, 11 + boost, "bold")
-        self.f_pct = ("Segoe UI", 8 + boost, "bold")
-        self.f_foot = ("Segoe UI", 7 + boost)
-        self.f_name = ("Segoe UI", 6 + boost)
+        ui_kit.sync_fonts(mono=self.mono, boost=boost)
+        self.f_title = ui_kit.font_role("caption_b")
+        self.f_sym = ui_kit.font_role("subhead")
+        self.f_price = ui_kit.font_role("mono_price")
+        self.f_pct = ui_kit.font_role("body_b")
+        self.f_foot = ui_kit.font_role("caption")
+        self.f_name = ui_kit.font_role("micro")
         self.font_pct = tkfont.Font(root=self.root, family="Segoe UI",
                                     size=8 + boost, weight="bold")
         self.font_name = tkfont.Font(root=self.root, family="Segoe UI",
@@ -1493,11 +1495,11 @@ class StockWidget:
                          w - self.PAD + self.s(4), y + self.s(18),
                          self.s(9), fill=RAISED, tags=("pf",))
         c.create_text(self.PAD, mid, text="Portföy", anchor="w", fill=MUTED,
-                      font=("Segoe UI", 7), tags=("pf",))
+                      font=ui_kit.ui_font(7), tags=("pf",))
         ok, val, cost, day, cur, mixed = self._portfolio_stats()
         if not ok:
             c.create_text(w - self.PAD, mid, text="adet gir", anchor="e",
-                          fill=DIM, font=("Segoe UI", 7), tags=("pf",))
+                          fill=DIM, font=ui_kit.ui_font(7), tags=("pf",))
             return
         hidden = bool(self.cfg.get("hide_portfolio_amount"))
         if mixed:
@@ -1525,7 +1527,7 @@ class StockWidget:
         self._round_rect(px1, py1, px2, py1 + ph, ph // 2, fill=bg,
                          tags=("pf",))
         c.create_text((px1 + px2) / 2.0, mid, text=pct_txt, fill=col,
-                      font=("Segoe UI", 7, "bold"), tags=("pf",))
+                      font=ui_kit.ui_font(7, "bold"), tags=("pf",))
         if hidden:
             label = "•••• / ••••" if self.cfg.get("portfolio_show_cost") else "••••"
             font = (self.mono, 8, "bold")
@@ -1654,16 +1656,16 @@ class StockWidget:
                       anchor="w", fill=MUTED, font=self.f_title)
         self.close_id = c.create_text(W - self.PAD - self.s(3), self.s(16),
                                       text="✕", anchor="center", fill=DIM,
-                                      font=("Segoe UI", 9),
+                                      font=ui_kit.ui_font(9),
                                       tags=("close_btn",))
         self.refresh_id = c.create_text(W - self.PAD - self.s(21), self.s(16),
                                         text="⟳", anchor="center", fill=MUTED,
-                                        font=("Segoe UI Symbol", 11),
+                                        font=ui_kit.ui_font(11, family="Segoe UI Symbol"),
                                         tags=("refresh_btn",))
         self.privacy_id = c.create_text(
             W - self.PAD - self.s(39), self.s(16),
             text="◌" if self.cfg.get("hide_portfolio_amount") else "◉",
-            anchor="center", fill=MUTED, font=("Segoe UI Symbol", 9),
+            anchor="center", fill=MUTED, font=ui_kit.ui_font(9, family="Segoe UI Symbol"),
             tags=("privacy_btn",))
         time_x = W - self.PAD - self.s(53)
         dot_x = time_x - self.s(30)
@@ -1673,7 +1675,7 @@ class StockWidget:
                                     tags=("market_dot",))
         self.phase_id = c.create_text(dot_x - self.s(5), self.s(17), text="",
                                       anchor="e", fill=AMBER,
-                                      font=("Segoe UI", 6, "bold"))
+                                      font=ui_kit.ui_font(6, "bold"))
         self.time_id = c.create_text(time_x, self.s(17), text="--:--",
                                      anchor="e", fill=MUTED,
                                      font=self.f_foot)
@@ -1787,7 +1789,7 @@ class StockWidget:
                            fill=scol, outline="", tags=tags)
         if group:
             c.create_text(self.PAD + self.s(62), y + self.ro(9), text=group[:8],
-                          anchor="w", fill=scol, font=("Segoe UI", 6, "bold"),
+                          anchor="w", fill=scol, font=ui_kit.ui_font(6, "bold"),
                           tags=tags)
         up = pct >= 0
         col = GREEN if up else RED
@@ -1829,7 +1831,7 @@ class StockWidget:
         # Aktif alarm: renkten bağımsız küçük elmas işareti
         if alarm_flags:
             c.create_text(self.PAD + self.s(64), y + self.ro(12), text="◆",
-                          fill=AMBER, font=("Segoe UI", 6),
+                          fill=AMBER, font=ui_kit.ui_font(6),
                           tags=tags)
         # şirket adı ve (varsa) pozisyon K/Z yüzdesi
         name = info.get("name") or ""
@@ -1878,7 +1880,7 @@ class StockWidget:
             if ratio is not None and ratio >= 2.0:
                 c.create_text(sx1 + sw + self.s(3), sy1 + self.ro(2),
                               text="H", anchor="nw", fill=AMBER,
-                              font=("Segoe UI", 6, "bold"), tags=tags)
+                              font=ui_kit.ui_font(6, "bold"), tags=tags)
         # sparkline (PIL ile anti-aliased; aynı seri için PhotoImage önbelleği)
         if len(spark) > 1:
             sx1, sy1 = self.PAD, y + self.ro(25)
@@ -1930,7 +1932,7 @@ class StockWidget:
             tip.configure(bg=MENU_BG, highlightthickness=1,
                           highlightbackground=DIVIDER)
             tk.Label(tip, text=text, bg=MENU_BG, fg=FG,
-                     font=("Segoe UI", 8), justify="left").pack(
+                     font=ui_kit.ui_font(8), justify="left").pack(
                 padx=self.s(8), pady=self.s(5))
             tip.update_idletasks()
             x = self.root.winfo_rootx() + self.W - tip.winfo_reqwidth() - self.s(8)
@@ -2961,7 +2963,7 @@ class StockWidget:
                 text="↑ v%s" % ver,
                 anchor="center",
                 fill=ACCENT,
-                font=("Segoe UI", 7, "bold"),
+                font=ui_kit.ui_font(7, "bold"),
                 tags=("upd_badge",),
             )
         except tk.TclError:

@@ -8,6 +8,7 @@ import sys
 import tkinter as tk
 from functools import partial
 from typing import Any, Callable
+import ui_kit
 
 
 def _swm() -> Any:
@@ -48,21 +49,21 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
         text="KOMUT PALETİ",
         bg=_swm().CARD,
         fg=_swm().ACCENT,
-        font=("Segoe UI", 7, "bold"),
+        font=ui_kit.ui_font(7, "bold"),
     ).pack(side="left")
     tk.Label(
         hdr,
         text="↑↓ · Enter · Esc",
         bg=_swm().CARD,
         fg=_swm().DIM,
-        font=("Segoe UI", 7),
+        font=ui_kit.ui_font(7),
     ).pack(side="right")
 
     entry = _swm().modern_entry(
         dlg,
         bg=_swm().RAISED,
         fg=_swm().FG,
-        font=("Segoe UI", 10),
+        font=ui_kit.ui_font(10),
         insertbackground=_swm().FG,
     )
     entry.pack(fill="x", padx=s(10), pady=(s(2), s(6)), ipady=s(5))
@@ -147,7 +148,7 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
             row = tk.Frame(rows_frame, bg=rowbg)
             row.pack(fill="x", pady=1)
             tk.Label(
-                row, text=label, bg=rowbg, fg=rowfg, font=("Segoe UI", 9), anchor="w"
+                row, text=label, bg=rowbg, fg=rowfg, font=ui_kit.ui_font(9), anchor="w"
             ).pack(side="left", padx=s(8), pady=s(4))
 
             def _press(_e: tk.Event, it: Any = item) -> None:

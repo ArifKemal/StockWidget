@@ -5,6 +5,7 @@ PIL dikey gradient dolgu, opsiyonel maliyet çizgisi ve canlı crosshair okuma.
 """
 
 from __future__ import annotations
+import ui_kit
 
 import sys
 import tkinter as tk
@@ -13,9 +14,10 @@ from typing import Any
 
 from config_store import history_change, history_series
 from formatting import fmt_money
+import rendering
 
 try:
-    from PIL import Image, ImageDraw, ImageTk
+    from PIL import ImageTk
 
     _PIL_OK = True
 except Exception:
@@ -29,37 +31,31 @@ def _swm() -> Any:
     return mod
 
 
-def _render_area_gradient(
+def _render_portfolio_curve(
     w: int,
     h: int,
     pts: list[tuple[float, float]],
     base_y: float,
     line_hex: str,
     bg_hex: str,
+    fill: bool,
+    line_width: float,
+    dot_radius: float,
 ) -> Any:
-    """Eğri altında dikey yumuşak gradient alan görüntüsü (PIL yoksa None)."""
+    """4x anti-aliased portföy eğrisi (+ opsiyonel gradient dolgu ve bitiş noktası)."""
     if not _PIL_OK or w < 8 or h < 8 or len(pts) < 2:
         return None
-    lr, lg, lb = _swm()._hex_rgb(line_hex)
-    br, bg, bb = _swm()._hex_rgb(bg_hex)
-    img = Image.new("RGBA", (w, h), (br, bg, bb, 0))
-    mask = Image.new("L", (w, h), 0)
-    poly = [(int(round(x)), int(round(y))) for x, y in pts]
-    poly.append((int(round(pts[-1][0])), int(round(base_y))))
-    poly.append((int(round(pts[0][0])), int(round(base_y))))
-    ImageDraw.Draw(mask).polygon(poly, fill=255)
-    min_y = max(0, int(min(y for _x, y in pts)))
-    max_y = max(min_y + 1, min(h, int(round(base_y))))
-    span = float(max_y - min_y)
-    grad = Image.new("RGBA", (1, h), (0, 0, 0, 0))
-    px = grad.load()
-    if px is not None:
-        for y in range(min_y, max_y):
-            t = 1.0 - (y - min_y) / span
-            alpha = int(round(12 + 78 * (t ** 1.4)))
-            px[0, y] = (lr, lg, lb, alpha)
-    grad = grad.resize((w, h))
-    img.paste(grad, (0, 0), mask)
+    img = rendering.render_area_curve(
+        w,
+        h,
+        pts,
+        base_y,
+        line_hex,
+        bg_hex,
+        fill=fill,
+        line_width=line_width,
+        dot_radius=dot_radius,
+    )
     return ImageTk.PhotoImage(img)
 
 
@@ -75,7 +71,7 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
             text="Portföy geçmişi 2. günden itibaren grafik olarak görünür.",
             bg=_swm().RAISED,
             fg=_swm().DIM,
-            font=("Segoe UI", 7),
+            font=ui_kit.ui_font(7),
             anchor="w",
         ).pack(fill="x", padx=s(10), pady=s(6))
         dlg._hist_empty = True  # type: ignore[attr-defined]
@@ -95,7 +91,7 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
         text="PORTFÖY GEÇMİŞİ",
         bg=_swm().RAISED,
         fg=_swm().DIM,
-        font=("Segoe UI", 7, "bold"),
+        font=ui_kit.ui_font(7, "bold"),
         anchor="w",
     )
     hist_title.pack(side="left", fill="x", expand=True)
@@ -145,25 +141,27 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
         return total if total > 0 else None
 
     def _paint_hist_controls() -> None:
+        acc_fg = ui_kit.contrast_fg(_swm().ACCENT)
+        amb_fg = ui_kit.contrast_fg(_swm().AMBER)
         for k, b in range_btns.items():
             act = range_var.get() == k
             b.configure(
                 bg=_swm().ACCENT if act else _swm().BTN,
-                fg="#ffffff" if act else _swm().MUTED,
+                fg=acc_fg if act else _swm().MUTED,
             )
         for k, b in mode_btns.items():
             act = mode_var.get() == k
             b.configure(
                 bg=_swm().ACCENT if act else _swm().BTN,
-                fg="#ffffff" if act else _swm().MUTED,
+                fg=acc_fg if act else _swm().MUTED,
             )
         fill_btn.configure(
             bg=_swm().ACCENT if fill_var.get() else _swm().BTN,
-            fg="#ffffff" if fill_var.get() else _swm().MUTED,
+            fg=acc_fg if fill_var.get() else _swm().MUTED,
         )
         cost_btn.configure(
             bg=_swm().AMBER if cost_var.get() else _swm().BTN,
-            fg="#111111" if cost_var.get() else _swm().MUTED,
+            fg=amb_fg if cost_var.get() else _swm().MUTED,
         )
 
     def _save_hist_prefs() -> None:
@@ -203,7 +201,7 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
             text=rlbl,
             bg=_swm().BTN,
             fg=_swm().MUTED,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold"),
             padx=s(5),
             pady=s(1),
             command=partial(_pick_range, rk),
@@ -216,7 +214,7 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
         text="Maliyet",
         bg=_swm().BTN,
         fg=_swm().MUTED,
-        font=("Segoe UI", 6, "bold"),
+        font=ui_kit.ui_font(6, "bold"),
         padx=s(6),
         pady=s(1),
         command=_toggle_cost,
@@ -228,7 +226,7 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
         text="Dolgu",
         bg=_swm().BTN,
         fg=_swm().MUTED,
-        font=("Segoe UI", 6, "bold"),
+        font=ui_kit.ui_font(6, "bold"),
         padx=s(6),
         pady=s(1),
         command=_toggle_fill,
@@ -241,7 +239,7 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
             text=mlbl,
             bg=_swm().BTN,
             fg=_swm().MUTED,
-            font=("Segoe UI", 6, "bold"),
+            font=ui_kit.ui_font(6, "bold"),
             padx=s(6),
             pady=s(1),
             command=partial(_pick_mode, mk),
@@ -291,14 +289,12 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
         hist_title.config(text=default_title, fg=_swm().DIM)
         hist_chg.config(text=chg_txt, fg=line_col)
 
-        pad_l = s(4)
-        pad_r = s(58)
-        pad_t = s(10)
-        pad_b = s(18)
-        x1 = pad_l
-        x2 = max(x1 + s(40), hw - pad_r)
-        y1 = pad_t
-        y2 = hh - pad_b
+        def fmt_axis(v: float) -> str:
+            if is_pct:
+                return "%+.1f%%" % v
+            if hidden_amt:
+                return "•••"
+            return fmt_money(v, cur)
 
         lo, hi = min(plot_vals), max(plot_vals)
         cost_val = _cost_basis_for_cur() if (cost_var.get() and not is_pct) else None
@@ -311,15 +307,19 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
             hi += pad_v
         rng = hi - lo
 
+        axis_labels = [fmt_axis(hi), fmt_axis((lo + hi) / 2.0), fmt_axis(lo)]
+        max_lbl_len = max(len(lbl) for lbl in axis_labels)
+        pad_l = s(4)
+        pad_r = max(s(58), s(max_lbl_len * 6 + 10))
+        pad_t = s(10)
+        pad_b = s(18)
+        x1 = pad_l
+        x2 = max(x1 + s(40), hw - pad_r)
+        y1 = pad_t
+        y2 = hh - pad_b
+
         def val_y(v: float) -> float:
             return y2 - (v - lo) / rng * (y2 - y1)
-
-        def fmt_axis(v: float) -> str:
-            if is_pct:
-                return "%+.1f%%" % v
-            if hidden_amt:
-                return "•••"
-            return fmt_money(v, cur)
 
         for frac, gv in ((0.0, hi), (0.5, (lo + hi) / 2.0), (1.0, lo)):
             gy = y1 + frac * (y2 - y1)
@@ -348,7 +348,7 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
                 text="maliyet" if hidden_amt else "maliyet %s" % fmt_money(cost_val, cur),
                 anchor="w",
                 fill=_swm().AMBER,
-                font=("Segoe UI", 6, "bold"),
+                font=ui_kit.ui_font(6, "bold"),
             )
 
         plot_xy: list[tuple[float, float]] = []
@@ -362,29 +362,36 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
         hist_state["plot_xy"] = plot_xy
         hist_state["bounds"] = (x1, x2, y1, y2)
 
-        if fill_var.get():
-            photo = _render_area_gradient(
-                int(hw), int(hh), plot_xy, y2, line_col, _swm().RAISED
+        photo = _render_portfolio_curve(
+            int(hw),
+            int(hh),
+            plot_xy,
+            y2,
+            line_col,
+            _swm().RAISED,
+            fill=bool(fill_var.get()),
+            line_width=max(1.2, 1.8 * app.S),
+            dot_radius=float(s(2.5)),
+        )
+        hist_state["photo"] = photo
+        if photo is not None:
+            hc.create_image(0, 0, image=photo, anchor="nw")
+        else:
+            hc.create_line(
+                *flat_pts,
+                fill=line_col,
+                width=max(1, int(round(1.8 * app.S))),
+                smooth=False,
             )
-            hist_state["photo"] = photo
-            if photo is not None:
-                hc.create_image(0, 0, image=photo, anchor="nw")
-
-        hc.create_line(
-            *flat_pts,
-            fill=line_col,
-            width=max(1, int(round(1.8 * app.S))),
-            smooth=False,
-        )
-        hc.create_oval(
-            flat_pts[-2] - s(2.5),
-            flat_pts[-1] - s(2.5),
-            flat_pts[-2] + s(2.5),
-            flat_pts[-1] + s(2.5),
-            fill=line_col,
-            outline=_swm().RAISED,
-            width=1,
-        )
+            hc.create_oval(
+                flat_pts[-2] - s(2.5),
+                flat_pts[-1] - s(2.5),
+                flat_pts[-2] + s(2.5),
+                flat_pts[-1] + s(2.5),
+                fill=line_col,
+                outline=_swm().RAISED,
+                width=1,
+            )
 
         hc.create_text(
             x1, hh - s(4), text=days[0], anchor="sw", fill=_swm().DIM, font=(app.mono, 6)

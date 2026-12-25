@@ -11,6 +11,7 @@ import math
 import sys
 import tkinter as tk
 from typing import Any
+import ui_kit
 
 from config_store import clean_cash, clean_cashflow_entries, clean_currency, clean_symbol
 from formatting import fmt_money
@@ -74,10 +75,10 @@ def open_portfolio_cashflow_editor(self) -> tk.Toplevel:
             parent, text=text, bg=_swm().BTN, fg=_swm().FG, bd=0,
             activebackground=_swm().BTN_HOVER,
             activeforeground=_swm().RED if danger else _swm().FG,
-            font=("Segoe UI", 8), cursor="hand2", command=command)
+            font=ui_kit.ui_font(8), cursor="hand2", command=command)
 
     totals_lbl = tk.Label(dlg, text="", bg=_swm().RAISED, fg=_swm().MUTED,
-                          font=("Segoe UI", 8), anchor="w", justify="left",
+                          font=ui_kit.ui_font(8), anchor="w", justify="left",
                           padx=s(10), pady=s(7))
     totals_lbl.pack(fill="x", padx=s(18), pady=(0, s(8)))
 
@@ -95,7 +96,7 @@ def open_portfolio_cashflow_editor(self) -> tk.Toplevel:
                          highlightbackground=_swm().DIVIDER)
     cash_card.pack(fill="x", padx=s(18), pady=(0, s(8)))
     tk.Label(cash_card, text="NAKİT", bg=_swm().RAISED, fg=_swm().DIM,
-             font=("Segoe UI", 6, "bold")).pack(anchor="w", padx=s(10), pady=(s(7), s(3)))
+             font=ui_kit.ui_font(6, "bold")).pack(anchor="w", padx=s(10), pady=(s(7), s(3)))
     cash_host = tk.Frame(cash_card, bg=_swm().RAISED)
     cash_host.pack(fill="x", padx=s(8))
     cash_rows: list[dict[str, Any]] = []
@@ -136,13 +137,13 @@ def open_portfolio_cashflow_editor(self) -> tk.Toplevel:
                     highlightbackground=_swm().DIVIDER)
     form.pack(fill="x", padx=s(18), pady=(0, s(8)))
     tk.Label(form, text="TEMETTÜ / REALİZE K-Z EKLE", bg=_swm().RAISED,
-             fg=_swm().DIM, font=("Segoe UI", 6, "bold")).grid(
+             fg=_swm().DIM, font=ui_kit.ui_font(6, "bold")).grid(
         row=0, column=0, columnspan=7, sticky="w", padx=s(10), pady=(s(7), s(4)))
     type_var = tk.StringVar(value="dividend")
     for col, (text, value) in enumerate((("Temettü", "dividend"), ("Realize K/Z", "realized"))):
         tk.Radiobutton(form, text=text, variable=type_var, value=value,
                        bg=_swm().RAISED, fg=_swm().FG, selectcolor=_swm().CARD,
-                       activebackground=_swm().RAISED, font=("Segoe UI", 8), bd=0,
+                       activebackground=_swm().RAISED, font=ui_kit.ui_font(8), bd=0,
                        highlightthickness=0).grid(row=1, column=col, sticky="w", padx=(s(10) if col == 0 else s(4), 0))
     date_e = entry(form, 10)
     date_e.insert(0, datetime.date.today().isoformat())
@@ -182,13 +183,13 @@ def open_portfolio_cashflow_editor(self) -> tk.Toplevel:
                           highlightbackground=_swm().DIVIDER)
     list_frame.pack(fill="x", padx=s(18), pady=(0, s(8)))
     tk.Label(list_frame, text="HAREKETLER", bg=_swm().RAISED, fg=_swm().DIM,
-             font=("Segoe UI", 6, "bold")).pack(anchor="w", padx=s(10), pady=(s(7), s(2)))
+             font=ui_kit.ui_font(6, "bold")).pack(anchor="w", padx=s(10), pady=(s(7), s(2)))
     lb_holder = tk.Frame(list_frame, bg=_swm().RAISED)
     lb_holder.pack(fill="x", padx=s(8), pady=(0, s(8)))
     flow_list = tk.Listbox(lb_holder, height=7, bg=_swm().CARD, fg=_swm().FG,
                            selectbackground=_swm().ACCENT, selectforeground="#ffffff",
                            highlightthickness=1, highlightbackground=_swm().ENTRY_BORDER,
-                           bd=0, font=("Segoe UI", 8), activestyle="none")
+                           bd=0, font=ui_kit.ui_font(8), activestyle="none")
     flow_vs = _swm().modern_scrollbar(lb_holder, orient="vertical", command=flow_list.yview,
                                       width=s(8), bg=_swm().RAISED, troughcolor=_swm().RAISED,
                                       bd=0, relief="flat", activebackground=_swm().BTN,
@@ -254,7 +255,7 @@ def open_portfolio_cashflow_editor(self) -> tk.Toplevel:
 
     _swm().modern_button(form, text="Ekle", bg=_swm().ACCENT, fg="#ffffff", bd=0,
                          activebackground=_swm().ACCENT_HOVER, activeforeground="#ffffff",
-                         font=("Segoe UI", 8, "bold"), cursor="hand2", command=add_flow).grid(
+                         font=ui_kit.ui_font(8, "bold"), cursor="hand2", command=add_flow).grid(
         row=2, column=5, sticky="e", padx=(s(4), s(8)), ipadx=s(10), ipady=s(3))
     small("Seçili hareketi sil", delete_selected, list_frame, True).pack(
         anchor="e", padx=s(8), pady=(0, s(7)), ipadx=s(8), ipady=s(3))
@@ -294,11 +295,11 @@ def open_portfolio_cashflow_editor(self) -> tk.Toplevel:
     footer.pack(fill="x", padx=s(18), pady=(s(4), s(14)))
     _swm().modern_button(footer, text="Kapat", bg=_swm().BTN, fg=_swm().FG, bd=0,
                          activebackground=_swm().BTN_HOVER, activeforeground=_swm().FG,
-                         font=("Segoe UI", 9), cursor="hand2", command=dlg.destroy).pack(
+                         font=ui_kit.ui_font(9), cursor="hand2", command=dlg.destroy).pack(
         side="right", ipadx=s(16), ipady=s(5))
     _swm().modern_button(footer, text="Kaydet", bg=_swm().ACCENT, fg="#ffffff", bd=0,
                          activebackground=_swm().ACCENT_HOVER, activeforeground="#ffffff",
-                         font=("Segoe UI", 9, "bold"), cursor="hand2", command=save).pack(
+                         font=ui_kit.ui_font(9, "bold"), cursor="hand2", command=save).pack(
         side="right", padx=(0, s(6)), ipadx=s(24), ipady=s(5))
     dlg.bind("<Escape>", lambda ev: dlg.destroy())
     dlg.bind("<Destroy>", lambda ev: setattr(self, "_cashflow_dlg", None)
