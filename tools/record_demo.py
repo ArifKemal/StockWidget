@@ -230,21 +230,21 @@ def main():
         captured.append((img, int(duration_ms), bg_color))
 
     # ── 1. Compact watchlist card + Ctrl+K Command Palette ──
-    snap(750)
+    snap(520)
 
     app.toggle_command_palette()
     pump(app.root, 0.12, 4)
     dlg = getattr(app, "_palette_dlg", None)
-    snap(320, (dlg,))
+    snap(220, (dlg,))
 
     entry = find_entry(dlg) if dlg is not None else None
     for ch in ("n", "v", "d", "a"):
         if entry is not None:
             entry.insert("end", ch)
             entry.event_generate("<KeyRelease>")
-        pump(app.root, 0.08, 3)
-        snap(150, (dlg,))
-    snap(420, (dlg,))
+        pump(app.root, 0.06, 2)
+        snap(85, (dlg,))
+    snap(280, (dlg,))
 
     if entry is not None:
         entry.event_generate("<KeyPress>", keysym="Return")
@@ -274,7 +274,7 @@ def main():
     pump(app.root, 0.25, 6)
 
     # ── 2. Detail panel: 1D VWAP → 1M → 1Y → Candlesticks + Crosshair sweep ──
-    snap(1450, (panel.win,))
+    snap(950, (panel.win,))
 
     panel.set_tf("1A")
     wait_until(
@@ -282,8 +282,8 @@ def main():
         lambda: "1A" in panel.series and panel.loading is None,
         timeout=3.0,
     )
-    pump(app.root, 0.26, 6)
-    snap(850, (panel.win,))
+    pump(app.root, 0.24, 6)
+    snap(500, (panel.win,))
 
     panel.set_tf("1Y")
     wait_until(
@@ -291,23 +291,24 @@ def main():
         lambda: "1Y" in panel.series and panel.loading is None,
         timeout=3.0,
     )
-    pump(app.root, 0.26, 6)
-    snap(700, (panel.win,))
+    pump(app.root, 0.24, 6)
+    snap(440, (panel.win,))
 
     panel.toggle_mode()
-    pump(app.root, 0.15, 4)
-    snap(650, (panel.win,))
+    pump(app.root, 0.14, 4)
+    snap(420, (panel.win,))
 
     plot = panel._plot
     if plot and plot.get("n", 0) > 4:
         n_pts = plot["n"]
-        fracs = [0.16, 0.24, 0.32, 0.40, 0.48, 0.56, 0.64, 0.72, 0.80]
+        steps_n = 14
+        fracs = [0.14 + (0.70 * i / float(steps_n - 1)) for i in range(steps_n)]
         for i, frac in enumerate(fracs):
             idx = max(0, min(n_pts - 1, int(round(frac * (n_pts - 1)))))
             panel._hover_idx = idx
             panel._draw_hover(idx)
-            pump(app.root, 0.05, 2)
-            dur = 480 if i == len(fracs) - 1 else 130
+            pump(app.root, 0.04, 2)
+            dur = 300 if i == len(fracs) - 1 else 70
             snap(dur, (panel.win,))
         panel._clear_hover()
         pump(app.root, 0.08, 2)
@@ -325,23 +326,23 @@ def main():
             pf_dlg, modal_cx, modal_cy,
             union_x1 + 10, union_y1 + 4, union_x2 - 10, union_y2 - 4,
         )
-        pump(app.root, 0.18, 5)
-        snap(1900, (panel.win, pf_dlg))
+        pump(app.root, 0.16, 4)
+        snap(1150, (panel.win, pf_dlg))
         pf_dlg.destroy()
-        pump(app.root, 0.10, 3)
+        pump(app.root, 0.08, 2)
 
     # ── 4. Allocation Donut (4x supersampled PIL) ──
     alloc_dlg = app.open_portfolio_allocation()
-    pump(app.root, 0.20, 5)
+    pump(app.root, 0.18, 4)
     if alloc_dlg is not None and alloc_dlg.winfo_exists():
         place_centered(
             alloc_dlg, modal_cx, modal_cy,
             union_x1 + 10, union_y1 + 4, union_x2 - 10, union_y2 - 4,
         )
-        pump(app.root, 0.18, 5)
-        snap(1800, (panel.win, alloc_dlg))
+        pump(app.root, 0.16, 4)
+        snap(1050, (panel.win, alloc_dlg))
         alloc_dlg.destroy()
-        pump(app.root, 0.10, 3)
+        pump(app.root, 0.08, 2)
 
     # ── 5. SEC EDGAR 5-Second X-Ray (NVDA) ──
     xray_dlg = app.open_sec_xray("NVDA", parent=panel.win)
@@ -349,58 +350,58 @@ def main():
     if xray_dlg.winfo_exists():
         if hasattr(xray_dlg, "_xray_fill"):
             xray_dlg._xray_fill(shot.make_sec_xray("NVDA"))
-        pump(app.root, 0.16, 4)
+        pump(app.root, 0.14, 4)
         place_centered(
             xray_dlg, modal_cx, modal_cy,
             union_x1 + 10, union_y1 + 4, union_x2 - 10, union_y2 - 4,
         )
-        pump(app.root, 0.18, 5)
-        snap(2100, (panel.win, xray_dlg))
+        pump(app.root, 0.16, 4)
+        snap(1250, (panel.win, xray_dlg))
         xray_dlg.destroy()
-        pump(app.root, 0.10, 3)
+        pump(app.root, 0.08, 2)
 
     # ── 6. Settings (2-column Appearance / Data / Behavior panel) ──
     set_dlg = app.open_settings_editor()
-    pump(app.root, 0.18, 5)
+    pump(app.root, 0.16, 4)
     if set_dlg is not None and set_dlg.winfo_exists():
         compact_scrollable_dialog(set_dlg, max_canvas_h=440, min_canvas_h=200)
         place_centered(
             set_dlg, modal_cx, modal_cy,
             union_x1 + 10, union_y1 + 4, union_x2 - 10, union_y2 - 4,
         )
-        pump(app.root, 0.18, 5)
-        snap(1900, (panel.win, set_dlg))
+        pump(app.root, 0.16, 4)
+        snap(1150, (panel.win, set_dlg))
         set_dlg.destroy()
-        pump(app.root, 0.10, 3)
+        pump(app.root, 0.08, 2)
 
     # ── 7. Rapid all-themes finale → Night → seamless loop ──
     panel.toggle_mode()
-    pump(app.root, 0.14, 4)
+    pump(app.root, 0.12, 3)
     theme_tour = (
-        ("slate", 380, BACKDROP),
-        ("grafit", 380, BACKDROP),
-        ("acik", 480, "#2a303c"),
-        ("kontrast", 400, BACKDROP),
-        ("neon", 460, BACKDROP),
-        ("siber", 440, BACKDROP),
-        ("synth", 440, BACKDROP),
-        ("blade", 520, BACKDROP),
+        ("slate", 250, BACKDROP),
+        ("grafit", 250, BACKDROP),
+        ("acik", 300, "#2a303c"),
+        ("kontrast", 260, BACKDROP),
+        ("neon", 280, BACKDROP),
+        ("siber", 270, BACKDROP),
+        ("synth", 270, BACKDROP),
+        ("blade", 320, BACKDROP),
     )
     for t_key, t_ms, t_bg in theme_tour:
         app.set_theme(t_key)
         app.root.geometry("+%d+%d" % (WIDGET_X, WIDGET_Y))
-        pump(app.root, 0.22, 5)
+        pump(app.root, 0.20, 4)
         snap(t_ms, (panel.win,), bg_color=t_bg)
 
     app.set_theme("gece")
     app.root.geometry("+%d+%d" % (WIDGET_X, WIDGET_Y))
-    pump(app.root, 0.22, 5)
-    snap(480, (panel.win,))
+    pump(app.root, 0.20, 4)
+    snap(340, (panel.win,))
 
     panel.close()
     wait_until(app.root, lambda: getattr(app, "_detail", None) is None, timeout=2.0)
-    pump(app.root, 0.15, 4)
-    snap(380)
+    pump(app.root, 0.14, 4)
+    snap(280)
 
     # Clean up Tk
     try:
