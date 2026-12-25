@@ -100,6 +100,11 @@ _DIRECT: dict[str, str] = {
     "1G": "1D",
     "1H": "1W",
     "1A": "1M",
+    "7G": "7D",
+    "30G": "30D",
+    "90G": "90D",
+    "Pasta": "Donut",
+    "Çubuk": "Bar",
     "mum": "candles",
     "çizgi": "line",
     "veri yok": "no data",
@@ -583,6 +588,12 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^(.+) / ay$"), r"\1 / mo"),
     (re.compile(r"^(.+) · Bilanço: (.+) · SEC EDGAR$"),
      r"\1 · Filing: \2 · SEC EDGAR"),
+    (re.compile(r"^(.+) · (\d+) varlık$"), r"\1 · \2 assets"),
+    (re.compile(r"^PORTFÖY GEÇMİŞİ · (\d+)G \((\d+) kayıt\)$"),
+     r"PORTFOLIO HISTORY · \1D (\2 pts)"),
+    (re.compile(r"^PORTFÖY GEÇMİŞİ · TÜMÜ \((\d+) kayıt\)$"),
+     r"PORTFOLIO HISTORY · ALL (\1 pts)"),
+    (re.compile(r"^maliyet (.+)$"), r"cost \1"),
 ]
 
 

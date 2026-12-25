@@ -635,7 +635,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
     sm = ctypes.windll.user32.GetSystemMetrics
     sw_, sh_ = sm(0), sm(1)
     dlg.update_idletasks()
-    w, h = s(512), dlg.winfo_reqheight()
+    w, h = max(s(512), dlg.winfo_reqwidth()), dlg.winfo_reqheight()
     dlg.geometry("%dx%d+%d+%d" % (w, h, sw_ // 2 - w // 2, sh_ // 2 - h // 2))
     return dlg
 

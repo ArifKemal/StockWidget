@@ -2,6 +2,8 @@
 import math
 from typing import Any
 
+import i18n
+
 JsonDict = dict[str, Any]
 
 
@@ -96,10 +98,17 @@ def parse_fundamentals(payload: Any, symbol: str = "") -> JsonDict | None:
 
 
 def compact_number(value: float | None, currency: str = "") -> str:
-    """Piyasa değeri için kısa 1,2B/3,4Mr/5,6Tn gösterimi."""
+    """Piyasa değeri için kısa gösterim (TR: 3,4Mr, EN: $3.4B)."""
     if value is None:
         return "—"
     absval = abs(value)
+    if i18n.get_language() == "en":
+        sym = "$" if currency == "USD" else (currency + " " if currency else "")
+        sign = "-" if value < 0 else ""
+        for limit, suffix in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")):
+            if absval >= limit:
+                return "%s%s%.1f%s" % (sign, sym, absval / limit, suffix)
+        return "%s%s%.0f" % (sign, sym, absval)
     for limit, suffix in ((1e12, "Tn"), (1e9, "Mr"), (1e6, "Mn")):
         if absval >= limit:
             text = ("%.1f" % (value / limit)).replace(".", ",") + suffix
