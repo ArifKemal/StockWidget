@@ -105,6 +105,7 @@ _DIRECT: dict[str, str] = {
     "90G": "90D",
     "Pasta": "Donut",
     "Çubuk": "Bar",
+    "Oto": "Auto",
     "mum": "candles",
     "çizgi": "line",
     "veri yok": "no data",
@@ -594,6 +595,7 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^PORTFÖY GEÇMİŞİ · TÜMÜ \((\d+) kayıt\)$"),
      r"PORTFOLIO HISTORY · ALL (\1 pts)"),
     (re.compile(r"^maliyet (.+)$"), r"cost \1"),
+    (re.compile(r"^(\d+) dk$"), r"\1m"),
 ]
 
 

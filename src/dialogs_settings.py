@@ -638,7 +638,8 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
 
     dlg.update_idletasks()
     if center:
-        w = min(max(s(620), dlg.winfo_reqwidth()), sw_ - s(40))
+        body_w = body.winfo_reqwidth()
+        w = min(max(s(680), body_w + s(56), dlg.winfo_reqwidth()), sw_ - s(40))
         h = dlg.winfo_reqheight()
         dlg.geometry(
             "%dx%d+%d+%d" % (w, h, max(0, sw_ // 2 - w // 2), max(0, sh_ // 2 - h // 2))
