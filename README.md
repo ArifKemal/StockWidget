@@ -12,7 +12,7 @@ No API key, no account, no subscription. Turkish & English UI.
 
 [Download Latest `.exe`](https://github.com/ArifKemal/StockWidget/releases/latest) · [Install with Scoop](#install) · [🇹🇷 Türkçe Dokümantasyon](docs/README.tr.md)
 
-<img src="docs/demo.gif" width="880" alt="StockWidget demo: command palette, detail panel, VWAP, candlestick chart, crosshair date pill, themes and news rail">
+<img src="docs/demo.gif" width="880" alt="StockWidget demo: command palette, detail panel with VWAP & candlestick crosshair, portfolio chart, allocation donut, SEC X-Ray and cyberpunk themes">
 
 </div>
 

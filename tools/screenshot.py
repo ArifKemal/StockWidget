@@ -54,6 +54,11 @@ def write_config(language="en", chart_vwap=True):
             "opacity": 1.0,
             "density": "normal",
             "chart_vwap": chart_vwap,
+            "pf_chart_range": "30",
+            "pf_chart_mode": "value",
+            "pf_chart_fill": True,
+            "pf_chart_cost": True,
+            "alloc_chart": "pie",
             "positions": POSITIONS,
             "portfolio_show_cost": True,
             "x": 150,
@@ -183,6 +188,35 @@ def make_news(symbol, name, profile, language, company_only=False):
             for i, (title, source, minutes) in enumerate(rows, 1)
         ],
     }
+
+
+def make_portfolio_history(days=30):
+    """Portföy performans grafiği için 30 günlük gerçekçi sabit geçmiş."""
+    import datetime
+
+    # Mevcut demo portföyünün yaklaşık değeri (~$7,264.76) ve maliyeti (~$5,605.60)
+    end_val = 7264.76
+    cost_val = 5605.60
+    rnd = random.Random("sw-demo-pf-history")
+    vals = []
+    cur_v = 6480.0
+    for i in range(days):
+        drift = 0.0042 if i % 4 != 1 else -0.0035
+        cur_v *= 1.0 + drift + rnd.uniform(-0.009, 0.011)
+        vals.append(cur_v)
+    scale = end_val / vals[-1] if vals[-1] else 1.0
+    vals = [round(v * scale, 2) for v in vals]
+    today = datetime.date.today()
+    entries = []
+    for i, v in enumerate(vals):
+        day = (today - datetime.timedelta(days=days - 1 - i)).isoformat()
+        entries.append({
+            "date": day,
+            "totals": {
+                "USD": {"value": v, "cost": cost_val},
+            },
+        })
+    return entries
 
 
 def make_sec_xray(symbol, force=False, instrument_type=""):

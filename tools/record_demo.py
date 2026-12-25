@@ -1,16 +1,15 @@
-"""README/tanıtım için İngilizce demo GIF'i gerçek uygulamadan kaydeder.
+"""README/tanıtım için 6 adımlı İngilizce demo GIF'i gerçek uygulamadan kaydeder.
 
 `tools/screenshot.py` ile aynı çevrimdışı sahte veri düzeneğini kullanır
 (ağa çıkmaz). Deterministik koreografi + kare başına özel süre (variable
-frame duration) ile akıcı, bulanıksız ve yarı saydam kare içermeyen bir
-GIF üretir:
-  1. Kompakt kart (WATCHLIST, 4x AA sparkline + hacim, POST rozetleri, portföy)
-  2. Ctrl+K komut paleti (`n`, `v`, `d`, `a` → Enter)
-  3. NVDA detay paneli (1D + VWAP + hedef/maliyet + teknik şerit + EN haberler)
-  4. 1M → 1Y sekmeleri + mum (candles) modu
-  5. 4x AA mum grafiği üzerinde akıcı crosshair + yüzen tarih rozeti taraması
-  6. Canlı tema geçişi (Night → Neon cyberpunk → Night)
-  7. Temiz kapanış (döngü başa kusursuz bağlanır)
+frame duration) ile akıcı, bulanıksız ve kırpılmasız bir GIF üretir:
+  1. Kompakt kart + Ctrl+K komut paleti (`nvda` → Enter)
+  2. NVDA detay paneli (`1D` VWAP + teknik şerit + EN haberler → `1M` → `1Y` →
+     mum modu + 9 adımlı pürüzsüz crosshair & yüzen tarih rozeti taraması)
+  3. Portföy & 4x AA performans grafiği (30 günlük geçmiş + maliyet çizgisi)
+  4. Portföy Dağılımı (4x supersampled PIL Donut grafiği)
+  5. SEC EDGAR 5-Second X-Ray (nakit/borç, runway, 4Ç trend, son bildirimler)
+  6. Canlı Cyberpunk `Neon` tema geçişi → `Night` → başa kusursuz döngü
 
 Kullanım:  python tools/record_demo.py
 Çıktı:     docs/demo.gif
@@ -34,7 +33,7 @@ DATA_DIR = shot.DATA_DIR
 BACKDROP = "#e4e8ee"
 
 PAD = 20
-WIDGET_X, WIDGET_Y = 60, 80
+WIDGET_X, WIDGET_Y = 60, 60
 
 
 def find_entry(widget):
@@ -58,7 +57,7 @@ def pump(root, seconds=0.05, steps=3):
         time.sleep(dt)
 
 
-def wait_until(root, predicate, timeout=3.0):
+def wait_until(root, predicate, timeout=3.5):
     """Koşul sağlanana kadar Tk döngüsünü pompalar."""
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -68,6 +67,46 @@ def wait_until(root, predicate, timeout=3.0):
             return True
         time.sleep(0.025)
     return False
+
+
+def compact_portfolio_table(pf_dlg, max_table_h=132):
+    """Demo çerçevesi aşırı uzamasın diye Portföy tablo canvas'ını kompaktlar."""
+    import tkinter as tk
+    canvases = []
+
+    def walk(w):
+        for ch in w.winfo_children():
+            if isinstance(ch, tk.Canvas):
+                canvases.append(ch)
+            walk(ch)
+
+    walk(pf_dlg)
+    # Portföy penceresinde 2 canvas var: geçmiş grafiği (~94px) ve tablo (>180px).
+    for c in canvases:
+        try:
+            h = int(float(c.cget("height")))
+        except (ValueError, tk.TclError):
+            continue
+        if h > max_table_h:
+            c.configure(height=max_table_h)
+    pf_dlg.update_idletasks()
+    w = max(pf_dlg.winfo_width(), pf_dlg.winfo_reqwidth())
+    h = pf_dlg.winfo_reqheight()
+    pf_dlg.geometry("%dx%d" % (w, h))
+
+
+def place_centered(dlg, cx, cy, min_x, min_y, max_x, max_y):
+    """Diyalogu belirtilen alan içinde taşmadan ortalar."""
+    dlg.update_idletasks()
+    w = max(dlg.winfo_width(), dlg.winfo_reqwidth())
+    h = max(dlg.winfo_height(), dlg.winfo_reqheight())
+    # Windows pencere başlık çubuğu + dış çerçeve payı
+    frame_h = max(32, dlg.winfo_rooty() - dlg.winfo_y())
+    total_h = h + frame_h + 10
+    x = max(min_x, min(int(cx - w // 2), max_x - w))
+    y = max(min_y, min(int(cy - total_h // 2), max_y - total_h))
+    dlg.geometry("+%d+%d" % (x, y))
+    return w, total_h
 
 
 def main():
@@ -89,6 +128,7 @@ def main():
 
     app = sw.StockWidget()
     app.check_updates = lambda silent=False: None
+    app.history = shot.make_portfolio_history(30)
     pump(app.root, 0.15, 5)
     app.apply_data({s: shot.make_quote(s) for s in shot.SYMBOLS}, False)
     app.cfg["x"] = WIDGET_X
@@ -96,8 +136,7 @@ def main():
     app.root.geometry("+%d+%d" % (WIDGET_X, WIDGET_Y))
     pump(app.root, 0.15, 5)
 
-    # Önce bir kez detay panelini açıp gerçek union bounding box'ını ölç,
-    # sonra kapatıp temiz senaryoya başla — böylece kırpma her zaman piksel hassas.
+    # ── Ön ölçüm: widget + detay paneli + en uzun diyalog yüksekliği ──
     app.open_detail("NVDA")
     wait_until(
         app.root,
@@ -109,26 +148,49 @@ def main():
         timeout=3.0,
     )
     panel0 = app._detail
-    assert panel0 is not None, "detail panel could not open"
+    assert panel0 is not None
     try:
         panel0.win.attributes("-alpha", 1.0)
     except tk.TclError:
         pass
-    pump(app.root, 0.12, 4)
+    pump(app.root, 0.10, 3)
 
     wx, wy = app.root.winfo_rootx(), app.root.winfo_rooty()
     ww, wh = app.root.winfo_width(), app.root.winfo_height()
     px, py = panel0.win.winfo_rootx(), panel0.win.winfo_rooty()
     pw, ph = panel0.win.winfo_width(), panel0.win.winfo_height()
 
-    union_x1 = min(wx, px)
-    union_y1 = min(wy, py)
-    union_x2 = max(wx + ww, px + pw)
-    union_y2 = max(wy + wh, py + ph)
+    # Modallerin gerçek dış yüksekliğini ölç (hiçbiri alt kenardan kırpılmasın)
+    max_modal_h = ph
+    for kind, opener in (
+        ("pf", lambda: app.open_portfolio_editor()),
+        ("alloc", lambda: app.open_portfolio_allocation()),
+        ("xray", lambda: app.open_sec_xray("NVDA", parent=panel0.win)),
+    ):
+        d = opener()
+        if d is None:
+            continue
+        if kind == "pf":
+            compact_portfolio_table(d, max_table_h=132)
+        elif kind == "xray" and hasattr(d, "_xray_fill"):
+            d._xray_fill(shot.make_sec_xray("NVDA"))
+        pump(app.root, 0.15, 4)
+        if d.winfo_exists():
+            title_h = max(32, d.winfo_rooty() - d.winfo_y())
+            outer_h = d.winfo_height() + title_h + 12
+            if outer_h > max_modal_h:
+                max_modal_h = outer_h
+            d.destroy()
+            pump(app.root, 0.08, 2)
 
     panel0.close()
     wait_until(app.root, lambda: getattr(app, "_detail", None) is None, timeout=2.0)
     pump(app.root, 0.12, 4)
+
+    union_x1 = min(wx, px)
+    union_y1 = min(wy, py)
+    union_x2 = max(wx + ww, px + pw)
+    union_y2 = max(wy + wh, py + ph, union_y1 + max_modal_h)
 
     cap_x1 = union_x1 - PAD
     cap_y1 = union_y1 - PAD
@@ -162,14 +224,13 @@ def main():
         img = ImageGrab.grab(bbox=(cap_x1, cap_y1, cap_x2, cap_y2)).convert("RGB")
         captured.append((img, int(duration_ms)))
 
-    # 1. Compact watchlist card
-    snap(850)
+    # ── 1. Compact watchlist card + Ctrl+K Command Palette ──
+    snap(750)
 
-    # 2. Command Palette (Ctrl+K) + crisp typing
     app.toggle_command_palette()
     pump(app.root, 0.12, 4)
     dlg = getattr(app, "_palette_dlg", None)
-    snap(350, (dlg,))
+    snap(320, (dlg,))
 
     entry = find_entry(dlg) if dlg is not None else None
     for ch in ("n", "v", "d", "a"):
@@ -177,10 +238,9 @@ def main():
             entry.insert("end", ch)
             entry.event_generate("<KeyRelease>")
         pump(app.root, 0.08, 3)
-        snap(170, (dlg,))
-    snap(450, (dlg,))
+        snap(150, (dlg,))
+    snap(420, (dlg,))
 
-    # Trigger selection -> open NVDA detail panel
     if entry is not None:
         entry.event_generate("<KeyPress>", keysym="Return")
     wait_until(
@@ -191,7 +251,6 @@ def main():
     if getattr(app, "_detail", None) is None:
         app.open_detail("NVDA")
 
-    # Wait until detail panel is fully opaque AND news rail is populated
     wait_until(
         app.root,
         lambda: (
@@ -209,18 +268,17 @@ def main():
         pass
     pump(app.root, 0.25, 6)
 
-    # 3. Detail Panel: 1D Intraday + VWAP + Target/Cost + Visual Tech Strip + EN News
-    snap(1650, (panel.win,))
+    # ── 2. Detail panel: 1D VWAP → 1M → 1Y → Candlesticks + Crosshair sweep ──
+    snap(1450, (panel.win,))
 
-    # 4. Timeframe switch: 1M -> 1Y
     panel.set_tf("1A")
     wait_until(
         app.root,
         lambda: "1A" in panel.series and panel.loading is None,
         timeout=3.0,
     )
-    pump(app.root, 0.28, 7)
-    snap(1050, (panel.win,))
+    pump(app.root, 0.26, 6)
+    snap(850, (panel.win,))
 
     panel.set_tf("1Y")
     wait_until(
@@ -228,13 +286,12 @@ def main():
         lambda: "1Y" in panel.series and panel.loading is None,
         timeout=3.0,
     )
-    pump(app.root, 0.28, 7)
-    snap(850, (panel.win,))
+    pump(app.root, 0.26, 6)
+    snap(700, (panel.win,))
 
-    # 5. Candlestick mode + smooth crosshair & floating date pill sweep
     panel.toggle_mode()
-    pump(app.root, 0.16, 4)
-    snap(800, (panel.win,))
+    pump(app.root, 0.15, 4)
+    snap(650, (panel.win,))
 
     plot = panel._plot
     if plot and plot.get("n", 0) > 4:
@@ -245,30 +302,75 @@ def main():
             panel._hover_idx = idx
             panel._draw_hover(idx)
             pump(app.root, 0.05, 2)
-            # Pause slightly longer on peak-clarity middle & end stops
-            dur = 520 if i == len(fracs) - 1 else 140
+            dur = 480 if i == len(fracs) - 1 else 130
             snap(dur, (panel.win,))
         panel._clear_hover()
         pump(app.root, 0.08, 2)
 
-    # 6. Live theme switch showcase (Night -> Neon cyberpunk -> back to Night)
+    # Modal pencereleri sağ/orta alanda temiz konumlandır
+    modal_cx = px + pw // 2
+    modal_cy = (union_y1 + union_y2) // 2
+
+    # ── 3. Portfolio & 4x AA Performance Chart ──
+    pf_dlg = app.open_portfolio_editor()
+    pump(app.root, 0.16, 4)
+    if pf_dlg is not None and pf_dlg.winfo_exists():
+        compact_portfolio_table(pf_dlg, max_table_h=132)
+        place_centered(
+            pf_dlg, modal_cx, modal_cy,
+            union_x1 + 10, union_y1 + 4, union_x2 - 10, union_y2 - 4,
+        )
+        pump(app.root, 0.18, 5)
+        snap(1900, (panel.win, pf_dlg))
+        pf_dlg.destroy()
+        pump(app.root, 0.10, 3)
+
+    # ── 4. Allocation Donut (4x supersampled PIL) ──
+    alloc_dlg = app.open_portfolio_allocation()
+    pump(app.root, 0.20, 5)
+    if alloc_dlg is not None and alloc_dlg.winfo_exists():
+        place_centered(
+            alloc_dlg, modal_cx, modal_cy,
+            union_x1 + 10, union_y1 + 4, union_x2 - 10, union_y2 - 4,
+        )
+        pump(app.root, 0.18, 5)
+        snap(1800, (panel.win, alloc_dlg))
+        alloc_dlg.destroy()
+        pump(app.root, 0.10, 3)
+
+    # ── 5. SEC EDGAR 5-Second X-Ray (NVDA) ──
+    xray_dlg = app.open_sec_xray("NVDA", parent=panel.win)
+    pump(app.root, 0.12, 3)
+    if xray_dlg.winfo_exists():
+        if hasattr(xray_dlg, "_xray_fill"):
+            xray_dlg._xray_fill(shot.make_sec_xray("NVDA"))
+        pump(app.root, 0.16, 4)
+        place_centered(
+            xray_dlg, modal_cx, modal_cy,
+            union_x1 + 10, union_y1 + 4, union_x2 - 10, union_y2 - 4,
+        )
+        pump(app.root, 0.18, 5)
+        snap(2100, (panel.win, xray_dlg))
+        xray_dlg.destroy()
+        pump(app.root, 0.10, 3)
+
+    # ── 6. Cyberpunk Neon theme live switch → Night → seamless loop ──
     panel.toggle_mode()
     pump(app.root, 0.14, 4)
     app.set_theme("neon")
     app.root.geometry("+%d+%d" % (WIDGET_X, WIDGET_Y))
     pump(app.root, 0.25, 6)
-    snap(1500, (panel.win,))
+    snap(1450, (panel.win,))
 
     app.set_theme("gece")
     app.root.geometry("+%d+%d" % (WIDGET_X, WIDGET_Y))
     pump(app.root, 0.22, 5)
-    snap(650, (panel.win,))
+    snap(550, (panel.win,))
 
-    # 7. Clean close for seamless loop
     panel.close()
     wait_until(app.root, lambda: getattr(app, "_detail", None) is None, timeout=2.0)
     pump(app.root, 0.15, 4)
-    snap(450)
+    snap(400)
 
     # Clean up Tk
     try:
@@ -323,8 +425,14 @@ def main():
     )
     total_s = sum(durations) / 1000.0
     print(
-        "yazıldı: docs/demo.gif (%d kare, %.1fs, %.1f KB)"
-        % (len(paletted), total_s, os.path.getsize(OUT) / 1024.0)
+        "yazıldı: docs/demo.gif (%d kare, %dx%d, %.1fs, %.1f KB)"
+        % (
+            len(paletted),
+            paletted[0].width,
+            paletted[0].height,
+            total_s,
+            os.path.getsize(OUT) / 1024.0,
+        )
     )
     shutil.rmtree(DATA_DIR, ignore_errors=True)
     return 0 if os.path.exists(OUT) else 1
