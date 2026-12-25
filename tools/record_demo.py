@@ -9,7 +9,8 @@ frame duration) ile akıcı, bulanıksız ve kırpılmasız bir GIF üretir:
   3. Portföy & 4x AA performans grafiği (30 günlük geçmiş + maliyet çizgisi)
   4. Portföy Dağılımı (4x supersampled PIL Donut grafiği)
   5. SEC EDGAR 5-Second X-Ray (nakit/borç, runway, 4Ç trend, son bildirimler)
-  6. Hızlı tüm temalar finali (Slate → Graphite → Light → High Contrast →
+  6. Ayarlar (2 sütunlu Görünüm / Veri / Davranış paneli)
+  7. Hızlı tüm temalar finali (Slate → Graphite → Light → High Contrast →
      Neon → Cyber → Synth → Blade → Night) ve başa kusursuz döngü
 
 Kullanım:  python tools/record_demo.py
@@ -70,8 +71,8 @@ def wait_until(root, predicate, timeout=3.5):
     return False
 
 
-def compact_portfolio_table(pf_dlg, max_table_h=132):
-    """Demo çerçevesi aşırı uzamasın diye Portföy tablo canvas'ını kompaktlar."""
+def compact_scrollable_dialog(dlg, max_canvas_h=132, min_canvas_h=180):
+    """Demo çerçevesi aşırı uzamasın diye uzun kaydırılabilir canvas'ı kompaktlar."""
     import tkinter as tk
     canvases = []
 
@@ -81,19 +82,18 @@ def compact_portfolio_table(pf_dlg, max_table_h=132):
                 canvases.append(ch)
             walk(ch)
 
-    walk(pf_dlg)
-    # Portföy penceresinde 2 canvas var: geçmiş grafiği (~94px) ve tablo (>180px).
+    walk(dlg)
     for c in canvases:
         try:
             h = int(float(c.cget("height")))
         except (ValueError, tk.TclError):
             continue
-        if h > max_table_h:
-            c.configure(height=max_table_h)
-    pf_dlg.update_idletasks()
-    w = max(pf_dlg.winfo_width(), pf_dlg.winfo_reqwidth())
-    h = pf_dlg.winfo_reqheight()
-    pf_dlg.geometry("%dx%d" % (w, h))
+        if h >= min_canvas_h and h > max_canvas_h:
+            c.configure(height=max_canvas_h)
+    dlg.update_idletasks()
+    w = max(dlg.winfo_width(), dlg.winfo_reqwidth())
+    h = dlg.winfo_reqheight()
+    dlg.geometry("%dx%d" % (w, h))
 
 
 def place_centered(dlg, cx, cy, min_x, min_y, max_x, max_y):
@@ -167,12 +167,15 @@ def main():
         ("pf", lambda: app.open_portfolio_editor()),
         ("alloc", lambda: app.open_portfolio_allocation()),
         ("xray", lambda: app.open_sec_xray("NVDA", parent=panel0.win)),
+        ("settings", lambda: app.open_settings_editor()),
     ):
         d = opener()
         if d is None:
             continue
         if kind == "pf":
-            compact_portfolio_table(d, max_table_h=132)
+            compact_scrollable_dialog(d, max_canvas_h=132, min_canvas_h=140)
+        elif kind == "settings":
+            compact_scrollable_dialog(d, max_canvas_h=440, min_canvas_h=200)
         elif kind == "xray" and hasattr(d, "_xray_fill"):
             d._xray_fill(shot.make_sec_xray("NVDA"))
         pump(app.root, 0.15, 4)
@@ -317,7 +320,7 @@ def main():
     pf_dlg = app.open_portfolio_editor()
     pump(app.root, 0.16, 4)
     if pf_dlg is not None and pf_dlg.winfo_exists():
-        compact_portfolio_table(pf_dlg, max_table_h=132)
+        compact_scrollable_dialog(pf_dlg, max_canvas_h=132, min_canvas_h=140)
         place_centered(
             pf_dlg, modal_cx, modal_cy,
             union_x1 + 10, union_y1 + 4, union_x2 - 10, union_y2 - 4,
@@ -356,7 +359,21 @@ def main():
         xray_dlg.destroy()
         pump(app.root, 0.10, 3)
 
-    # ── 6. Rapid all-themes finale → Night → seamless loop ──
+    # ── 6. Settings (2-column Appearance / Data / Behavior panel) ──
+    set_dlg = app.open_settings_editor()
+    pump(app.root, 0.18, 5)
+    if set_dlg is not None and set_dlg.winfo_exists():
+        compact_scrollable_dialog(set_dlg, max_canvas_h=440, min_canvas_h=200)
+        place_centered(
+            set_dlg, modal_cx, modal_cy,
+            union_x1 + 10, union_y1 + 4, union_x2 - 10, union_y2 - 4,
+        )
+        pump(app.root, 0.18, 5)
+        snap(1900, (panel.win, set_dlg))
+        set_dlg.destroy()
+        pump(app.root, 0.10, 3)
+
+    # ── 7. Rapid all-themes finale → Night → seamless loop ──
     panel.toggle_mode()
     pump(app.root, 0.14, 4)
     theme_tour = (
