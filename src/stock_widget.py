@@ -1818,7 +1818,7 @@ class StockWidget:
                      else MUTED if self.offline else FG)
         c.itemconfig(it["price"], text=price_txt, fill=price_col)
         # değişim rozeti (trend oklu)
-        tw = self.font_pct.measure(txt)
+        tw = self.font_pct.measure(i18n.tr(txt))
         ph = self.ro(17)
         pw = tw + self.s(14)
         x2 = self.W - self.PAD

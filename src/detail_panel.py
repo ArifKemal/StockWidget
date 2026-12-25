@@ -1645,7 +1645,7 @@ class DetailPanel:
             pct_txt = ("▲ " if up else "▼ ") + "%+.2f%%" % disp_pct
             if use_ext:
                 pct_txt = "%s %s" % (SESSION_LABEL.get(str(ext), ""), pct_txt)
-            pw = self.app.font_pct.measure(pct_txt) + s(16)
+            pw = self.app.font_pct.measure(_swm().i18n.tr(pct_txt)) + s(16)
             ph = s(19)
             py1 = s(61)
             _swm().round_rect(c, x2 - pw, py1, x2, py1 + ph, ph // 2, fill=bg)
