@@ -12,7 +12,7 @@ No API key, no account, no subscription. Turkish & English UI.
 
 [Download Latest `.exe`](https://github.com/ArifKemal/StockWidget/releases/latest) · [Install with Scoop](#install) · [🇹🇷 Türkçe Dokümantasyon](docs/README.tr.md)
 
-<img src="docs/demo.gif" width="880" alt="StockWidget demo: command palette, detail panel, candlestick chart and news rail">
+<img src="docs/demo.gif" width="880" alt="StockWidget demo: command palette, detail panel, VWAP, candlestick chart, crosshair date pill, themes and news rail">
 
 </div>
 
@@ -45,7 +45,7 @@ scoop install stockwidget
 - **Settings location:** Stored under `%APPDATA%\StockWidget`. To keep settings next to the `.exe`:
   ```powershell
   $env:SW_DATA_DIR = "$PWD\data"
-  .\StockWidget-1.6.0.exe
+  .\StockWidget-<version>.exe
   ```
 
 </details>

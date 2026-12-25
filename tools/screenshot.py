@@ -1,8 +1,9 @@
 """README ekran görüntülerini gerçek uygulamadan üretir.
 
-Ağa çıkmaz: `fetch_quote`/`fetch_series` sabit, gerçekçi sahte veriyle
-değiştirilir; böylece görseller her çalıştırmada aynı çıkar ve piyasa kapalıyken
-de üretilebilir. Tepsi kapatılır, ayarlar `build/shot-data` altında tutulur.
+Ağa çıkmaz: `fetch_quote`/`fetch_series`/`fetch_news` sabit, gerçekçi sahte
+veriyle değiştirilir; böylece görseller her çalıştırmada aynı çıkar ve piyasa
+kapalıyken de üretilebilir. Tepsi kapatılır, ayarlar `build/shot-data` altında
+tutulur.
 
 Kullanım:  python tools/screenshot.py
 Çıktı:     docs/ekran-ana.png, docs/ekran-detay.png
@@ -35,13 +36,13 @@ NAMES = {
 }
 EXT = {"AAPL": ("post", 0.42), "NVDA": ("post", 0.68)}
 POSITIONS = {
-    "AAPL": {"qty": 12, "avg": 185.4, "target": 250, "note": "uzun vade"},
+    "AAPL": {"qty": 12, "avg": 185.4, "target": 250, "note": "long term"},
     "MSFT": {"qty": 6, "avg": 405.2},
     "NVDA": {"qty": 8, "avg": 118.7, "target": 200},
 }
 
 
-def write_config():
+def write_config(language="en", chart_vwap=True):
     shutil.rmtree(DATA_DIR, ignore_errors=True)
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(os.path.join(DATA_DIR, "config.json"), "w",
@@ -49,8 +50,10 @@ def write_config():
         json.dump({
             "symbols": SYMBOLS,
             "theme": "gece",
+            "language": language,
             "opacity": 1.0,
             "density": "normal",
+            "chart_vwap": chart_vwap,
             "positions": POSITIONS,
             "portfolio_show_cost": True,
             "x": 150,
@@ -139,31 +142,108 @@ def make_series(symbol, tf):
 
 def make_news(symbol, name, profile, language, company_only=False):
     """Detay panelinin haber rayını ağa çıkmadan doldurur."""
-    del profile, language, company_only
+    del profile, company_only
     now = time.time()
     short = name.replace(" Inc.", "").replace(" Corporation", "")
-    rows = [
-        ("%s için yapay zekâ beklentileri güncellendi" % short,
-         "Reuters", 18),
-        ("%s yeni ürün döngüsüyle analist odağında" % short,
-         "Bloomberg", 54),
-        ("%s hissesinde seans sonrası hareket" % symbol,
-         "MarketWatch", 96),
-        ("Yatırımcılar %s bilanço takvimini izliyor" % short,
-         "Barron's", 155),
-        ("%s için sektör karşılaştırması" % short,
-         "Yahoo Finance", 220),
-    ]
+    if language == "en":
+        rows = [
+            ("%s AI demand outlook raised by analysts" % short,
+             "Reuters", 18),
+            ("%s next-gen product cycle in focus on Wall Street" % short,
+             "Bloomberg", 54),
+            ("%s edges higher in extended-hours trading" % symbol,
+             "MarketWatch", 96),
+            ("Investors watch %s upcoming earnings calendar" % short,
+             "Barron's", 155),
+            ("Sector valuation snapshot for %s and peers" % short,
+             "Yahoo Finance", 220),
+        ]
+    else:
+        rows = [
+            ("%s için yapay zekâ beklentileri güncellendi" % short,
+             "Reuters", 18),
+            ("%s yeni ürün döngüsüyle analist odağında" % short,
+             "Bloomberg", 54),
+            ("%s hissesinde seans sonrası hareket" % symbol,
+             "MarketWatch", 96),
+            ("Yatırımcılar %s bilanço takvimini izliyor" % short,
+             "Barron's", 155),
+            ("%s için sektör karşılaştırması" % short,
+             "Yahoo Finance", 220),
+        ]
     return {
         "source": "Google News",
         "items": [
             {
                 "title": title,
-                "url": "https://example.com/haber-%d" % i,
+                "url": "https://example.com/news-%d" % i,
                 "source": source,
                 "ts": now - minutes * 60,
             }
             for i, (title, source, minutes) in enumerate(rows, 1)
+        ],
+    }
+
+
+def make_sec_xray(symbol, force=False, instrument_type=""):
+    """SEC EDGAR Röntgen penceresi için ağa çıkmayan gerçekçi sahte veri."""
+    del force, instrument_type
+    sym = (symbol or "NVDA").upper()
+    return {
+        "status": "ok",
+        "symbol": sym,
+        "cik": "0001045810",
+        "company_name": NAMES.get(sym, sym),
+        "edgar_url": "https://www.sec.gov/edgar/browse/?CIK=0001045810",
+        "cash": 43_200_000_000.0,
+        "debt": 8_460_000_000.0,
+        "cash_date": "2026-10-26",
+        "cash_positive": True,
+        "runway_months": None,
+        "monthly_ocf": 5_420_000_000.0,
+        "dilution_1y_pct": -0.8,
+        "dilution_count_180d": 0,
+        "dilution_filings": [],
+        "critical_8k_count_90d": 0,
+        "critical_8k_90d": [],
+        "form4_90d": 3,
+        "rule144_90d": 0,
+        "insider_buy_usd_90d": 0.0,
+        "insider_sell_usd_90d": 4_200_000.0,
+        "cash_history": [
+            {"date": "2026-01-26", "value": 31_400_000_000.0},
+            {"date": "2026-04-27", "value": 34_800_000_000.0},
+            {"date": "2026-07-27", "value": 38_500_000_000.0},
+            {"date": "2026-10-26", "value": 43_200_000_000.0},
+        ],
+        "shares_history": [
+            {"date": "2026-01-26", "value": 24_620_000_000.0},
+            {"date": "2026-04-27", "value": 24_560_000_000.0},
+            {"date": "2026-07-27", "value": 24_490_000_000.0},
+            {"date": "2026-10-26", "value": 24_420_000_000.0},
+        ],
+        "recent_filings": [
+            {
+                "form": "10-Q",
+                "date": "2026-11-20",
+                "url": "https://www.sec.gov/edgar/browse/?CIK=0001045810",
+                "items_label": "Quarterly report",
+                "critical": False,
+            },
+            {
+                "form": "8-K",
+                "date": "2026-11-19",
+                "url": "https://www.sec.gov/edgar/browse/?CIK=0001045810",
+                "items_label": "2.02 Earnings",
+                "critical": False,
+            },
+            {
+                "form": "4",
+                "date": "2026-11-12",
+                "url": "https://www.sec.gov/edgar/browse/?CIK=0001045810",
+                "items_label": "Insider filing",
+                "critical": False,
+            },
         ],
     }
 
@@ -271,7 +351,7 @@ def main():
     os.environ["SW_SCALE"] = "2.0"
     os.environ.pop("SW_SMOKE", None)
     os.makedirs(SHOT_DIR, exist_ok=True)
-    write_config()
+    write_config(language="en", chart_vwap=True)
     os.environ["SW_DATA_DIR"] = DATA_DIR
 
     import tkinter as tk
@@ -296,14 +376,19 @@ def main():
     ok = grab(app, tk, [box], "ekran-ana.png")
 
     app.open_detail("AAPL")
-    for _ in range(30):
+    for _ in range(40):
         app.root.update()
         time.sleep(0.03)
     panel = app._detail
     if panel is not None:
+        try:
+            panel.win.attributes("-alpha", 1.0)
+        except tk.TclError:
+            pass
+        app.root.update()
         pbox = (panel.win.winfo_rootx(), panel.win.winfo_rooty(),
                 panel.win.winfo_width(), panel.win.winfo_height())
-        ok = grab(app, tk, [box, pbox], "ekran-detay.png",
+        ok = grab(app, tk, [pbox], "ekran-detay.png",
                   top=panel.win) and ok
 
     stop(app)
