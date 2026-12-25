@@ -161,7 +161,10 @@ class UpdaterTest(unittest.TestCase):
                 with mock.patch("updater.subprocess.Popen") as popen_mock:
                     script_path = updater.launch_onefile_replace(new_bin)
                     popen_mock.assert_called_once()
-                body = script_path.read_text(encoding="utf-8")
+                raw = script_path.read_bytes()
+                self.assertNotIn(b"\r\r\n", raw)
+                body = raw.decode("utf-8")
+                self.assertIn("chcp 65001", body)
                 self.assertIn("set PID=4242", body)
                 self.assertIn(str(outer), body)
 
@@ -218,6 +221,34 @@ class UpdaterTest(unittest.TestCase):
         ):
             self.assertFalse(win32_ipc.repair_startup_if_stale())
             set_mock.assert_not_called()
+
+    def test_onefile_replace_script_executes_cleanly_on_windows(self):
+        import subprocess
+        import sys
+
+        if sys.platform != "win32":
+            self.skipTest("Windows cmd.exe testi")
+        with tempfile.TemporaryDirectory(prefix="sw upd ") as td:
+            root = Path(td)
+            dst = root / "StockWidget.exe"
+            src = root / "StockWidget-1.9.1.exe"
+            dst.write_bytes(b"OLD_BINARY_190")
+            src.write_bytes(b"NEW_BINARY_191")
+            script_path = root / "apply_update.cmd"
+            script_text = updater.build_onefile_replace_script(
+                src, dst, pid=9999999, launch=False
+            )
+            script_path.write_bytes(script_text.encode("utf-8"))
+            self.assertNotIn(b"\r\r\n", script_path.read_bytes())
+            res = subprocess.run(
+                ["cmd.exe", "/d", "/c", str(script_path)],
+                capture_output=True,
+                timeout=15,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(dst.read_bytes(), b"NEW_BINARY_191")
+            self.assertFalse(src.exists())
+            self.assertFalse(dst.with_suffix(".exe.bak").exists())
 
 
 if __name__ == "__main__":

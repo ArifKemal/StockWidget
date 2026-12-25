@@ -220,14 +220,19 @@ def launch_installer_update(setup_exe: Path) -> None:
 
 
 def build_onefile_replace_script(
-    new_exe: Path, target_exe: Path, pid: int
+    new_exe: Path,
+    target_exe: Path,
+    pid: int,
+    launch: bool = True,
 ) -> str:
     """Tek dosya exe'yi mevcut süreç kapanınca güvenli değiştiren .cmd içeriği."""
     src = _escape_cmd_val(new_exe)
     dst = _escape_cmd_val(target_exe)
     bak = _escape_cmd_val(target_exe.with_suffix(".exe.bak"))
+    launch_line = 'start "" "%DST%"\r\n' if launch else ""
     return (
         "@echo off\r\n"
+        "chcp 65001 >NUL\r\n"
         "setlocal\r\n"
         f"set PID={int(pid)}\r\n"
         f'set "SRC={src}"\r\n'
@@ -240,7 +245,7 @@ def build_onefile_replace_script(
         ")\r\n"
         ":replace\r\n"
         'copy /Y "%DST%" "%BAK%" >NUL 2>&1\r\n'
-        "for /L %%r in (1,1,6) do (\r\n"
+        "for /L %%r in (1,1,15) do (\r\n"
         '  copy /Y "%SRC%" "%DST%" >NUL 2>&1\r\n'
         "  if not errorlevel 1 goto :launch\r\n"
         "  ping -n 2 127.0.0.1 >NUL\r\n"
@@ -250,7 +255,7 @@ def build_onefile_replace_script(
         ":launch\r\n"
         'del /F /Q "%BAK%" >NUL 2>&1\r\n'
         'del /F /Q "%SRC%" >NUL 2>&1\r\n'
-        'start "" "%DST%"\r\n'
+        f"{launch_line}"
         ":cleanup\r\n"
         '(goto) 2>NUL & del "%~f0"\r\n'
     )
@@ -267,17 +272,16 @@ def launch_onefile_replace(
     dst = Path(target_exe) if target_exe is not None else _real_executable_path()
     cur_pid = _real_process_pid() if pid is None else int(pid)
     script_path = new_exe.parent / "apply_update.cmd"
-    script_path.write_text(
-        build_onefile_replace_script(new_exe, dst, cur_pid),
-        encoding="utf-8",
-    )
+    script_text = build_onefile_replace_script(new_exe, dst, cur_pid)
+    # write_bytes: Windows'ta write_text'in \r\n -> \r\r\n bozulmasını önler.
+    script_path.write_bytes(script_text.encode("utf-8"))
     flags = (
         getattr(subprocess, "CREATE_NO_WINDOW", 0)
         | getattr(subprocess, "DETACHED_PROCESS", 0)
         | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     )
     subprocess.Popen(
-        ["cmd.exe", "/c", str(script_path)],
+        ["cmd.exe", "/d", "/c", str(script_path)],
         creationflags=flags,
         close_fds=True,
     )
