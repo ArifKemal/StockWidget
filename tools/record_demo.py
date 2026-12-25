@@ -9,7 +9,8 @@ frame duration) ile akıcı, bulanıksız ve kırpılmasız bir GIF üretir:
   3. Portföy & 4x AA performans grafiği (30 günlük geçmiş + maliyet çizgisi)
   4. Portföy Dağılımı (4x supersampled PIL Donut grafiği)
   5. SEC EDGAR 5-Second X-Ray (nakit/borç, runway, 4Ç trend, son bildirimler)
-  6. Canlı Cyberpunk `Neon` tema geçişi → `Night` → başa kusursuz döngü
+  6. Hızlı tüm temalar finali (Slate → Graphite → Light → High Contrast →
+     Neon → Cyber → Synth → Blade → Night) ve başa kusursuz döngü
 
 Kullanım:  python tools/record_demo.py
 Çıktı:     docs/demo.gif
@@ -208,9 +209,10 @@ def main():
     app.root.lift()
     pump(app.root, 0.15, 5)
 
-    captured: list[tuple[Image.Image, int]] = []
+    captured: list[tuple[Image.Image, int, str]] = []
 
-    def snap(duration_ms: int, top_windows=()):
+    def snap(duration_ms: int, top_windows=(), bg_color: str = BACKDROP):
+        backdrop.configure(bg=bg_color)
         backdrop.lower(app.root)
         app.root.lift()
         for win in top_windows:
@@ -222,7 +224,7 @@ def main():
                     pass
         pump(app.root, 0.06, 2)
         img = ImageGrab.grab(bbox=(cap_x1, cap_y1, cap_x2, cap_y2)).convert("RGB")
-        captured.append((img, int(duration_ms)))
+        captured.append((img, int(duration_ms), bg_color))
 
     # ── 1. Compact watchlist card + Ctrl+K Command Palette ──
     snap(750)
@@ -354,23 +356,34 @@ def main():
         xray_dlg.destroy()
         pump(app.root, 0.10, 3)
 
-    # ── 6. Cyberpunk Neon theme live switch → Night → seamless loop ──
+    # ── 6. Rapid all-themes finale → Night → seamless loop ──
     panel.toggle_mode()
     pump(app.root, 0.14, 4)
-    app.set_theme("neon")
-    app.root.geometry("+%d+%d" % (WIDGET_X, WIDGET_Y))
-    pump(app.root, 0.25, 6)
-    snap(1450, (panel.win,))
+    theme_tour = (
+        ("slate", 380, BACKDROP),
+        ("grafit", 380, BACKDROP),
+        ("acik", 480, "#2a303c"),
+        ("kontrast", 400, BACKDROP),
+        ("neon", 460, BACKDROP),
+        ("siber", 440, BACKDROP),
+        ("synth", 440, BACKDROP),
+        ("blade", 520, BACKDROP),
+    )
+    for t_key, t_ms, t_bg in theme_tour:
+        app.set_theme(t_key)
+        app.root.geometry("+%d+%d" % (WIDGET_X, WIDGET_Y))
+        pump(app.root, 0.22, 5)
+        snap(t_ms, (panel.win,), bg_color=t_bg)
 
     app.set_theme("gece")
     app.root.geometry("+%d+%d" % (WIDGET_X, WIDGET_Y))
     pump(app.root, 0.22, 5)
-    snap(550, (panel.win,))
+    snap(480, (panel.win,))
 
     panel.close()
     wait_until(app.root, lambda: getattr(app, "_detail", None) is None, timeout=2.0)
     pump(app.root, 0.15, 4)
-    snap(400)
+    snap(380)
 
     # Clean up Tk
     try:
@@ -394,9 +407,9 @@ def main():
     )
     paletted = []
     durations = []
-    for frame, dur in captured:
+    for frame, dur, bg_color in captured:
         cropped = frame.crop(crop)
-        rgba = shot.key_out_backdrop(cropped)
+        rgba = shot.key_out_backdrop(cropped, color=bg_color)
         alpha = np.array(rgba.getchannel("A"))
         q = rgba.convert("RGB").quantize(
             colors=254,
