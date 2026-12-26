@@ -24,8 +24,9 @@ saf veri/config/ağ mantığı ayrı modüllerde. Sembol listesi
   Renk/yardımcı erişimi yine `_swm()` ile
 - `dialogs_cashflow.py` — nakit bakiyesi + temettü/realize k-z editorü;
   `dialogs.py`'den ayrılan bağımsız diyalog modülü
-- `dialogs_allocation.py` / `dialogs_correlation.py` / `dialogs_palette.py` —
-  portföy dağılım grafiği, korelasyon matrisi ve Ctrl+K komut paleti
+- `dialogs_allocation.py` / `dialogs_correlation.py` / `dialogs_palette.py` / `dialogs_studio.py` —
+  portföy dağılım grafiği, korelasyon matrisi, Ctrl+K komut paleti ve 2 sekmeli canlı Tema & Düzen Stüdyosu
+- `theme_engine.py` — saf renk matematiği (6 tohum → 20 token türetimi, WCAG 2.1 kontrast, özel tema şeması, JSON paylaşım, `classic`/`minimal`/`trader` kart düzen şablonları; Tk yok)
 - `portfolio_chart.py` — `dialogs_portfolio.py`'den ayrılan ayarlanabilir portföy takip grafiği (7G/30G/90G/TÜMÜ, Değer/Getiri %, PIL gradient, maliyet çizgisi, crosshair ve 1-gün boş durum kartı)
 - `detail_news_ui.py` — detay paneli haber rayının canvas çizimi ve hover/tıklama etiketleri
 - `data_transfer_ui.py` — portföy CSV içe/dışa aktarma ve tam yedekleme/geri

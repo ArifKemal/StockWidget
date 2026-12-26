@@ -280,14 +280,25 @@ def _build_settings(self, dlg: Any, center: bool) -> None:
 
     card = section(left_col, "GÖRÜNÜM")
     row, _ = add_row(card, "Tema")
+    all_pals = _swm().all_palettes(self.cfg)
+    t_order = _swm().all_theme_order(self.cfg)
     segmented(
         row,
-        [(_swm().THEME_LABEL[k], k) for k in _swm().THEME_ORDER],
+        [(_swm().theme_label(k, self.cfg), k) for k in t_order],
         lambda: self.cfg["theme"],
         self._pick_theme,
         cols=5,
-        swatches={k: _swm().PALETTES[k]["accent"] for k in _swm().THEME_ORDER},
+        swatches={k: all_pals[k]["accent"] for k in t_order if k in all_pals},
     ).pack(side="right", padx=(0, s(9)), pady=s(4))
+
+    row, _ = add_row(
+        card,
+        "Tema & Düzen Stüdyosu",
+        "Özel renk paleti, kart genişliği, rozet ve fontlar",
+    )
+    small_button(row, "Stüdyo…", self.open_theme_studio).pack(
+        side="right", padx=(0, s(11))
+    )
 
     row, _ = add_row(card, "Dil / Language")
     segmented(

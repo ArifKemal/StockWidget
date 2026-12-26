@@ -11,6 +11,7 @@ from typing import Any
 
 from data_parse import (_dividend_list, _ohlc_list, _split_list,
                         _to_float)
+from theme_engine import LAYOUT_DEFAULTS, clean_custom_themes
 
 log = logging.getLogger("stockwidget")
 JsonDict = dict[str, Any]
@@ -66,6 +67,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "chart_session_bands": False,
     "chart_osc_rsi": False,
     "chart_osc_macd": False,
+    "custom_themes": {},
+    **LAYOUT_DEFAULTS,
 }
 
 DEFAULT_SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN"]
@@ -504,7 +507,10 @@ REDACT_SAFE_KEYS = frozenset({
     "close_to_tray", "sort_mode", "portfolio_show_cost",
     "hide_portfolio_amount", "quiet_enabled", "quiet_start", "quiet_end",
     "focus_mode", "language", "news_enabled", "news_side",
-    "news_company_only", "news_density",
+    "news_company_only", "news_density", "card_width", "badge_style",
+    "corner_radius", "ui_font_family", "mono_font_family",
+    "show_color_stripe", "show_sparkline", "show_spark_volume",
+    "show_company_name", "show_row_pl", "show_portfolio_footer",
 })
 
 
@@ -527,7 +533,9 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
     if raw:
         cfg.update(raw)
     cfg["symbols"] = clean_symbols(cfg.get("symbols"))
-    if not isinstance(cfg.get("theme"), str) or cfg["theme"] not in valid_themes:
+    cfg["custom_themes"] = clean_custom_themes(cfg.get("custom_themes"))
+    all_valid_themes = set(valid_themes) | set(cfg["custom_themes"].keys())
+    if not isinstance(cfg.get("theme"), str) or cfg["theme"] not in all_valid_themes:
         cfg["theme"] = SETTINGS_DEFAULTS["theme"]
     opacity = _to_float(cfg.get("opacity"))
     if opacity is None:
@@ -609,6 +617,24 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
         "chart_osc_macd",
     ):
         cfg[key] = _cfg_bool(cfg, key, False)
+    cw = _to_int(cfg.get("card_width"), int(LAYOUT_DEFAULTS["card_width"]))
+    cfg["card_width"] = min(380, max(240, cw if cw is not None else 300))
+    if cfg.get("badge_style") not in ("pill", "square", "minimal"):
+        cfg["badge_style"] = str(LAYOUT_DEFAULTS["badge_style"])
+    cr = _to_int(cfg.get("corner_radius"), int(LAYOUT_DEFAULTS["corner_radius"]))
+    cfg["corner_radius"] = min(18, max(0, cr if cr is not None else 14))
+    for key in ("ui_font_family", "mono_font_family"):
+        val = cfg.get(key)
+        cfg[key] = val.strip()[:48] if isinstance(val, str) else ""
+    for key in (
+        "show_color_stripe",
+        "show_sparkline",
+        "show_spark_volume",
+        "show_company_name",
+        "show_row_pl",
+        "show_portfolio_footer",
+    ):
+        cfg[key] = _cfg_bool(cfg, key, True)
     for key in ("refresh_open", "refresh_closed"):
         minutes = _to_int(cfg.get(key), SETTINGS_DEFAULTS[key])
         if minutes is None:

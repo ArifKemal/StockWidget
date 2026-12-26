@@ -94,6 +94,11 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
 
     actions = [
         ("Ayarlar", "ayarlar tercihler settings", self.open_settings_editor),
+        (
+            "Tema & Düzen Stüdyosu",
+            "tema düzen stüdyo studio custom theme layout font",
+            self.open_theme_studio,
+        ),
         ("Sembol ekle / çıkar", "sembol ekle çıkar ticker", self.open_symbol_editor),
         ("Gruplar", "grup düzenle", self.open_group_editor),
         ("Portföy pozisyonları", "portföy pozisyon", self.open_portfolio_editor),
@@ -113,9 +118,8 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
     ]
     for label, keys, fn in actions:
         commands.append((label, keys, fn))
-    theme_labels = getattr(_swm(), "THEME_LABEL", {}) or {}
-    for tkey in getattr(_swm(), "THEME_ORDER", ()):
-        ttitle = theme_labels.get(tkey, tkey.title())
+    for tkey in _swm().all_theme_order(self.cfg):
+        ttitle = _swm().theme_label(tkey, self.cfg)
         commands.append(
             (
                 "Tema: %s" % ttitle,

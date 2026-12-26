@@ -48,6 +48,8 @@ from portfolio_logic import (  # noqa: F401  (eski genel API korunur)
 import widget_features
 import updater_ui as _updater_ui
 import sec_xray_ui as _sec_xray_ui
+import dialogs_studio as _dialogs_studio
+import theme_engine
 import ticker_ui as _ticker_ui
 import fetch_engine as _fetch_engine
 import tray_ui as _tray_ui
@@ -456,8 +458,53 @@ ACCENT_HOVER = ENTRY_BORDER = ""
 THEME: Theme = Theme(**PALETTES["gece"])
 
 
-def apply_palette(name: str) -> None:
-    p = PALETTES.get(name) or PALETTES["gece"]
+def all_palettes(cfg: dict[str, Any] | None = None) -> dict[str, dict[str, str]]:
+    """Yerleşik 9 tema + kullanıcı tanımlı özel temaların birleşik sözlüğü."""
+    out: dict[str, dict[str, str]] = {k: dict(v) for k, v in PALETTES.items()}
+    customs = (cfg or {}).get("custom_themes") if isinstance(cfg, dict) else None
+    if isinstance(customs, dict):
+        for k, entry in customs.items():
+            if isinstance(entry, dict) and isinstance(entry.get("palette"), dict):
+                out[k] = dict(entry["palette"])
+    return out
+
+
+def all_theme_order(cfg: dict[str, Any] | None = None) -> tuple[str, ...]:
+    """Yerleşik temalar ardından kayıtlı özel tema anahtarları."""
+    customs = (cfg or {}).get("custom_themes") if isinstance(cfg, dict) else None
+    extra = tuple(customs.keys()) if isinstance(customs, dict) else ()
+    return THEME_ORDER + extra
+
+
+def theme_label(key: str, cfg: dict[str, Any] | None = None) -> str:
+    """Tema anahtarının görünen adını döndürür (yerleşik veya özel)."""
+    if key in THEME_LABEL:
+        return THEME_LABEL[key]
+    customs = (cfg or {}).get("custom_themes") if isinstance(cfg, dict) else None
+    if isinstance(customs, dict) and key in customs:
+        lbl = customs[key].get("label")
+        if isinstance(lbl, str) and lbl.strip():
+            return lbl.strip()
+    return key.removeprefix(theme_engine.CUSTOM_PREFIX).replace("-", " ").title()
+
+
+def apply_palette(
+    name: str,
+    custom_themes: dict[str, Any] | None = None,
+    palette_override: dict[str, str] | None = None,
+) -> None:
+    if isinstance(palette_override, dict):
+        p = theme_engine.derive_palette(
+            theme_engine.extract_seeds(palette_override),
+            overrides=palette_override,
+        )
+    elif isinstance(custom_themes, dict) and name in custom_themes:
+        raw_p = (custom_themes[name] or {}).get("palette") or {}
+        p = theme_engine.derive_palette(
+            theme_engine.extract_seeds(raw_p), overrides=raw_p
+        )
+    else:
+        p = PALETTES.get(name) or PALETTES["gece"]
     g = globals()
     theme = Theme(**p)
     g["THEME"] = theme
@@ -734,6 +781,7 @@ class StockWidget:
     # Diyaloglar dialogs.py modülünde tanımlı; burada metot olarak bağlanır.
     open_settings_editor = _dialogs.open_settings_editor
     _build_settings = _dialogs._build_settings
+    open_theme_studio = _dialogs_studio.open_theme_studio
     open_portfolio_editor = _dialogs.open_portfolio_editor
     open_portfolio_cashflow_editor = _dialogs.open_portfolio_cashflow_editor
     open_alarm_editor = _dialogs.open_alarm_editor
@@ -820,7 +868,7 @@ class StockWidget:
         self.S = _init_dpi()
         self.cfg = load_config()
         i18n.set_language(self.cfg.get("language", "tr"))
-        apply_palette(self.cfg["theme"])
+        apply_palette(self.cfg["theme"], self.cfg.get("custom_themes"))
         self.alpha = float(self.cfg["opacity"])
         self.density = self.cfg["density"]
         # Açılışta kart boş kalmasın: son başarılı fiyatlar anında gösterilir.
@@ -866,7 +914,8 @@ class StockWidget:
         self.PAD = self.s(16)
         self._set_density()
 
-        self.mono = pick_mono(self.root)
+        self._default_mono = pick_mono(self.root)
+        self.mono = self._default_mono
         self._setup_fonts()
 
         self.canvas = tk.Canvas(self.root, bg=bg_key, highlightthickness=0, bd=0,
@@ -999,16 +1048,22 @@ class StockWidget:
 
     def _setup_fonts(self) -> None:
         boost = 2 if self.cfg.get("accessibility_large") else 0
-        ui_kit.sync_fonts(mono=self.mono, boost=boost)
+        ui_fam = (self.cfg.get("ui_font_family") or "").strip() or "Segoe UI"
+        mono_cfg = (self.cfg.get("mono_font_family") or "").strip()
+        default_mono = str(
+            getattr(self, "_default_mono", None) or getattr(self, "mono", "Consolas")
+        )
+        self.mono = mono_cfg or default_mono
+        ui_kit.sync_fonts(mono=self.mono, boost=boost, ui_family=ui_fam)
         self.f_title = ui_kit.font_role("caption_b")
         self.f_sym = ui_kit.font_role("subhead")
         self.f_price = ui_kit.font_role("mono_price")
         self.f_pct = ui_kit.font_role("body_b")
         self.f_foot = ui_kit.font_role("caption")
         self.f_name = ui_kit.font_role("micro")
-        self.font_pct = tkfont.Font(root=self.root, family="Segoe UI",
+        self.font_pct = tkfont.Font(root=self.root, family=ui_fam,
                                     size=8 + boost, weight="bold")
-        self.font_name = tkfont.Font(root=self.root, family="Segoe UI",
+        self.font_name = tkfont.Font(root=self.root, family=ui_fam,
                                      size=6 + boost)
 
     def _set_density(self) -> None:
@@ -1019,7 +1074,10 @@ class StockWidget:
         self._row_f = self.ROW_H / float(self.s(46))
 
     def _win_width(self) -> int:
-        return self.s(560) if self.cfg.get("ticker_mode") else self.s(300)
+        if self.cfg.get("ticker_mode"):
+            return self.s(560)
+        cw = int(self.cfg.get("card_width", 300) or 300)
+        return self.s(min(380, max(240, cw)))
 
     def _ticker_height(self) -> int:
         base = 30 if self.density == "normal" else 26
@@ -1322,9 +1380,10 @@ class StockWidget:
         self._restore_position()
 
     def set_theme(self, key: str) -> None:
-        if key not in PALETTES or key == self.cfg.get("theme"):
+        customs = self.cfg.get("custom_themes") or {}
+        if (key not in PALETTES and key not in customs) or key == self.cfg.get("theme"):
             return
-        apply_palette(key)
+        apply_palette(key, customs)
         self.cfg["theme"] = key
         save_config(self.cfg)
         self._style_menus()
@@ -1333,6 +1392,37 @@ class StockWidget:
         if self._detail is not None:
             self._detail.render()
         self._refresh_settings()
+
+    def apply_studio_state(
+        self,
+        theme_key: str,
+        custom_themes: dict[str, Any],
+        layout_updates: dict[str, Any],
+        palette_override: dict[str, str] | None = None,
+        persist: bool = False,
+    ) -> None:
+        """Stüdyo canlı önizleme, geri alma ve kaydetme için tek uygulama yolu."""
+        clean_customs = theme_engine.clean_custom_themes(custom_themes)
+        self.cfg["custom_themes"] = clean_customs
+        if theme_key in PALETTES or theme_key in clean_customs:
+            self.cfg["theme"] = theme_key
+        for k, v in (layout_updates or {}).items():
+            if k == "density" and v in ("normal", "compact"):
+                self.cfg["density"] = v
+                self.density = v
+            elif k in theme_engine.LAYOUT_DEFAULTS:
+                self.cfg[k] = v
+        apply_palette(self.cfg["theme"], clean_customs, palette_override=palette_override)
+        self._setup_fonts()
+        self._set_density()
+        self._style_menus()
+        self.build_ui()
+        self._restore_position()
+        if self._detail is not None:
+            self._detail.render()
+        if persist:
+            save_config(self.cfg)
+            self._refresh_settings()
 
     def _apply_opacity(self, val: float) -> None:
         self.alpha = min(1.0, max(0.6, float(val)))
@@ -1610,12 +1700,15 @@ class StockWidget:
     def _macro_extra_height(self) -> int:
         return self.s(22) if self.cfg.get("macro_strip") else 0
 
+    def _show_portfolio_bar(self) -> bool:
+        return self._has_portfolio() and bool(self.cfg.get("show_portfolio_footer", True))
+
     def _row_height(self) -> int:
         if self.cfg.get("ticker_mode"):
             return self._ticker_height()
         n = len(getattr(self, "_view_symbols", None)
                 or self.cfg["symbols"])
-        extra = self.s(26) if self._has_portfolio() else 0
+        extra = self.s(26) if self._show_portfolio_bar() else 0
         extra += self._heatmap_extra_height()
         extra += self._macro_extra_height()
         return (self.HEADER_H + n * self.ROW_H + self.s(30) + extra)
@@ -1636,20 +1729,27 @@ class StockWidget:
             self._build_ticker_ui()
             return
         W, H = self.W, self._row_height()
+        cr_raw = int(self.cfg.get("corner_radius", 14))
+        cr_px = self.s(max(0, min(18, cr_raw)))
         if getattr(self, "_native_dwm", False):
             self.root.configure(bg=CARD)
             c.configure(bg=CARD)
-            update_borderless_dwm_border(self.root, border_color=DIVIDER)
+            update_borderless_dwm_border(
+                self.root, border_color=DIVIDER, corner_radius=cr_raw
+            )
             c.create_rectangle(0, 0, W, H, fill=CARD, outline="")
         else:
-            r = self.s(14)
+            r = cr_px
             if getattr(self, "_win10_rgn", False):
                 self.root.configure(bg=CARD)
                 c.configure(bg=CARD)
-            self._round_rect(0, 0, W - 1, H - 1, r, fill=CARD,
-                             outline=DIVIDER)
-            self._round_rect(1, 1, W - 2, H - 2, max(2, r - 1), fill="",
-                             outline=blend_color(FG, CARD, 0.90))
+            if r <= 0:
+                c.create_rectangle(0, 0, W - 1, H - 1, fill=CARD, outline=DIVIDER)
+            else:
+                self._round_rect(0, 0, W - 1, H - 1, r, fill=CARD,
+                                 outline=DIVIDER)
+                self._round_rect(1, 1, W - 2, H - 2, max(2, r - 1), fill="",
+                                 outline=blend_color(FG, CARD, 0.90))
             if getattr(self, "_win10_rgn", False):
                 apply_win10_round_region(self.root, W, H, r)
         c.create_text(self.PAD, self.s(17), text="TAKİP LİSTESİ",
@@ -1713,7 +1813,7 @@ class StockWidget:
             fy += self._macro_extra_height()
             c.create_line(self.PAD, fy, W - self.PAD, fy, fill=DIVIDER)
         self._pf_y = None
-        if self._has_portfolio():
+        if self._show_portfolio_bar():
             self._pf_y = fy + self.s(4)
             self._draw_portfolio(self._pf_y)
             fy2 = self._pf_y + self.s(22)
@@ -1748,7 +1848,11 @@ class StockWidget:
         self.cfg["x"], self.cfg["y"] = x, y
         self.root.geometry("%dx%d+%d+%d" % (W, H, x, y))
         if getattr(self, "_win10_rgn", False):
-            r = self.s(12) if self.cfg.get("ticker_mode") else self.s(14)
+            r = (
+                self.s(12)
+                if self.cfg.get("ticker_mode")
+                else self.s(max(0, min(18, int(self.cfg.get("corner_radius", 14)))))
+            )
             apply_win10_round_region(self.root, W, H, r)
 
     def _render_row(self, sym: str, info: dict[str, Any]) -> None:
@@ -1763,6 +1867,12 @@ class StockWidget:
         alarm_flags = tuple(sorted(k for k, v in flags.items() if v))
         pos_rec = (self.cfg.get("positions") or {}).get(sym) or {}
         pos_key = (_to_float(pos_rec.get("qty")), _to_float(pos_rec.get("avg")))
+        show_stripe = bool(self.cfg.get("show_color_stripe", True))
+        show_spark = bool(self.cfg.get("show_sparkline", True))
+        show_vol = bool(self.cfg.get("show_spark_volume", True)) and show_spark
+        show_name = bool(self.cfg.get("show_company_name", True))
+        show_pl = bool(self.cfg.get("show_row_pl", True))
+        badge_style = str(self.cfg.get("badge_style", "pill"))
         # Değişmeyen satırı yeniden çizmek yerine mevcut canvas öğelerini koru.
         key = (info.get("price"), info.get("change_pct"),
                info.get("ext_session"), info.get("ext_price"),
@@ -1771,7 +1881,8 @@ class StockWidget:
                self.offline, getattr(self, "stale", False), alarm_flags,
                pos_key, tuple(spark),
                tuple(_to_float(v) or 0.0
-                     for v in (info.get("spark_volumes") or [])[-4:]))
+                     for v in (info.get("spark_volumes") or [])[-4:]),
+               show_stripe, show_spark, show_vol, show_name, show_pl, badge_style)
         keys = getattr(self, "_render_keys", None)
         if keys is None:
             keys = self._render_keys = {}
@@ -1784,9 +1895,10 @@ class StockWidget:
         group = (self.cfg.get("symbol_groups") or {}).get(sym, "")
         custom_color = (self.cfg.get("symbol_colors") or {}).get(sym)
         scol = custom_color or widget_features.symbol_color(sym, group)
-        c.create_rectangle(self.PAD - self.s(7), y + self.ro(8),
-                           self.PAD - self.s(4), y + self.ro(36),
-                           fill=scol, outline="", tags=tags)
+        if show_stripe:
+            c.create_rectangle(self.PAD - self.s(7), y + self.ro(8),
+                               self.PAD - self.s(4), y + self.ro(36),
+                               fill=scol, outline="", tags=tags)
         if group:
             c.create_text(self.PAD + self.s(62), y + self.ro(9), text=group[:8],
                           anchor="w", fill=scol, font=ui_kit.ui_font(6, "bold"),
@@ -1817,31 +1929,40 @@ class StockWidget:
         price_col = (DIM if getattr(self, "stale", False)
                      else MUTED if self.offline else FG)
         c.itemconfig(it["price"], text=price_txt, fill=price_col)
-        # değişim rozeti (trend oklu)
+        # değişim rozeti (trend oklu; hap / köşeli / sade metin)
         tw = self.font_pct.measure(i18n.tr(txt))
         ph = self.ro(17)
-        pw = tw + self.s(14)
+        pw = tw + (self.s(4) if badge_style == "minimal" else self.s(14))
         x2 = self.W - self.PAD
         x1 = x2 - pw
         y1 = y + self.ro(26)
-        self._round_rect(x1, y1, x2, y1 + ph, ph // 2, fill=bg,
-                         tags=tags)
-        c.create_text((x1 + x2) / 2.0, y1 + ph / 2.0, text=txt, fill=col,
-                      font=self.f_pct, tags=tags)
+        if badge_style == "pill":
+            self._round_rect(x1, y1, x2, y1 + ph, ph // 2, fill=bg, tags=tags)
+        elif badge_style == "square":
+            self._round_rect(x1, y1, x2, y1 + ph, max(2, self.s(3)), fill=bg, tags=tags)
+        c.create_text(
+            x2 if badge_style == "minimal" else (x1 + x2) / 2.0,
+            y1 + ph / 2.0,
+            text=txt,
+            anchor="e" if badge_style == "minimal" else "center",
+            fill=col,
+            font=self.f_pct,
+            tags=tags,
+        )
         # Aktif alarm: renkten bağımsız küçük elmas işareti
         if alarm_flags:
             c.create_text(self.PAD + self.s(64), y + self.ro(12), text="◆",
                           fill=AMBER, font=ui_kit.ui_font(6),
                           tags=tags)
         # şirket adı ve (varsa) pozisyon K/Z yüzdesi
-        name = info.get("name") or ""
-        nx = self.PAD + self.s(78)
+        name = (info.get("name") or "") if show_name else ""
+        nx = self.PAD + self.s(78) if show_spark else self.PAD
         pl_txt = ""
         pl_col = DIM
         qty = _to_float(pos_rec.get("qty"))
         avg = _to_float(pos_rec.get("avg"))
         base_price = price_val   # PÖ/PS açıkken gösterilen (seans dışı) fiyat
-        if qty and qty > 0 and avg and avg > 0 and base_price is not None:
+        if show_pl and qty and qty > 0 and avg and avg > 0 and base_price is not None:
             pl_pct = (base_price / avg - 1.0) * 100.0
             pl_txt = "%+.1f%%" % pl_pct
             pl_col = GREEN if pl_pct >= 0 else RED
@@ -1861,7 +1982,7 @@ class StockWidget:
         vols = [_to_float(v) or 0.0 for v in (info.get("spark_volumes") or [])]
         sw, sh = self.s(72), self.ro(16)
         sx1, sy1 = self.PAD, y + self.ro(25)
-        if len(spark) > 1 and len(vols) == len(spark) and max(vols or [0]) > 0:
+        if show_vol and len(spark) > 1 and len(vols) == len(spark) and max(vols or [0]) > 0:
             vmax = max(vols)
             n = len(vols)
             bw = sw / float(n)
@@ -1882,7 +2003,7 @@ class StockWidget:
                               text="H", anchor="nw", fill=AMBER,
                               font=ui_kit.ui_font(6, "bold"), tags=tags)
         # sparkline (PIL ile anti-aliased; aynı seri için PhotoImage önbelleği)
-        if len(spark) > 1:
+        if show_spark and len(spark) > 1:
             sx1, sy1 = self.PAD, y + self.ro(25)
             if PIL_AVAILABLE:
                 cache = getattr(self, "_spark_cache", None)
@@ -1914,7 +2035,7 @@ class StockWidget:
                 c.create_oval(pts[-2] - self.s(2), pts[-1] - self.s(2),
                               pts[-2] + self.s(2), pts[-1] + self.s(2),
                               fill=spark_col, outline="", tags=tags)
-        else:
+        elif show_spark:
             # veri gelene kadar iskelet çizgi
             c.create_line(self.PAD, y + self.ro(32), self.PAD + sw,
                           y + self.ro(32), fill=DIVIDER, width=1,
@@ -2552,7 +2673,7 @@ class StockWidget:
         if key == self.cfg.get("theme"):
             return
         self.set_theme(key)
-        self._settings_note("Tema: %s." % THEME_LABEL.get(key, key))
+        self._settings_note("Tema: %s." % theme_label(key, self.cfg))
 
     def _pick_language(self, key: str) -> None:
         if key not in ("tr", "en") or key == self.cfg.get("language"):

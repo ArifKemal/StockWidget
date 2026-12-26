@@ -67,13 +67,19 @@ FONT_ROLES: dict[str, tuple[int, str, bool]] = {
 }
 
 
-def sync_fonts(mono: str | None = None, boost: int | None = None) -> None:
-    """Etkin monospace yazı tipini ve erişilebilirlik ölçek artışını senkronlar."""
-    global _MONO_FONT, _FONT_BOOST
-    if mono:
-        _MONO_FONT = mono
+def sync_fonts(
+    mono: str | None = None,
+    boost: int | None = None,
+    ui_family: str | None = None,
+) -> None:
+    """Etkin UI/monospace yazı tipini ve erişilebilirlik ölçek artışını senkronlar."""
+    global _UI_FONT, _MONO_FONT, _FONT_BOOST
+    if mono is not None:
+        _MONO_FONT = mono or "Consolas"
     if boost is not None:
         _FONT_BOOST = max(0, int(boost))
+    if ui_family is not None:
+        _UI_FONT = ui_family.strip() or "Segoe UI"
 
 
 def ui_font(
@@ -198,13 +204,19 @@ def apply_borderless_dwm(
 def update_borderless_dwm_border(
     win: tk.Misc,
     border_color: str | None = None,
+    corner_radius: int | None = None,
 ) -> None:
-    """Tema değişiminde Windows 11 native DWM çerçeve rengini günceller."""
+    """Tema/köşe değişiminde Windows 11 native DWM çerçevesini günceller."""
     if not is_win11():
         return
     try:
         hwnd = _window_hwnd(win)
         dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        if corner_radius is not None:
+            r = int(corner_radius)
+            # DWMWCP_DONOTROUND=1, DWMWCP_ROUND=2, DWMWCP_ROUNDSMALL=3
+            pref = ctypes.c_int(1 if r <= 0 else (3 if r <= 8 else 2))
+            dwm(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
         border = ctypes.c_int(_hex_to_colorref(border_color or _THEME.divider))
         dwm(hwnd, 34, ctypes.byref(border), ctypes.sizeof(border))
     except (AttributeError, OSError, tk.TclError, ValueError):

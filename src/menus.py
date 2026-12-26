@@ -37,6 +37,7 @@ def _build_menu(self) -> None:
     )
     self.menu = m
     m.add_command(label="Ayarlar…", command=self.open_settings_editor)
+    m.add_command(label="Tema & Düzen Stüdyosu…", command=self.open_theme_studio)
     m.add_separator()
     m.add_command(label="Sembol ekle / çıkar…", command=self.open_symbol_editor)
 
