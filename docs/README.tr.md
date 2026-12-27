@@ -54,15 +54,14 @@ scoop install stockwidget
 
 ## Öne Çıkan Özellikler
 
-- **Kompakt kart:** Anlık fiyat, günlük değişim, hacim barlı mini grafik, `PÖ`/`PS` seans dışı rozeti, sürükleyerek manuel sıralama ve açılışta önbellekten anında gösterim.
-- **Detay paneli:** `1G / 1H / 1A / 1Y` çizgi ve mum grafikleri, sürükleyerek yakınlaştırma, log ölçek, `SMA 20`, gün içi `VWAP` eğrisi, ABD `PÖ`/`PS` seans bantları, isteğe bağlı Wilder `RSI` & `MACD` osilatör alt panelleri, endeks/sembol karşılaştırması, teknik gösterge şeridi, açılış/önceki kapanış/maliyet/hedef tikli konum çubukları, temel veriler ve daraltılabilir haber rayı.
-- **Portföy & nakit defteri:** Maliyet, hedef fiyat, not, nakit bakiyeleri, temettü ve realize K/Z defteri, para birimi başına ayrı toplamlar (kur tahmini yapılmaz), CSV içe/dışa aktarma, dağılım grafiği (çubuk/pasta), korelasyon matrisi, tutar gizleme düğmesi ve doğrulanmış tam JSON yedekleme/geri yükleme.
-- **Akıllı alarmlar:** Fiyat, günlük değişim, K/Z, hacim katı (`HACIM×`), `RSI` ve `SMA 20` kesişimi alarmları; sessiz saat, erteleme, isteğe bağlı ses ve tepsi bildirimi.
-- **Çoklu piyasa:** ABD (erken kapanış ve seans dışı dahil), BIST (tatiller + `₺` biçimi) ve 7/24 kripto profilleri; seansa göre otomatik yenileme hızı.
-- **SEC EDGAR 5 Saniyelik Röntgen (ABD hisseleri):** API anahtarsız, isteğe bağlı resmi SEC EDGAR analizi (24 saat önbellekli): nakit/borç, aylık nakit yakımı & runway, 1Y hisse seyreltmesi, 4 çeyrek nakit/hisse trendi, 180 gün `S-3`/`424B*` ve 90 gün kritik `8-K` / `Form 4` / `Rule 144` sinyalleri, tıklanabilir `sec.gov` bağlantıları ve tek tıkla Markdown özet kopyalama.
-- **Tema & Düzen Stüdyosu:** Widget üzerinde anlık canlı önizlemeli özel tema editörü (6 ana renkten 20 token otomatik türetimi + açılır 20 token gelişmiş panel, WCAG 2.1 kontrast uyarısı, 20'ye kadar isimli özel tema ve tek tıkla JSON kopyala/yapıştır paylaşımı) ve kart düzeni özelleştirici (`Klasik / Minimal / Trader` şablonları, satır öğesi aç/kapa, `240–380 px` kart genişliği, `0–18 px` köşe yuvarlaklığı, hap/köşeli/sade rozetler, sistem UI ve monospace fiyat fontu seçici).
-- **Özelleştirme & hız:** 9 yerleşik tema (4 cyberpunk paleti dahil: **Neon**, **Siber**, **Synth**, **Blade**) + özel temalar, `%60–100` opaklık, normal/kompakt yoğunluk, büyük metin erişilebilirlik modu, kayan ticker modu, mini heatmap, opsiyonel makro şerit, çoklu monitör kenar yapışma, 4x anti-aliased PIL grafikler, sıfır kırpışmalı önbellekli çizim ve SHA-256 doğrulamalı tek tıkla uygulama içi güncelleme.
-- **Kibar veri kullanımı:** Döngüde sembol başına tek Yahoo Finance isteği, hata durumunda anahtarsız Nasdaq yedeği (`NQ` rozeti), üstel geri çekilme ve `429 Retry-After` uyumu (5 sembol ≈ günde ~300 istek).
+- **Kompakt kart:** Canlı fiyat değişiminde yumuşak yeşil/kırmızı tick parlaması, hacim barlı mini grafikler, `PÖ`/`PS` rozetleri, sürükle-bırak sıralama, silmede hover'da duraklayan 5 sn **Geri Al** şeridi ve önbellekten anında açılış.
+- **Zengin detay paneli:** `1G / 1H / 1A / 1Y` 4x anti-aliased çizgi ve mum grafikleri, sürükleyerek yakınlaştırma, **`Shift+Sürükle` aralık ölçümü** (`+$ / % / süre`), log ölçek, `SMA 20`, gün içi `VWAP`, ABD `PÖ`/`PS` bantları, opsiyonel `RSI` & `MACD` panelleri, endeks karşılaştırması, temel veriler ve daraltılabilir haber rayı.
+- **Portföy & dağılım:** Maliyet, hedef fiyat, not, nakit ve temettü/realize K/Z defteri, para birimi bazlı ayrı toplamlar, CSV içe/dışa aktarma, **Çubuk / Pasta / Finviz tarzı Treemap** dağılım görünümleri, korelasyon matrisi, tutar gizleme ve doğrulanmış JSON yedekleme/geri yükleme.
+- **Akıllı alarmlar:** Fiyat, günlük değişim, K/Z, `HACIM×`, `RSI` ve `SMA 20` kesişimi alarmları; **geçmiş tetikleme sayısı önizlemesi**, sessiz saat, erteleme, opsiyonel ses ve tepsi bildirimi.
+- **SEC EDGAR 5 Saniyelik Röntgen (ABD hisseleri):** API anahtarsız, isteğe bağlı resmi SEC EDGAR analizi (24 sa önbellekli) — nakit/borç, aylık yakım & runway, 1Y seyreltme, 4 çeyrek trendi, 180g `S-3`/`424B*` & 90g `8-K`/`Form 4` sinyalleri, tıklanabilir `sec.gov` linkleri ve Markdown özet kopyalama.
+- **Tema & Düzen Stüdyosu:** Canlı önizlemeli özel tema editörü: **duvar kağıdından / görselden palet çıkarma**, 6 ana renkten 20 token otomatik türetimi (+ 20 token gelişmiş panel), WCAG 2.1 kontrast rozeti, 20'ye kadar kayıtlı özel tema ve JSON kopyala/yapıştır paylaşımı; tam kart düzeni (`Klasik / Minimal / Trader`, satır öğeleri, `240–380 px` genişlik, köşe yuvarlaklığı, rozetler, sistem fontları).
+- **Hızlı & klavye odaklı:** 9 yerleşik tema (**Gece**, **Slate**, **Grafit**, **Açık**, **Kontrast**, **Neon**, **Siber**, **Synth**, **Blade**) + 20'ye kadar özel tema, `Ctrl+K` komut paleti, aranabilir `? / F1` kısayol rehberi, kayan ticker, mini heatmap, makro şerit, çoklu monitör kenar yapışma, tek seferlik *Neler yeni?* kartı ve SHA-256 doğrulamalı tek tıkla güncelleme.
+- **Çoklu piyasa & kibar veri kullanımı:** ABD (erken kapanış + seans dışı), BIST (tatiller + `₺`) ve 7/24 kripto profilleri — döngüde sembol başına tek Yahoo isteği, anahtarsız Nasdaq yedeği (`NQ` rozeti), üstel geri çekilme ve `429 Retry-After` uyumu (5 sembol ≈ günde ~300 istek).
 
 ---
 
@@ -79,6 +78,16 @@ scoop install stockwidget
       <sub>Detay paneli: grafik, pozisyon göstergeleri, konum tikleri, teknik şerit ve haberler</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="44%">
+      <img src="ekran-studio.png" alt="Tema ve Düzen Stüdyosu ve duvar kağıdından palet çıkarma"><br>
+      <sub>Tema &amp; Düzen Stüdyosu: canlı önizleme, WCAG rozeti ve duvar kağıdından palet</sub>
+    </td>
+    <td align="center" width="56%">
+      <img src="ekran-treemap.png" alt="Portföy dağılımı Finviz tarzı Treemap"><br>
+      <sub>Portföy dağılımı: Çubuk, Pasta ve Finviz tarzı Treemap</sub>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -88,10 +97,13 @@ scoop install stockwidget
 | Kısayol | İşlem |
 |---|---|
 | `Ctrl+Alt+S` | Widget'ı her yerden göster / gizle |
-| `Ctrl+K` | Komut paleti (bulanık eylem ve sembol araması) |
-| `Ctrl+T` | Tek satır kayan ticker modu |
+| `Ctrl+K` | Komut paleti (bulanık eylem, tema ve sembol araması) |
+| `?` / `F1` | Gruplanmış ve aranabilir klavye kısayolları rehberi |
+| `Shift+Sürükle` | Detay grafiğinde iki nokta arası fiyat, `%` ve süre ölçümü |
 | `Ctrl+F` | Anında sembol / şirket filtresi |
-| `Esc` | Detay panelini / etkin pencereyi kapat |
+| `Ctrl+H` / `Ctrl+T` | Mini heatmap şeridi / kayan ticker modu |
+| `F5` | Fiyatları hemen yenile |
+| `Esc` | Aramayı, detay panelini veya etkin pencereyi kapat |
 
 Sembol, portföy, alarm, grafik katmanı, sıralama ve tüm ayarlar için kartta, satırda veya grafikte sağ tıklaman yeterli.
 
@@ -103,7 +115,7 @@ Sembol, portföy, alarm, grafik katmanı, sıralama ve tüm ayarlar için kartta
 ### Veri Kaynağı
 - **Birincil:** `query1.finance.yahoo.com/v8/finance/chart` — fiyat, gün istatistikleri, 1G grafiği ve temettü/bölünme işaretleri (`events=div,splits`) sembol başına **tek istekte** gelir.
 - **Seans dışı:** `includePrePost=true` ve açık `period1`/`period2` penceresiyle ek istek olmadan hesaplanır.
-- **1H / 1A / 1Y, temel veriler & haberler:** Yalnızca açıldığında istenir ve önbelleklenir (`1H`: 15 dk, `1A/1Y`: 60 dk, temel veriler: 6 sa, haberler: 30 dk).
+- **1H / 1A / 1Y, temel veriler & SEC Röntgen:** Yalnızca açıldığında istenir ve önbelleklenir (`1H`: 15 dk, `1A/1Y`: 60 dk, temel veriler: 6 sa, haberler: 30 dk, SEC EDGAR `data.sec.gov` / `www.sec.gov`: 24 sa).
 - **Otomatik yedek:** Yahoo hatasında (`429` hariç) 1–5 harfli ABD sembollerinde Nasdaq'ın anahtarsız `/info` + `/chart` uçları denenir (`NQ` rozeti; altbilgi gerçek zamanlı/gecikmeli durumunu gösterir).
 - **Yenileme profilleri:** Otomatik (günde ~480 istek bütçesi), Sakin (30 dk), Normal (15 dk), Aktif (5 dk); günlük kullanım sayaçları **Ayarlar → Veri** altında görünür.
 
@@ -137,7 +149,7 @@ python tools/ui_matrix.py
 
 ## Gizlilik
 
-StockWidget telemetri, analitik, çökme raporu veya kişisel veri **toplamaz** ve kullanıcı verilerini hiçbir harici sunucuya **göndermez**. Tüm izleme listeleri, portföy pozisyonları, alarmlar, notlar ve tercihler yalnızca yerel `%APPDATA%\StockWidget\` klasöründe saklanır. Ağ istekleri yalnızca halka açık piyasa fiyatları, grafikler, haberler ve temel veriler (Yahoo Finance / Nasdaq) ile yeni GitHub sürümlerini denetlemek (`api.github.com`) için yapılır.
+StockWidget telemetri, analitik, çökme raporu veya kişisel veri **toplamaz** ve kullanıcı verilerini hiçbir harici sunucuya **göndermez**. Tüm izleme listeleri, portföy pozisyonları, alarmlar, notlar ve tercihler yalnızca yerel `%APPDATA%\StockWidget\` klasöründe saklanır. Ağ istekleri yalnızca halka açık piyasa fiyatları, grafikler, haberler ve temel veriler (Yahoo Finance / Nasdaq), isteğe bağlı SEC Röntgen açıldığında resmi SEC bildirimleri (`data.sec.gov` / `www.sec.gov`) ile yeni GitHub sürümlerini denetlemek (`api.github.com`) için yapılır.
 
 ## Kod İmzalama
 

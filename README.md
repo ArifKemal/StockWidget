@@ -54,15 +54,14 @@ scoop install stockwidget
 
 ## Highlights
 
-- **Compact always-on-top card:** Live price, daily change, sparkline with volume bars, pre/post-market badges (`PRE`/`POST`), drag-to-reorder rows, and instant cached startup.
-- **Rich detail panel:** `1D / 1W / 1M / 1Y` line & candlestick charts, drag-to-zoom, log scale, `SMA 20`, intraday `VWAP` curve, US pre/post session bands, optional Wilder `RSI` & `MACD` oscillator sub-panels, benchmark & symbol comparison, technical strip, range bars with open/prev-close/cost/target ticks, fundamentals, and a collapsible news rail.
-- **Portfolio & cashflow:** Cost basis, targets, notes, cash balances, dividends & realized P/L ledger, per-currency totals (no hidden FX guesses), CSV import/export, allocation charts (bar/donut), correlation matrix, privacy hide-amount toggle, and verified JSON backup/restore.
-- **Smart alarms:** Price, daily-change, P/L, volume-spike, `RSI`, and `SMA 20` cross alerts with quiet hours, snooze, optional sound, and tray notifications.
-- **Multi-market aware:** US (with early-close & extended hours), BIST (Istanbul + holidays), and 24/7 crypto profiles with session-aware refresh pacing.
-- **SEC EDGAR 5-Second X-Ray (US stocks):** Keyless, on-demand official SEC EDGAR analysis (24h cached) showing cash/debt, YTD-adjusted monthly burn & runway, 1Y share dilution, 4-quarter cash & share trends, 180-day `S-3`/`424B*` filings, 90-day critical `8-K` & `Form 4`/`Rule 144` signals, clickable `sec.gov` links, and one-click Markdown summary copy.
-- **Theme & Layout Studio:** Live-preview custom theme editor (6 seed colors auto-deriving all 20 theme tokens + collapsible 20-token advanced editor, WCAG 2.1 contrast badge, up to 20 saved custom themes with one-click JSON copy/paste sharing) and full card layout customizer (`Classic / Minimal / Trader` presets, per-element row toggles, `240–380 px` card width, `0–18 px` corner radius, pill/square/minimal badges, and system UI/monospace font pickers).
-- **Customizable & fast:** 9 built-in themes (including 4 cyberpunk palettes: **Neon**, **Cyber**, **Synth**, **Blade**) + unlimited custom presets, opacity `60–100%`, normal/compact density, large-text accessibility mode, ticker tape mode, heatmap tiles, optional macro strip, multi-monitor edge docking, 4x anti-aliased PIL charts, zero-flicker cached rendering, and one-click SHA-256 verified in-app updates.
-- **Polite by design:** One Yahoo Finance chart request per symbol per cycle with automatic keyless Nasdaq fallback (`NQ` badge), exponential backoff, and `429 Retry-After` pacing (~300 requests/day for 5 symbols).
+- **Compact always-on-top card:** Live prices with subtle green/red tick flash on updates, sparklines with volume bars, `PRE`/`POST` badges, drag-to-reorder rows, hover-pausing 5s **Undo** toast on removal, and instant cached startup.
+- **Rich detail panel:** `1D / 1W / 1M / 1Y` 4x anti-aliased line & candlestick charts, drag-to-zoom, **`Shift+Drag` range measurement** (`+$ / % / span`), log scale, `SMA 20`, intraday `VWAP`, US pre/post bands, optional `RSI` & `MACD` panels, benchmark comparison, fundamentals, and collapsible news rail.
+- **Portfolio & allocation:** Cost basis, targets, notes, cash & dividend/realized P/L ledger, per-currency totals, CSV import/export, **Bar / Donut / Finviz-style Treemap** allocation views, correlation matrix, privacy mask, and verified JSON backup/restore.
+- **Smart alarms:** Price, daily-change, P/L, volume-spike, `RSI`, and `SMA 20` cross alerts with **historical hit-count preview**, quiet hours, snooze, optional sound, and tray notifications.
+- **SEC EDGAR 5-Second X-Ray (US stocks):** Keyless, on-demand official SEC EDGAR analysis (24h cached) — cash/debt, burn & runway, 1Y dilution, 4-quarter trends, 180d `S-3`/`424B*` & 90d `8-K`/`Form 4` signals, clickable `sec.gov` links, and Markdown summary copy.
+- **Theme & Layout Studio:** Live-preview editor with **wallpaper / image palette extraction**, 6 seed colors auto-deriving 20 tokens (+ advanced 20-token editor), WCAG 2.1 contrast badge, up to 20 saved custom themes with JSON copy/paste sharing, and full layout controls (`Classic / Minimal / Trader`, row toggles, `240–380 px` width, corner radius, badges, and system fonts).
+- **Fast & keyboard-first:** 9 built-in themes (**Night**, **Slate**, **Graphite**, **Light**, **High Contrast**, **Neon**, **Cyber**, **Synth**, **Blade**) + up to 20 custom themes, `Ctrl+K` command palette, searchable `? / F1` shortcuts guide, ticker tape, mini heatmap, macro strip, multi-monitor docking, one-time *What's New* card, and SHA-256 verified in-app updates.
+- **Multi-market & polite:** US (with early-close & extended hours), BIST (Istanbul + holidays), and 24/7 crypto profiles — one Yahoo chart request per symbol per cycle with keyless Nasdaq fallback (`NQ` badge), exponential backoff, and `429 Retry-After` pacing (~300 req/day for 5 symbols).
 
 ---
 
@@ -72,11 +71,21 @@ scoop install stockwidget
   <tr>
     <td align="center" width="38%">
       <img src="docs/ekran-ana.png" alt="Main compact stock card"><br>
-      <sub>Compact card, sparklines & portfolio summary</sub>
+      <sub>Compact card, sparklines &amp; portfolio summary</sub>
     </td>
     <td align="center" width="62%">
       <img src="docs/ekran-detay.png" alt="Detail chart panel and news rail"><br>
-      <sub>Detail panel: chart, position markers, range ticks, tech strip & news rail</sub>
+      <sub>Detail panel: chart, position markers, range ticks, tech strip &amp; news rail</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="44%">
+      <img src="docs/ekran-studio.png" alt="Theme and Layout Studio with wallpaper palette extraction"><br>
+      <sub>Theme &amp; Layout Studio: live preview, WCAG badge &amp; wallpaper extraction</sub>
+    </td>
+    <td align="center" width="56%">
+      <img src="docs/ekran-treemap.png" alt="Portfolio allocation Finviz-style treemap"><br>
+      <sub>Portfolio allocation: Bar, Donut &amp; Finviz-style Treemap</sub>
     </td>
   </tr>
 </table>
@@ -88,10 +97,13 @@ scoop install stockwidget
 | Shortcut | Action |
 |---|---|
 | `Ctrl+Alt+S` | Show / hide widget globally |
-| `Ctrl+K` | Open command palette (fuzzy actions & symbols) |
-| `Ctrl+T` | Toggle scrolling ticker tape mode |
+| `Ctrl+K` | Open command palette (fuzzy actions, themes & symbols) |
+| `?` / `F1` | Open grouped & searchable keyboard shortcuts guide |
+| `Shift+Drag` | Measure price, `%` change & span on the detail chart |
 | `Ctrl+F` | Instant symbol / company filter |
-| `Esc` | Close detail panel / active overlay |
+| `Ctrl+H` / `Ctrl+T` | Toggle mini heatmap strip / scrolling ticker tape mode |
+| `F5` | Refresh prices immediately |
+| `Esc` | Close search, detail panel, or active overlay |
 
 Right-click the card, any row, or the detail chart for all menus, alarms, overlays, and settings.
 
@@ -103,7 +115,7 @@ Right-click the card, any row, or the detail chart for all menus, alarms, overla
 ### Data Sources
 - **Primary:** `query1.finance.yahoo.com/v8/finance/chart` — price, day stats, 1D chart, and dividend/split events (`events=div,splits`) in **one request** per symbol per cycle.
 - **Extended hours:** `includePrePost=true` with explicit `period1`/`period2` window (no extra request).
-- **1W / 1M / 1Y & fundamentals:** Loaded lazily on click and cached (`1W`: 15 min, `1M/1Y`: 60 min, fundamentals: 6 h, news: 30 min).
+- **1W / 1M / 1Y, fundamentals & SEC X-Ray:** Loaded lazily on demand and cached (`1W`: 15 min, `1M/1Y`: 60 min, fundamentals: 6 h, news: 30 min, SEC EDGAR `data.sec.gov` / `www.sec.gov`: 24 h).
 - **Automatic fallback:** On Yahoo errors (excluding `429`), simple 1–5 letter US symbols fall back to Nasdaq's keyless `/info` + `/chart` endpoints (`NQ` badge; footer indicates real-time vs delayed).
 - **Refresh profiles:** Auto (~480 req/day budget scaled to symbol count), Calm (30 m), Normal (15 m), Active (5 m), with API usage stats in **Settings → Data**.
 
@@ -137,7 +149,7 @@ python tools/ui_matrix.py
 
 ## Privacy
 
-StockWidget does **not** collect telemetry, analytics, crash reports, or any personal data, and does **not** transfer user data to any external server. All watchlists, portfolio positions, alarms, notes, and preferences are stored strictly locally in `%APPDATA%\StockWidget\`. Network requests are limited to fetching public market quotes, charts, news, and fundamentals (Yahoo Finance / Nasdaq) and checking for new public GitHub Releases (`api.github.com/repos/ArifKemal/StockWidget/releases/latest`).
+StockWidget does **not** collect telemetry, analytics, crash reports, or any personal data, and does **not** transfer user data to any external server. All watchlists, portfolio positions, alarms, notes, and preferences are stored strictly locally in `%APPDATA%\StockWidget\`. Network requests are limited to fetching public market quotes, charts, news, and fundamentals (Yahoo Finance / Nasdaq), optional on-demand US SEC filings (`data.sec.gov` / `www.sec.gov` when opening SEC X-Ray), and checking for new public GitHub Releases (`api.github.com/repos/ArifKemal/StockWidget/releases/latest`).
 
 ## Code Signing
 
