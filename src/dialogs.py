@@ -27,7 +27,7 @@ from dialogs_alarms import open_alarm_editor  # noqa: F401
 from dialogs_allocation import open_portfolio_allocation  # noqa: F401
 from dialogs_cashflow import open_portfolio_cashflow_editor  # noqa: F401
 from dialogs_correlation import open_correlation_matrix  # noqa: F401
-from dialogs_palette import toggle_command_palette  # noqa: F401
+from dialogs_palette import open_shortcuts_dialog, toggle_command_palette  # noqa: F401
 from dialogs_portfolio import open_portfolio_editor  # noqa: F401
 from dialogs_settings import _build_settings, open_settings_editor  # noqa: F401
 from sw_types import QuoteDict

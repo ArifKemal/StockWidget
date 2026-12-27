@@ -12,7 +12,7 @@ import ctypes
 from functools import partial
 import sys
 import tkinter as tk
-from tkinter import colorchooser, ttk
+from tkinter import colorchooser, filedialog, ttk
 import tkinter.font as tkfont
 from typing import Any
 
@@ -471,8 +471,47 @@ def open_theme_studio(self, initial_tab: str = "theme") -> tk.Toplevel:
         _apply_live()
         _set_status("Tema panodan yüklendi: %s" % label, sw.GREEN)
 
+    def _apply_extracted_image(path: str, label_hint: str) -> None:
+        seeds, _pal, err = theme_engine.extract_palette_from_image(path)
+        if err or not seeds:
+            _set_status(err or "Görselden tema çıkarılamadı.", sw.RED)
+            return
+        state["seeds"] = seeds
+        state["preset_overrides"].clear()
+        state["overrides"].clear()
+        state["theme_dirty"] = True
+        name_var.set(label_hint[:24])
+        _refresh_color_widgets()
+        _apply_live()
+        _set_status("Görselden palet çıkarıldı.", sw.GREEN)
+
+    def _from_wallpaper() -> None:
+        wp = theme_engine.get_windows_wallpaper_path()
+        if not wp:
+            _set_status("Masaüstü duvar kağıdı bulunamadı.", sw.AMBER)
+            return
+        lbl = "Wallpaper" if i18n.get_language() == "en" else "Duvar Kağıdı"
+        _apply_extracted_image(wp, lbl)
+
+    def _from_image_file() -> None:
+        path = filedialog.askopenfilename(
+            parent=dlg,
+            title=i18n.tr("Tema çıkarılacak görseli seç"),
+            filetypes=[
+                ("Images", "*.png;*.jpg;*.jpeg;*.webp;*.bmp"),
+                ("All files", "*.*"),
+            ],
+        )
+        if not path:
+            return
+        import os
+
+        stem = os.path.splitext(os.path.basename(path))[0].replace("_", " ").replace("-", " ").strip()
+        lbl = stem.title() or ("Image Theme" if i18n.get_language() == "en" else "Görsel Teması")
+        _apply_extracted_image(path, lbl)
+
     btn_row = tk.Frame(preset_card, bg=sw.RAISED)
-    btn_row.pack(fill="x", padx=s(10), pady=(0, s(8)))
+    btn_row.pack(fill="x", padx=s(10), pady=(0, s(4)))
     ui_kit.modern_button(
         btn_row,
         text="Tema olarak kaydet",
@@ -514,6 +553,37 @@ def open_theme_studio(self, initial_tab: str = "theme") -> tk.Toplevel:
         pady=s(2),
         command=_copy_json,
     ).pack(side="right", padx=(0, s(4)))
+
+    extract_row = tk.Frame(preset_card, bg=sw.RAISED)
+    extract_row.pack(fill="x", padx=s(10), pady=(0, s(8)))
+    tk.Label(
+        extract_row,
+        text="PALET ÇIKAR",
+        bg=sw.RAISED,
+        fg=sw.DIM,
+        font=ui_kit.ui_font(6, "bold"),
+        anchor="w",
+    ).pack(side="left", padx=(0, s(6)))
+    ui_kit.modern_button(
+        extract_row,
+        text="Duvar kağıdımdan",
+        bg=sw.BTN,
+        fg=sw.ACCENT,
+        font=ui_kit.ui_font(7, "bold"),
+        padx=s(8),
+        pady=s(2),
+        command=_from_wallpaper,
+    ).pack(side="left", padx=(0, s(4)))
+    ui_kit.modern_button(
+        extract_row,
+        text="Görselden…",
+        bg=sw.BTN,
+        fg=sw.FG,
+        font=ui_kit.ui_font(7),
+        padx=s(8),
+        pady=s(2),
+        command=_from_image_file,
+    ).pack(side="left")
 
     # ── 6 Akıllı Ana Renk (2×3) ──
     seeds_card = ui_kit.modern_card(theme_frame)
@@ -1110,4 +1180,5 @@ def open_theme_studio(self, initial_tab: str = "theme") -> tk.Toplevel:
     dlg._studio_save_custom = _save_as_custom  # type: ignore[attr-defined]
     dlg._studio_apply_preset = _apply_layout_preset  # type: ignore[attr-defined]
     dlg._studio_switch_tab = _switch_tab  # type: ignore[attr-defined]
+    dlg._studio_extract_image = _apply_extracted_image  # type: ignore[attr-defined]
     return dlg

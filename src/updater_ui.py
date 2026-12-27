@@ -237,3 +237,98 @@ def open_update_dialog(
     sm = ctypes.windll.user32.GetSystemMetrics
     dlg.geometry("%dx%d+%d+%d" % (w, h, sm(0) // 2 - w // 2, sm(1) // 2 - h // 2))
     return dlg
+
+
+def open_whats_new_dialog(self: Any) -> tk.Toplevel:
+    """Sürüm yükseltmesi sonrası tek seferlik (veya Ctrl+K'dan) Neler Yeni? kartı."""
+    existing = getattr(self, "_whats_new_dlg", None)
+    if existing is not None and existing.winfo_exists():
+        existing.deiconify()
+        existing.lift()
+        existing.focus_set()
+        return existing
+    sw = _swm()
+    t = sw.THEME
+    s = self.s
+    dlg = tk.Toplevel(self.root)
+    self._whats_new_dlg = dlg
+    dlg.configure(bg=t.card)
+    dlg.attributes("-topmost", True)
+    dlg.title("Neler yeni?")
+    dlg.resizable(False, False)
+    try:
+        dlg.iconbitmap(sw.ICON_FILE)
+    except tk.TclError:
+        pass
+    ui_kit.dark_title_bar(dlg)
+
+    def _ack_and_close() -> None:
+        if self.cfg.get("last_seen_version") != sw.APP_VERSION:
+            self.cfg["last_seen_version"] = sw.APP_VERSION
+            sw.save_config(self.cfg)
+        try:
+            dlg.destroy()
+        except tk.TclError:
+            pass
+
+    dlg.protocol("WM_DELETE_WINDOW", _ack_and_close)
+    dlg.bind("<Escape>", lambda _e: _ack_and_close())
+    dlg._whats_new_ack = _ack_and_close  # type: ignore[attr-defined]
+    dlg.bind(
+        "<Destroy>",
+        lambda e: setattr(self, "_whats_new_dlg", None) if e.widget is dlg else None,
+    )
+
+    ui_kit.dialog_header(
+        dlg,
+        "Neler yeni?",
+        pad=s(16),
+        subtitle="Bu sürümde öne çıkan yenilikler.",
+        badge="v" + str(sw.APP_VERSION),
+    )
+
+    body = ui_kit.modern_card(dlg)
+    body.pack(fill="x", padx=s(16), pady=(0, s(10)))
+    for idx, (title, desc) in enumerate(_updater.WHATS_NEW_ITEMS):
+        if idx > 0:
+            tk.Frame(body, bg=t.divider, height=1).pack(fill="x", padx=s(10))
+        row = tk.Frame(body, bg=t.raised)
+        row.pack(fill="x", padx=s(10), pady=s(6))
+        tk.Label(
+            row,
+            text="✦ " + title,
+            bg=t.raised,
+            fg=t.accent,
+            font=ui_kit.ui_font(8, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            row,
+            text=desc,
+            bg=t.raised,
+            fg=t.muted,
+            font=ui_kit.ui_font(7),
+            anchor="w",
+            justify="left",
+            wraplength=s(350),
+        ).pack(fill="x", pady=(s(2), 0))
+
+    foot = tk.Frame(dlg, bg=t.card)
+    foot.pack(fill="x", padx=s(16), pady=(0, s(12)))
+    ui_kit.modern_button(
+        foot,
+        text="Anladım",
+        bg=t.accent,
+        fg=ui_kit.contrast_fg(t.accent),
+        font=ui_kit.ui_font(8, "bold"),
+        padx=s(16),
+        pady=s(4),
+        command=_ack_and_close,
+    ).pack(side="right")
+
+    dlg.update_idletasks()
+    w = max(s(390), dlg.winfo_reqwidth())
+    h = dlg.winfo_reqheight()
+    sm = ctypes.windll.user32.GetSystemMetrics
+    dlg.geometry("%dx%d+%d+%d" % (w, h, sm(0) // 2 - w // 2, sm(1) // 2 - h // 2))
+    return dlg

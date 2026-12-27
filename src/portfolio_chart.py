@@ -41,6 +41,7 @@ def _render_portfolio_curve(
     fill: bool,
     line_width: float,
     dot_radius: float,
+    master: Any = None,
 ) -> Any:
     """4x anti-aliased portföy eğrisi (+ opsiyonel gradient dolgu ve bitiş noktası)."""
     if not _PIL_OK or w < 8 or h < 8 or len(pts) < 2:
@@ -56,7 +57,7 @@ def _render_portfolio_curve(
         line_width=line_width,
         dot_radius=dot_radius,
     )
-    return ImageTk.PhotoImage(img)
+    return ImageTk.PhotoImage(img, master=master)
 
 
 def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
@@ -372,6 +373,7 @@ def build_portfolio_history_card(app: Any, dlg: tk.Toplevel, cur: str) -> None:
             fill=bool(fill_var.get()),
             line_width=max(1.2, 1.8 * app.S),
             dot_radius=float(s(2.5)),
+            master=hc,
         )
         hist_state["photo"] = photo
         if photo is not None:

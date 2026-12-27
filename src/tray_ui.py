@@ -220,6 +220,9 @@ def hide_window(self: Any) -> None:
         "_groups_dlg",
         "_xray_dialog",
         "_studio_dlg",
+        "_undo_toast",
+        "_whats_new_dlg",
+        "_shortcuts_dlg",
     ):
         dlg = getattr(self, attr, None)
         if dlg is None:

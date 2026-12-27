@@ -197,7 +197,9 @@ class StudioLiveUiTest(unittest.TestCase):
 
     def _make_app(self) -> sw.StockWidget:
         with mock.patch.object(sw, "hotkey_loop", lambda ev, st: ev.put("registered")):
-            app = sw.StockWidget()
+            app = sw.StockWidget.__new__(sw.StockWidget)
+            app.fetch_loop = lambda: None  # type: ignore[method-assign]
+            sw.StockWidget.__init__(app)
         app.check_updates = lambda silent=False: None  # type: ignore[method-assign]
         app.root.update()
         return app
@@ -207,6 +209,7 @@ class StudioLiveUiTest(unittest.TestCase):
         app.wake.set()
         try:
             sw.cancel_after_events(app.root)
+            sw.release_tk_variables(app)
             app.root.destroy()
         except Exception:
             pass

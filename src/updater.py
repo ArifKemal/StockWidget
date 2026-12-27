@@ -286,3 +286,46 @@ def launch_onefile_replace(
         close_fds=True,
     )
     return script_path
+
+
+WHATS_NEW_ITEMS: tuple[tuple[str, str], ...] = (
+    (
+        "Tema & Düzen Stüdyosu",
+        "6 ana renkten 20 token türeten canlı editör, duvar kağıdından palet çıkarma, kart genişliği, rozet ve font seçici.",
+    ),
+    (
+        "Grafik Ölçüm & Treemap",
+        "Detay grafiğinde Shift+Sürükle ile iki nokta arası fiyat/% ölçümü ve Portföy Dağılımı'nda Finviz tarzı Treemap.",
+    ),
+    (
+        "Geri Al Şeridi & Kısayol Rehberi",
+        "Sembol/alarm silmede hover'da duraklayan 5 sn Geri Al şeridi, ? / F1 kısayol rehberi ve canlı fiyat tick parlaması.",
+    ),
+    (
+        "4x Anti-Aliased Grafikler & SEC Röntgen",
+        "Pürüzsüz PIL eğrileri, alarm geçmişi tetikleme ipucu ve ABD hisseleri için 5 saniyelik SEC EDGAR Röntgen.",
+    ),
+)
+
+
+def _parse_ver_tuple(raw: str) -> tuple[int, ...] | None:
+    v = (raw or "").strip().lstrip("vV")
+    if not _VERSION_RE.fullmatch(v):
+        return None
+    parts = [int(p) for p in v.split(".")]
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
+
+
+def should_show_whats_new(last_seen: str | None, current_version: str) -> bool:
+    """Yalnızca önceki bir sürümden yükseltildiyse tek seferlik 'Neler yeni?' göster."""
+    prev = (last_seen or "").strip()
+    cur = (current_version or "").strip()
+    if not prev or not cur:
+        return False
+    prev_v = _parse_ver_tuple(prev)
+    cur_v = _parse_ver_tuple(cur)
+    if prev_v is None or cur_v is None:
+        return prev != cur
+    return cur_v > prev_v

@@ -47,6 +47,7 @@ from portfolio_logic import (  # noqa: F401  (eski genel API korunur)
     position_currency, previous_close_value, reference_close)
 import widget_features
 import updater_ui as _updater_ui
+from updater import should_show_whats_new  # noqa: F401
 import sec_xray_ui as _sec_xray_ui
 import dialogs_studio as _dialogs_studio
 import theme_engine
@@ -797,6 +798,7 @@ class StockWidget:
     open_correlation_matrix = _dialogs.open_correlation_matrix
     save_watchlist_dialog = _dialogs.save_watchlist_dialog
     toggle_command_palette = _dialogs.toggle_command_palette
+    open_shortcuts_dialog = _dialogs.open_shortcuts_dialog
     import_portfolio_csv = _data_transfer_ui.import_portfolio_csv
     export_portfolio_csv = _data_transfer_ui.export_portfolio_csv
     export_backup = _data_transfer_ui.export_backup
@@ -882,6 +884,12 @@ class StockWidget:
         self._selected_idx = 0
         self._view_symbols = list(self.cfg["symbols"])
         self._render_keys: dict[str, tuple[Any, ...]] = {}
+        self._prev_prices: dict[str, float] = {}
+        self._tick_flash_gen: dict[str, int] = {}
+        for _s, _q in (self.last or {}).items():
+            _p = _to_float((_q or {}).get("price"))
+            if _p is not None:
+                self._prev_prices[_s] = _p
         self._spark_cache: dict[tuple[Any, ...], Any] = {}
         self._snapshot_blob: str | None = None
         self._alarm_state: dict[str, Any] = {}
@@ -1013,6 +1021,8 @@ class StockWidget:
                              lambda e: self.canvas.config(cursor=""))
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
         self.root.bind("<F5>", lambda e: self._header_refresh())
+        self.root.bind("<F1>", lambda e: self.open_shortcuts_dialog())
+        self.root.bind("<KeyPress-question>", self._on_question_key)
         self.root.bind("<Control-f>", lambda e: self._toggle_search())
         self.root.bind("<Control-h>", lambda e: self.toggle_heatmap())
         self.root.bind("<Control-t>", lambda e: self.toggle_ticker())
@@ -1040,6 +1050,7 @@ class StockWidget:
             self.root.after(12000, self.exit_app)
         else:
             # Açılışta ve her 24 saatte bir; sessizce yalnızca yenilik varsa bildirir.
+            self.root.after(2500, self._maybe_show_whats_new)
             self.root.after(6000, self._periodic_update_check)
             if self.cfg.get("macro_strip"):
                 self.root.after(1500, self._ensure_macro_quotes)
@@ -1318,6 +1329,16 @@ class StockWidget:
             return "break"
         # Detay paneli kendi Esc bağını kurar; burada durdurma.
         return None
+
+    def _on_question_key(self, event: tk.Event | None = None) -> str | None:
+        if self._search_entry is not None:
+            try:
+                if self.root.focus_get() is self._search_entry:
+                    return None
+            except tk.TclError:
+                pass
+        self.open_shortcuts_dialog()
+        return "break"
 
     def copy_text(self, text: str) -> None:
         """Panoya kopyala; boş değer için sessizce hiçbir şey yapma."""
@@ -1929,6 +1950,21 @@ class StockWidget:
         price_col = (DIM if getattr(self, "stale", False)
                      else MUTED if self.offline else FG)
         c.itemconfig(it["price"], text=price_txt, fill=price_col)
+        # Canlı fiyat tick flash: açılış snapshot'ında değil, yalnızca canlı değişimde
+        prev_map = getattr(self, "_prev_prices", None)
+        if prev_map is None:
+            prev_map = self._prev_prices = {}
+        cur_p = _to_float(price_val)
+        if cur_p is not None:
+            prev_p = prev_map.get(sym)
+            prev_map[sym] = cur_p
+            if (
+                prev_p is not None
+                and abs(cur_p - prev_p) > 1e-9
+                and not getattr(self, "stale", False)
+                and not self.offline
+            ):
+                self._flash_price(sym, cur_p > prev_p)
         # değişim rozeti (trend oklu; hap / köşeli / sade metin)
         tw = self.font_pct.measure(i18n.tr(txt))
         ph = self.ro(17)
@@ -2040,6 +2076,57 @@ class StockWidget:
             c.create_line(self.PAD, y + self.ro(32), self.PAD + sw,
                           y + self.ro(32), fill=DIVIDER, width=1,
                           tags=tags)
+
+    def _flash_price(self, sym: str, up: bool) -> None:
+        """Fiyat canlı değiştiğinde rakamın arkasında 380 ms yumuşak ışık parıltısı."""
+        if not anim_enabled():
+            return
+        it = getattr(self, "items", {}).get(sym)
+        if not it:
+            return
+        c = self.canvas
+        flash_tag = "tick_flash_%s" % sym
+        try:
+            c.delete(flash_tag)
+            bbox = c.bbox(it["price"])
+        except tk.TclError:
+            return
+        if not bbox:
+            return
+        pad_x = self.s(4)
+        pad_y = self.s(1)
+        x1, y1, x2, y2 = bbox[0] - pad_x, bbox[1] - pad_y, bbox[2] + pad_x, bbox[3] + pad_y
+        gens = getattr(self, "_tick_flash_gen", None)
+        if gens is None:
+            gens = self._tick_flash_gen = {}
+        gen = gens.get(sym, 0) + 1
+        gens[sym] = gen
+        accent = GREEN if up else RED
+        self._round_rect(
+            x1, y1, x2, y2, max(2, self.s(4)),
+            fill=blend_color(CARD, accent, 0.30),
+            tags=(flash_tag, it["row_tag"]),
+        )
+        try:
+            c.tag_lower(flash_tag, it["price"])
+        except tk.TclError:
+            pass
+
+        def apply(p: float) -> None:
+            strength = max(0.0, 0.30 * (1.0 - p))
+            try:
+                c.itemconfig(flash_tag, fill=blend_color(CARD, accent, strength))
+            except tk.TclError:
+                pass
+
+        def done() -> None:
+            if gens.get(sym) == gen:
+                try:
+                    c.delete(flash_tag)
+                except tk.TclError:
+                    pass
+
+        run_anim(c, 380, apply, done=done, alive=lambda: gens.get(sym) == gen)
 
     def _show_market_tip(self, event: tk.Event | None = None) -> None:
         text = getattr(self, "_market_detail", "")
@@ -2526,7 +2613,36 @@ class StockWidget:
             self._render_row(sym, info)
         log.info("%s grafik alarmı %s: %s", sym, kind, price)
 
+    def show_undo_toast(
+        self, message: str, on_undo: Any, duration_ms: int = 5000
+    ) -> tk.Toplevel | None:
+        """Kartın kenarında hover'da duraklayan 5 sn Geri Al şeridi gösterir."""
+        root = getattr(self, "root", None)
+        if root is None:
+            return None
+        old = getattr(self, "_undo_toast", None)
+        if old is not None:
+            closer = getattr(old, "_undo_close", None)
+            if callable(closer):
+                closer()
+            else:
+                try:
+                    old.destroy()
+                except tk.TclError:
+                    pass
+        toast = ui_kit.show_undo_toast(
+            root,
+            message,
+            on_undo,
+            scale=getattr(self, "S", 1.0),
+            duration_ms=duration_ms,
+            width=getattr(self, "W", None),
+        )
+        self._undo_toast = toast
+        return toast
+
     def clear_chart_alarms(self, sym: str) -> None:
+        prev_rule = dict((self.cfg.get("alarms") or {}).get(sym) or {})
         self.cfg["alarms"] = clear_alarm_level(
             self.cfg.get("alarms") or {}, sym)
         save_config(self.cfg)
@@ -2536,6 +2652,18 @@ class StockWidget:
         if info:
             self._render_row(sym, info)
         log.info("%s grafik alarmları kaldırıldı", sym)
+        if prev_rule:
+            def _undo_alarms() -> None:
+                alarms = dict(self.cfg.get("alarms") or {})
+                alarms[sym] = dict(prev_rule)
+                self.cfg["alarms"] = alarms
+                save_config(self.cfg)
+                getattr(self, "_render_keys", {}).pop(sym, None)
+                if sym in self.last:
+                    self._render_row(sym, self.last[sym])
+                if self._detail is not None and self._detail.symbol == sym:
+                    self._detail.render()
+            self.show_undo_toast("%s alarmları kaldırıldı" % sym, _undo_alarms)
 
     def _refresh_remove_menu(self) -> None:
         self.remove_menu.delete(0, "end")
@@ -2593,11 +2721,26 @@ class StockWidget:
 
     def remove_symbol(self, sym: str) -> None:
         if sym in self.cfg["symbols"]:
+            idx = self.cfg["symbols"].index(sym)
+            saved_quote = dict(self.last.get(sym) or {}) if sym in self.last else None
             self.cfg["symbols"].remove(sym)
             save_config(self.cfg)
             self.last.pop(sym, None)
             self.build_ui()
             self._restore_position()
+
+            def _undo_remove() -> None:
+                syms = list(self.cfg.get("symbols") or [])
+                if sym not in syms:
+                    syms.insert(min(idx, len(syms)), sym)
+                    self.cfg["symbols"] = syms
+                    save_config(self.cfg)
+                if saved_quote:
+                    self.last[sym] = saved_quote
+                self.build_ui()
+                self._restore_position()
+
+            self.show_undo_toast("%s kaldırıldı" % sym, _undo_remove)
 
     # ---------- group editor ----------
 
@@ -3060,6 +3203,16 @@ class StockWidget:
         webbrowser.open(url)
 
     open_update_dialog = _updater_ui.open_update_dialog
+    open_whats_new = _updater_ui.open_whats_new_dialog
+
+    def _maybe_show_whats_new(self) -> None:
+        """Sürüm yükseltmesi sonrası tek seferlik Neler Yeni? kartını gösterir."""
+        last_seen = str(self.cfg.get("last_seen_version") or "").strip()
+        if should_show_whats_new(last_seen, APP_VERSION):
+            self.open_whats_new()
+        elif not last_seen:
+            self.cfg["last_seen_version"] = APP_VERSION
+            save_config(self.cfg)
 
     def _render_update_badge(self) -> None:
         """Yeni sürüm varsa alt çubukta sessiz, tıklanabilir ↑ vX.Y.Z rozeti çizer."""

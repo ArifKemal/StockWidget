@@ -112,6 +112,8 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
         ("Makro şerit", "makro endeks spy qqq vix usdtry", self.toggle_macro_strip),
         ("Ticker modu", "ticker kayan yazı", self.toggle_ticker),
         ("Odak modu", "odak focus", self.toggle_focus),
+        ("Klavye kısayolları", "kısayol shortcut help yardım f1 ?", self.open_shortcuts_dialog),
+        ("Neler yeni?", "neler yeni whats new changelog sürüm", self.open_whats_new),
         ("Güncelleme denetle", "güncelleme sürüm update", _update_action),
         ("Gizle", "gizle sakla", self.hide_window),
         ("Çıkış", "çıkış kapat exit", self.exit_app),
@@ -216,4 +218,236 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
     entry.bind("<KeyRelease>", refilter)
     entry.bind("<Key>", on_key, add="+")
     refilter()
+    return dlg
+
+
+_SHORTCUT_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "GENEL",
+        (
+            ("Ctrl+Alt+S", "Widget'ı göster / gizle (genel)"),
+            ("Ctrl+K", "Komut paleti"),
+            ("F5", "Fiyatları şimdi yenile"),
+            ("? / F1", "Klavye kısayolları"),
+            ("Ctrl++", "Büyük yazı tipi (erişilebilirlik)"),
+            ("Esc", "Aramayı veya açık pencereyi kapat"),
+        ),
+    ),
+    (
+        "KART VE LİSTE",
+        (
+            ("Ctrl+F", "Sembollerde hızlı arama"),
+            ("↑ / ↓", "Satırlar arasında gezin"),
+            ("Enter", "Seçili sembolün detayını aç"),
+            ("Ctrl+H", "Mini heatmap şeridini aç / kapat"),
+            ("Ctrl+T", "Kayan ticker modunu aç / kapat"),
+            ("Ctrl+← / →", "Odak modunda önceki / sonraki sembol"),
+            ("Sürükle", "Satır sırasını değiştir veya kartı taşı"),
+            ("Çift tık", "Üst / alt çubukta sembol editörünü aç"),
+            ("Sağ tık", "Satır veya genel bağlam menüsü"),
+        ),
+    ),
+    (
+        "DETAY VE GRAFİK",
+        (
+            ("Shift+Sürükle", "Grafikte iki nokta arası getiri ölç"),
+            ("Grafiğe tıkla", "Fiyat üzerinde hızlı alarm kur"),
+            ("Üzerinde gez", "Crosshair ile OHLC ve tarih oku"),
+        ),
+    ),
+    (
+        "STÜDYO VE DİYALOGLAR",
+        (
+            ("Ctrl+S", "Değişiklikleri kaydet (portföy, gruplar, alarmlar)"),
+            ("Esc", "Diyalogu kapat veya canlı önizlemeyi iptal et"),
+        ),
+    ),
+)
+
+
+def open_shortcuts_dialog(self: Any) -> tk.Toplevel:
+    """Gruplanmış ve aranabilir klavye kısayolları penceresi (? / F1)."""
+    existing = getattr(self, "_shortcuts_dlg", None)
+    if existing is not None and existing.winfo_exists():
+        existing.deiconify()
+        existing.lift()
+        existing.focus_set()
+        return existing
+    import ctypes
+
+    sw = _swm()
+    t = sw.THEME
+    s = self.s
+    dlg = tk.Toplevel(self.root)
+    self._shortcuts_dlg = dlg
+    dlg.configure(bg=t.card)
+    dlg.attributes("-topmost", True)
+    dlg.title("Klavye kısayolları")
+    dlg.resizable(False, False)
+    try:
+        dlg.iconbitmap(sw.ICON_FILE)
+    except tk.TclError:
+        pass
+    ui_kit.dark_title_bar(dlg)
+    dlg.bind("<Escape>", lambda _e: dlg.destroy())
+    dlg.bind(
+        "<Destroy>",
+        lambda e: setattr(self, "_shortcuts_dlg", None) if e.widget is dlg else None,
+    )
+
+    ui_kit.dialog_header(
+        dlg,
+        "Klavye kısayolları",
+        pad=s(16),
+        subtitle="Hızlı gezinme, grafik ölçümü ve pencere kontrolleri.",
+        badge="? / F1",
+    )
+
+    search_var = tk.StringVar(dlg)
+    search_entry = sw.modern_entry(
+        dlg,
+        textvariable=search_var,
+        bg=t.raised,
+        fg=t.fg,
+        insertbackground=t.fg,
+        font=ui_kit.ui_font(9),
+        highlightthickness=1,
+        highlightbackground=t.entry_border,
+        highlightcolor=t.accent,
+    )
+    search_entry.pack(fill="x", padx=s(16), pady=(0, s(8)), ipady=s(4))
+    dlg._shortcuts_search = search_entry  # type: ignore[attr-defined]
+
+    holder = tk.Frame(dlg, bg=t.card)
+    holder.pack(fill="both", expand=True, padx=s(16))
+    cv = tk.Canvas(
+        holder, bg=t.card, highlightthickness=0, bd=0, width=s(400), height=s(360)
+    )
+    cv.pack(side="left", fill="both", expand=True)
+    vs = sw.modern_scrollbar(
+        holder,
+        orient="vertical",
+        command=cv.yview,
+        width=s(8),
+        bg=t.card,
+        troughcolor=t.card,
+        bd=0,
+        relief="flat",
+        activebackground=t.btn,
+        highlightthickness=0,
+    )
+    inner = tk.Frame(cv, bg=t.card)
+    win = cv.create_window((0, 0), window=inner, anchor="nw")
+    cv.configure(yscrollcommand=vs.set)
+    inner.bind("<Configure>", lambda _e: cv.configure(scrollregion=cv.bbox("all")))
+    cv.bind("<Configure>", lambda e: cv.itemconfigure(win, width=e.width))
+    vs.pack(side="right", fill="y")
+
+    def _on_wheel(ev: tk.Event) -> None:
+        if ev.delta:
+            cv.yview_scroll(int(-ev.delta / 120), "units")
+
+    dlg.bind("<MouseWheel>", _on_wheel)
+
+    def render_list(_ev: Any = None) -> None:
+        for child in inner.winfo_children():
+            child.destroy()
+        q = search_entry.get().strip().casefold()
+        shown = 0
+        for group_title, items in _SHORTCUT_GROUPS:
+            t_group = sw.T(group_title)
+            matched: list[tuple[str, str]] = []
+            for key_txt, desc in items:
+                t_key = sw.T(key_txt)
+                t_desc = sw.T(desc)
+                if (
+                    not q
+                    or q in t_key.casefold()
+                    or q in t_desc.casefold()
+                    or q in t_group.casefold()
+                    or q in key_txt.casefold()
+                    or q in desc.casefold()
+                ):
+                    matched.append((key_txt, desc))
+            if not matched:
+                continue
+            tk.Label(
+                inner,
+                text=group_title,
+                bg=t.card,
+                fg=t.accent,
+                font=ui_kit.ui_font(7, "bold"),
+                anchor="w",
+            ).pack(fill="x", pady=(s(6) if shown else 0, s(3)))
+            card = ui_kit.modern_card(inner)
+            card.pack(fill="x", pady=(0, s(4)))
+            for idx, (key_txt, desc) in enumerate(matched):
+                shown += 1
+                if idx > 0:
+                    tk.Frame(card, bg=t.divider, height=1).pack(fill="x", padx=s(8))
+                row = tk.Frame(card, bg=t.raised)
+                row.pack(fill="x", padx=s(8), pady=s(4))
+                tk.Label(
+                    row,
+                    text=desc,
+                    bg=t.raised,
+                    fg=t.fg,
+                    font=ui_kit.ui_font(8),
+                    anchor="w",
+                ).pack(side="left", fill="x", expand=True)
+                pill = tk.Label(
+                    row,
+                    text=key_txt,
+                    bg=t.btn,
+                    fg=t.fg,
+                    font=(self.mono, 8, "bold"),
+                    padx=s(6),
+                    pady=s(1),
+                    highlightthickness=1,
+                    highlightbackground=t.divider,
+                )
+                pill.pack(side="right", padx=(s(8), 0))
+        if shown == 0:
+            tk.Label(
+                inner,
+                text="Eşleşen kısayol bulunamadı.",
+                bg=t.card,
+                fg=t.dim,
+                font=ui_kit.ui_font(8),
+                anchor="w",
+            ).pack(fill="x", pady=s(10))
+        dlg._shortcuts_count = shown  # type: ignore[attr-defined]
+        cv.yview_moveto(0.0)
+
+    search_entry.bind("<KeyRelease>", render_list)
+    dlg._shortcuts_refilter = render_list  # type: ignore[attr-defined]
+    render_list()
+
+    foot = tk.Frame(dlg, bg=t.card)
+    foot.pack(fill="x", padx=s(16), pady=(s(8), s(12)))
+    tk.Label(
+        foot,
+        text="Kısayol ara… (Esc ile kapat)",
+        bg=t.card,
+        fg=t.dim,
+        font=ui_kit.ui_font(7),
+        anchor="w",
+    ).pack(side="left")
+    ui_kit.modern_button(
+        foot,
+        text="Kapat",
+        bg=t.btn,
+        fg=t.fg,
+        font=ui_kit.ui_font(8),
+        padx=s(12),
+        pady=s(3),
+        command=dlg.destroy,
+    ).pack(side="right")
+
+    dlg.update_idletasks()
+    w = max(s(440), dlg.winfo_reqwidth())
+    h = min(s(540), dlg.winfo_reqheight())
+    sm = ctypes.windll.user32.GetSystemMetrics
+    dlg.geometry("%dx%d+%d+%d" % (w, h, sm(0) // 2 - w // 2, sm(1) // 2 - h // 2))
+    search_entry.focus_set()
     return dlg

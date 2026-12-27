@@ -67,6 +67,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "chart_session_bands": False,
     "chart_osc_rsi": False,
     "chart_osc_macd": False,
+    "last_seen_version": "",
     "custom_themes": {},
     **LAYOUT_DEFAULTS,
 }
@@ -592,7 +593,7 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
     cfg["ticker_mode"] = _cfg_bool(cfg, "ticker_mode", False)
     cfg["alarm_sound"] = _cfg_bool(cfg, "alarm_sound", False)
     cfg["watchlists"] = clean_watchlists(cfg.get("watchlists"))
-    if cfg.get("alloc_chart") not in ("bar", "pie"):
+    if cfg.get("alloc_chart") not in ("bar", "pie", "treemap"):
         cfg["alloc_chart"] = SETTINGS_DEFAULTS["alloc_chart"]
     if cfg.get("alloc_palette") not in ("categorical", "symbol"):
         cfg["alloc_palette"] = SETTINGS_DEFAULTS["alloc_palette"]
@@ -626,6 +627,8 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
     for key in ("ui_font_family", "mono_font_family"):
         val = cfg.get(key)
         cfg[key] = val.strip()[:48] if isinstance(val, str) else ""
+    lsv = cfg.get("last_seen_version")
+    cfg["last_seen_version"] = lsv.strip()[:24] if isinstance(lsv, str) else ""
     for key in (
         "show_color_stripe",
         "show_sparkline",

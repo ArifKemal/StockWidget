@@ -13,6 +13,7 @@ import tkinter as tk
 from functools import partial
 from typing import Any
 
+from chart_math import squarified_treemap
 from formatting import fmt_money
 from portfolio_logic import portfolio_allocation
 
@@ -47,6 +48,7 @@ def _render_donut_photo(
     bg_hex: str,
     ring_hex: str,
     active_idx: int | None = None,
+    master: Any = None,
 ) -> Any:
     """4x supersampled pürüzsüz PIL donut görüntüsü üretir (PIL yoksa None)."""
     if not _PIL_OK or size < 16 or not slices:
@@ -102,7 +104,7 @@ def _render_donut_photo(
     out_dim = size + 8
     resample = getattr(Image, "Resampling", Image).LANCZOS
     resized = img.resize((out_dim, out_dim), resample)
-    return ImageTk.PhotoImage(resized)
+    return ImageTk.PhotoImage(resized, master=master)
 
 
 def open_portfolio_allocation(self) -> tk.Toplevel:
@@ -180,7 +182,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         )
 
     def pick(mode: str) -> None:
-        if mode not in ("bar", "pie"):
+        if mode not in ("bar", "pie", "treemap"):
             return
         mode_var.set(mode)
         self.cfg["alloc_chart"] = mode
@@ -198,7 +200,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         paint_seg()
         draw()
 
-    for label, mode in (("Pasta", "pie"), ("Çubuk", "bar")):
+    for label, mode in (("Treemap", "treemap"), ("Pasta", "pie"), ("Çubuk", "bar")):
         b = _swm().modern_button(
             header,
             text=label,
@@ -257,6 +259,90 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         size = s(134)
         legend_h = len(rows) * s(24) + s(10)
         return max(size + s(16), legend_h)
+
+    def treemap_height() -> int:
+        return s(192)
+
+    def draw_treemap(rows: Any, cur: str, y0: float) -> None:
+        """Finviz tarzı squarified treemap: alan = ağırlık, renk = günlük değişim %."""
+        x1 = pad + s(12)
+        w = inner_w - s(24)
+        h = s(164)
+        y1 = y0 + s(4)
+        gap = max(1, s(2))
+        act_idx = active_by_cur.get(cur)
+        rects = squarified_treemap([val for _n, val, _p in rows], x1, y1, w, h)
+        for idx, rx1, ry1, rx2, ry2 in rects:
+            sym, val, pct = rows[idx]
+            tx1, ty1 = rx1 + gap, ry1 + gap
+            tx2, ty2 = rx2 - gap, ry2 - gap
+            if tx2 - tx1 < 4 or ty2 - ty1 < 4:
+                continue
+            is_act = act_idx is not None and act_idx == idx
+            info = (self.last or {}).get(sym) or {}
+            chg = info.get("change_pct")
+            if isinstance(chg, (int, float)):
+                mag = min(1.0, abs(float(chg)) / 4.0)
+                base_col = _swm().GREEN if chg >= 0 else _swm().RED
+                strength = (0.34 + 0.44 * mag) if is_act else (0.20 + 0.36 * mag)
+                fill = _swm().blend_color(_swm().CARD, base_col, strength)
+                outline = base_col if is_act else _swm().blend_color(_swm().CARD, base_col, 0.55)
+            else:
+                fill = _swm().BTN_HOVER if is_act else _swm().BTN
+                outline = _swm().ACCENT if is_act else _swm().DIVIDER
+            _swm().round_rect(
+                canvas, tx1, ty1, tx2, ty2, s(5), fill=fill, outline=outline
+            )
+            row_hits.append(
+                {"cur": cur, "idx": idx, "x1": tx1, "y1": ty1, "x2": tx2, "y2": ty2}
+            )
+            tw = tx2 - tx1
+            th = ty2 - ty1
+            cx = (tx1 + tx2) / 2.0
+            cy = (ty1 + ty2) / 2.0
+            fg_col = ui_kit.contrast_fg(fill)
+            if tw >= s(72) and th >= s(50):
+                canvas.create_text(
+                    cx, cy - s(10), text=sym, fill=fg_col, font=ui_kit.ui_font(9, "bold")
+                )
+                sub = "%.1f%%" % pct
+                if isinstance(chg, (int, float)):
+                    sub += " · %+.1f%%" % float(chg)
+                canvas.create_text(
+                    cx, cy + s(4), text=sub, fill=fg_col, font=(mono, 7, "bold")
+                )
+                if not hidden and th >= s(64):
+                    canvas.create_text(
+                        cx, cy + s(16), text=fmt_money(val, cur), fill=fg_col, font=(mono, 7)
+                    )
+            elif tw >= s(40) and th >= s(26):
+                canvas.create_text(
+                    cx, cy - s(5), text=sym, fill=fg_col, font=ui_kit.ui_font(8, "bold")
+                )
+                canvas.create_text(
+                    cx, cy + s(6), text="%.0f%%" % pct, fill=fg_col, font=(mono, 7)
+                )
+            elif tw >= s(22) and th >= s(14):
+                canvas.create_text(
+                    cx, cy, text=sym[:4], fill=fg_col, font=ui_kit.ui_font(6, "bold")
+                )
+
+        # Alt özet şeridi (hover edilen kutu bilgisi)
+        foot_y = y1 + h + s(14)
+        if act_idx is not None and 0 <= act_idx < len(rows):
+            sym, val, pct = rows[act_idx]
+            info = (self.last or {}).get(sym) or {}
+            chg = info.get("change_pct")
+            val_s = "•••" if hidden else fmt_money(val, cur)
+            chg_s = (" · %+.2f%%" % float(chg)) if isinstance(chg, (int, float)) else ""
+            txt = "%s · %.1f%% · %s%s" % (sym, pct, val_s, chg_s)
+            col = _swm().FG
+        else:
+            txt = "Alan: ağırlık · Renk: günlük değişim %"
+            col = _swm().DIM
+        canvas.create_text(
+            x1, foot_y, text=txt, anchor="w", fill=col, font=ui_kit.ui_font(7)
+        )
 
     def draw_stacked_strip(rows: Any, y0: float) -> float:
         """Kart üstünde tüm dağılımı tek bakışta gösteren yığılmış özet şeridi."""
@@ -371,7 +457,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         act = active_by_cur.get(cur)
         slices = [(name, pct, color_for(name)) for name, _val, pct in rows]
         photo = _render_donut_photo(
-            size, slices, _swm().RAISED, _swm().DIVIDER, active_idx=act
+            size, slices, _swm().RAISED, _swm().DIVIDER, active_idx=act, master=self.root
         )
         if photo is not None:
             photos.append(photo)
@@ -544,6 +630,8 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
             group_rows = data["groups"][cur]
             if mode == "pie":
                 content_h = pie_height(rows)
+            elif mode == "treemap":
+                content_h = treemap_height()
             else:
                 content_h = s(17) + len(rows) * (row_h + s(3))
                 if len(group_rows) > 1:
@@ -587,6 +675,8 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
             cy = card_top + s(34)
             if mode == "pie":
                 draw_pie(rows, cur, cy)
+            elif mode == "treemap":
+                draw_treemap(rows, cur, cy)
             else:
                 cy = draw_stacked_strip(rows, cy)
                 cy = draw_bars(rows, cur, cy)

@@ -10,6 +10,7 @@ Kapsam: kullanıcı arayüzü metinleri. Log, CLI çıktısı ve config anahtarl
 from __future__ import annotations
 
 import re
+from typing import Callable
 
 _LANGUAGE = "tr"
 _INSTALLED = False
@@ -531,9 +532,79 @@ _DIRECT: dict[str, str] = {
     "Düzen şablonu uygulandı.": "Layout preset applied.",
     "Kontrast %.1f:1 · %s": "Contrast %.1f:1 · %s",
     "⚠ Düşük kontrast %.1f:1": "⚠ Low contrast %.1f:1",
+    "PALET ÇIKAR": "EXTRACT PALETTE",
+    "Duvar kağıdımdan": "From wallpaper",
+    "Görselden…": "From image…",
+    "Tema çıkarılacak görseli seç": "Choose image to extract theme",
+    "Görselden palet çıkarıldı.": "Palette extracted from image.",
+    "Masaüstü duvar kağıdı bulunamadı.": "Desktop wallpaper not found.",
+    "Görselden tema çıkarılamadı.": "Could not extract theme from image.",
+    "Görsel dosyası bulunamadı.": "Image file not found.",
+    "Görsel okunamadı.": "Could not read image.",
+    "Görselden renk çıkarılamadı.": "Could not extract colors from image.",
+    "Treemap": "Treemap",
+    "Alan: ağırlık · Renk: günlük değişim %":
+        "Area: weight · Color: daily change %",
+    "Geri Al": "Undo",
+    "Geçmiş (%s): bu seviye %d kez geçildi":
+        "History (%s): crossed %d times",
+    "Geçmiş (%s): bu seviye henüz geçilmedi":
+        "History (%s): not crossed yet",
+    "Neler yeni?": "What's new?",
+    "Bu sürümde öne çıkan yenilikler.": "Highlights in this release.",
+    "Anladım": "Got it",
+    "6 ana renkten 20 token türeten canlı editör, duvar kağıdından palet çıkarma, kart genişliği, rozet ve font seçici.":
+        "Live editor deriving 20 tokens from 6 seed colors, wallpaper palette extraction, card width, badges and font picker.",
+    "Grafik Ölçüm & Treemap": "Chart Measure & Treemap",
+    "Detay grafiğinde Shift+Sürükle ile iki nokta arası fiyat/% ölçümü ve Portföy Dağılımı'nda Finviz tarzı Treemap.":
+        "Shift+Drag range measurement on the detail chart and Finviz-style Treemap in Portfolio Allocation.",
+    "Geri Al Şeridi & Kısayol Rehberi": "Undo Toast & Shortcuts Guide",
+    "Sembol/alarm silmede hover'da duraklayan 5 sn Geri Al şeridi, ? / F1 kısayol rehberi ve canlı fiyat tick parlaması.":
+        "Hover-pausing 5s Undo toast on symbol/alarm removal, ? / F1 shortcuts cheatsheet and live price tick flash.",
+    "4x Anti-Aliased Grafikler & SEC Röntgen": "4x Anti-Aliased Charts & SEC X-Ray",
+    "Pürüzsüz PIL eğrileri, alarm geçmişi tetikleme ipucu ve ABD hisseleri için 5 saniyelik SEC EDGAR Röntgen.":
+        "Smooth PIL curves, alarm historical hit-count preview and 5-second SEC EDGAR X-Ray for US equities.",
+    "Klavye kısayolları": "Keyboard shortcuts",
+    "Klavye kısayolları…": "Keyboard shortcuts…",
+    "Hızlı gezinme, grafik ölçümü ve pencere kontrolleri.":
+        "Quick navigation, chart measure and window controls.",
+    "Kısayol ara… (Esc ile kapat)": "Filter shortcuts… (Esc to close)",
+    "Eşleşen kısayol bulunamadı.": "No matching shortcuts found.",
+    "GENEL": "GENERAL",
+    "KART VE LİSTE": "CARD & LIST",
+    "DETAY VE GRAFİK": "DETAIL & CHART",
+    "STÜDYO VE DİYALOGLAR": "STUDIO & DIALOGS",
+    "Widget'ı göster / gizle (genel)": "Show / hide widget (global)",
+    "Komut paleti": "Command palette",
+    "Fiyatları şimdi yenile": "Refresh prices now",
+    "Büyük yazı tipi (erişilebilirlik)": "Large text (accessibility)",
+    "Aramayı veya açık pencereyi kapat": "Close search or active dialog",
+    "Sembollerde hızlı arama": "Quick filter symbols",
+    "Satırlar arasında gezin": "Navigate rows",
+    "Seçili sembolün detayını aç": "Open detail for selected symbol",
+    "Mini heatmap şeridini aç / kapat": "Toggle mini heatmap strip",
+    "Kayan ticker modunu aç / kapat": "Toggle scrolling ticker mode",
+    "Odak modunda önceki / sonraki sembol": "Previous / next symbol in focus mode",
+    "Sürükle": "Drag",
+    "Satır sırasını değiştir veya kartı taşı": "Reorder rows or move the card",
+    "Çift tık": "Double-click",
+    "Üst / alt çubukta sembol editörünü aç": "Open symbol editor from header/footer",
+    "Sağ tık": "Right-click",
+    "Satır veya genel bağlam menüsü": "Row or main context menu",
+    "Shift+Sürükle": "Shift+Drag",
+    "Grafikte iki nokta arası getiri ölç": "Measure price & % change between two points",
+    "Grafiğe tıkla": "Click chart",
+    "Fiyat üzerinde hızlı alarm kur": "Quick-set price alarm",
+    "Üzerinde gez": "Hover",
+    "Crosshair ile OHLC ve tarih oku": "Inspect OHLC & date with crosshair",
+    "Değişiklikleri kaydet (portföy, gruplar, alarmlar)":
+        "Save changes (portfolio, groups, alarms)",
+    "Diyalogu kapat veya canlı önizlemeyi iptal et":
+        "Close dialog or cancel live preview",
 }
 
-_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+_PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
+    (re.compile(r"^✦ (.+)$"), lambda m: "✦ " + tr(m.group(1))),
     (re.compile(r"^son güncelleme az önce$"), "last update just now"),
     (re.compile(r"^son güncelleme (\d+) dk önce$"),
      r"last update \1 min ago"),
@@ -664,6 +735,12 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^Tema silindi: (.+)$"), r"Theme deleted: \1"),
     (re.compile(r"^Tema panodan yüklendi: (.+)$"), r"Theme loaded from clipboard: \1"),
     (re.compile(r"^bugün (\d+) istek(.*)$"), r"today \1 requests\2"),
+    (re.compile(r"^(.+) alarmları kaldırıldı$"), r"\1 alarms cleared"),
+    (re.compile(r"^(.+) kaldırıldı$"), r"\1 removed"),
+    (re.compile(r"^Geçmiş \((.+)\): bu seviye (\d+) kez geçildi$"),
+     r"History (\1): crossed \2 times"),
+    (re.compile(r"^Geçmiş \((.+)\): bu seviye henüz geçilmedi$"),
+     r"History (\1): not crossed yet"),
 ]
 
 

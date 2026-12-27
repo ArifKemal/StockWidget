@@ -672,3 +672,144 @@ def pick_mono(root: tk.Tk) -> str:
         if f in fams:
             return f
     return "Segoe UI"
+
+
+def show_undo_toast(
+    owner: tk.Misc,
+    message: str,
+    on_undo: Any,
+    *,
+    scale: float = 1.0,
+    duration_ms: int = 5000,
+    width: int | None = None,
+) -> tk.Toplevel:
+    """Hover'da duraklayan geri sayımlı Geri Al (Undo) şeridi gösterir."""
+    def s(v: float) -> int:
+        return max(1, int(round(v * scale)))
+
+    t = _THEME
+    win = tk.Toplevel(owner)
+    win.overrideredirect(True)
+    win.attributes("-topmost", True)
+    win.configure(bg=t.raised)
+    native = apply_borderless_dwm(win, border_color=t.accent, small_round=True)
+    if not native:
+        win.configure(highlightthickness=1, highlightbackground=t.accent)
+
+    body = tk.Frame(win, bg=t.raised)
+    body.pack(fill="both", expand=True, padx=s(10), pady=(s(6), s(5)))
+    tk.Label(
+        body,
+        text=message,
+        bg=t.raised,
+        fg=t.fg,
+        font=ui_font(8),
+        anchor="w",
+    ).pack(side="left", fill="x", expand=True, padx=(0, s(6)))
+
+    state: dict[str, Any] = {
+        "remaining": float(max(500, duration_ms)),
+        "total": float(max(500, duration_ms)),
+        "paused": False,
+        "after_id": None,
+        "closed": False,
+    }
+
+    def close() -> None:
+        if state["closed"]:
+            return
+        state["closed"] = True
+        aid = state.get("after_id")
+        if aid is not None:
+            try:
+                win.after_cancel(aid)
+            except tk.TclError:
+                pass
+            state["after_id"] = None
+        try:
+            if win.winfo_exists():
+                win.destroy()
+        except tk.TclError:
+            pass
+
+    def trigger_undo() -> None:
+        close()
+        if callable(on_undo):
+            on_undo()
+
+    modern_button(
+        body,
+        text="Geri Al",
+        bg=t.accent,
+        fg=contrast_fg(t.accent),
+        font=ui_font(7, "bold"),
+        padx=s(8),
+        pady=s(2),
+        command=trigger_undo,
+    ).pack(side="right", padx=(0, s(4)))
+
+    close_lbl = tk.Label(
+        body,
+        text="✕",
+        bg=t.raised,
+        fg=t.dim,
+        font=ui_font(8),
+        cursor="hand2",
+    )
+    close_lbl.pack(side="right")
+    close_lbl.bind("<Button-1>", lambda _e: close())
+
+    bar_h = max(2, s(3))
+    bar = tk.Canvas(win, height=bar_h, bg=t.track, highlightthickness=0, bd=0)
+    bar.pack(fill="x")
+    fill_id = bar.create_rectangle(0, 0, 1, bar_h, fill=t.accent, outline="")
+
+    def _on_enter(_ev: Any = None) -> None:
+        state["paused"] = True
+
+    def _on_leave(_ev: Any = None) -> None:
+        state["paused"] = False
+
+    win.bind("<Enter>", _on_enter)
+    win.bind("<Leave>", _on_leave)
+    win.bind("<Escape>", lambda _e: close())
+
+    win.update_idletasks()
+    ow = width or max(s(260), owner.winfo_width())
+    oh = win.winfo_reqheight()
+    ox = owner.winfo_rootx()
+    oy = owner.winfo_rooty()
+    o_height = owner.winfo_height()
+    scr_h = owner.winfo_screenheight()
+    ty = oy + o_height + s(6)
+    if ty + oh > scr_h - s(40):
+        ty = max(s(8), oy - oh - s(6))
+    win.geometry("%dx%d+%d+%d" % (ow, oh, ox, ty))
+    bar.coords(fill_id, 0, 0, ow, bar_h)
+
+    step_ms = 50
+
+    def _tick() -> None:
+        if state["closed"] or not win.winfo_exists():
+            return
+        if not state["paused"]:
+            state["remaining"] -= step_ms
+            if state["remaining"] <= 0:
+                close()
+                return
+            frac = max(0.0, state["remaining"] / state["total"])
+            bw = max(1, bar.winfo_width() or ow)
+            try:
+                bar.coords(fill_id, 0, 0, int(round(bw * frac)), bar_h)
+            except tk.TclError:
+                return
+        try:
+            state["after_id"] = win.after(step_ms, _tick)
+        except tk.TclError:
+            pass
+
+    state["after_id"] = win.after(step_ms, _tick)
+    win._undo_state = state  # type: ignore[attr-defined]
+    win._undo_trigger = trigger_undo  # type: ignore[attr-defined]
+    win._undo_close = close  # type: ignore[attr-defined]
+    return win

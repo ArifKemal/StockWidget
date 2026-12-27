@@ -10,7 +10,7 @@ import sys
 import tkinter as tk
 from typing import Any
 
-from chart_math import chart_price_at
+from chart_math import alarm_hit_count, chart_price_at
 from data_parse import _to_float
 from formatting import fmt_money
 import ui_kit
@@ -198,6 +198,52 @@ def open_alarm_dialog(self: Any, price: float | None = None) -> tk.Toplevel:
         anchor="w",
     )
     error.pack(fill="x", padx=s(14), pady=(s(3), 0))
+
+    hist_hint = tk.Label(
+        dlg,
+        text="",
+        bg=t.card,
+        fg=t.dim,
+        font=ui_kit.ui_font(7),
+        anchor="w",
+    )
+    hist_hint.pack(fill="x", padx=s(14), pady=(0, s(2)))
+
+    def _history_series() -> tuple[list[float], str]:
+        for tf_key, lbl in (("1A", "1A"), ("1Y", "1Y"), ("1H", "1H")):
+            sdata = (getattr(self, "series", None) or {}).get(tf_key)
+            if isinstance(sdata, dict) and len(sdata.get("closes") or ()) >= 5:
+                return list(sdata["closes"]), lbl
+        spark = info.get("spark") or []
+        return (list(spark), "1G") if len(spark) >= 5 else ([], "")
+
+    def _update_hist_hint(*_args: Any) -> None:
+        closes, span_lbl = _history_series()
+        if not closes:
+            hist_hint.config(text="")
+            return
+        raw = (entry.get() or "").strip().replace(",", ".")
+        val = _to_float(raw)
+        if val is None or val <= 0:
+            hist_hint.config(text="")
+            return
+        cur_p = _to_float(info.get("price")) or closes[-1]
+        kind = "above" if val >= cur_p else "below"
+        hits = alarm_hit_count(closes, val, kind)
+        span_disp = sw.i18n.tr(span_lbl)
+        if hits > 0:
+            hist_hint.config(
+                text=sw.i18n.tr("Geçmiş (%s): bu seviye %d kez geçildi") % (span_disp, hits),
+                fg=t.amber if hits >= 3 else t.muted,
+            )
+        else:
+            hist_hint.config(
+                text=sw.i18n.tr("Geçmiş (%s): bu seviye henüz geçilmedi") % span_disp,
+                fg=t.dim,
+            )
+
+    entry.bind("<KeyRelease>", _update_hist_hint)
+    _update_hist_hint()
 
     def submit(kind: str) -> None:
         raw = (entry.get() or "").strip().replace(",", ".")

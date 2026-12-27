@@ -8,7 +8,10 @@ oranını hesaplar; özel temaları JSON olarak dışa/içe aktarır ve kart dü
 
 from __future__ import annotations
 
+import colorsys
+import ctypes
 import json
+import os
 import re
 from typing import Any
 
@@ -363,3 +366,125 @@ def import_theme_json(text: str) -> tuple[str | None, dict[str, str] | None, str
     seeds = extract_seeds(raw_pal)
     palette = derive_palette(seeds, overrides=raw_pal)
     return (label, palette, None)
+
+
+def get_windows_wallpaper_path() -> str | None:
+    """Aktif Windows masaüstü duvar kağıdının dosya yolunu döndürür (yoksa None)."""
+    try:
+        buf = ctypes.create_unicode_buffer(520)
+        ok = ctypes.windll.user32.SystemParametersInfoW(0x0073, len(buf), buf, 0)
+        if ok:
+            path = buf.value.strip()
+            if path and os.path.isfile(path):
+                return path
+    except (AttributeError, OSError, ValueError):
+        pass
+    return None
+
+
+def _color_saturation(rgb: tuple[int, int, int]) -> float:
+    _h, _l, s = colorsys.rgb_to_hls(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
+    return s
+
+
+def _tune_accent_for_bg(accent_hex: str, card_hex: str) -> str:
+    """Vurgu rengini arka plan üzerinde okunaklı (kontrast >= 3.2) hale getirir."""
+    if contrast_ratio(accent_hex, card_hex) >= 3.2:
+        return accent_hex
+    r, g, b = hex_to_rgb(accent_hex)
+    h, lum, sat = colorsys.rgb_to_hls(r / 255.0, g / 255.0, b / 255.0)
+    light_bg = is_light_bg(card_hex)
+    sat = max(sat, 0.55)
+    for step in range(1, 14):
+        cand_l = max(0.22, lum - step * 0.05) if light_bg else min(0.76, lum + step * 0.05)
+        cr, cg, cb = colorsys.hls_to_rgb(h, cand_l, sat)
+        cand = rgb_to_hex(cr * 255.0, cg * 255.0, cb * 255.0)
+        if contrast_ratio(cand, card_hex) >= 3.4:
+            return cand
+    return "#1a73e8" if light_bg else "#58a6ff"
+
+
+def extract_palette_from_image(
+    source: str | Any,
+) -> tuple[dict[str, str] | None, dict[str, str] | None, str | None]:
+    """Bir görselden (yol veya PIL.Image) 6 tohum + 20 tokenlık dengeli tema çıkarır.
+
+    Dönüş: `(seeds, palette_20_tokens, error_msg)`.
+    """
+    try:
+        from PIL import Image
+    except Exception:
+        return (None, None, "Pillow yüklü değil.")
+
+    img: Any = None
+    close_after = False
+    try:
+        if isinstance(source, str):
+            if not source.strip() or not os.path.isfile(source):
+                return (None, None, "Görsel dosyası bulunamadı.")
+            img = Image.open(source)
+            close_after = True
+        elif hasattr(source, "convert") and hasattr(source, "resize"):
+            img = source
+        else:
+            return (None, None, "Geçersiz görsel kaynağı.")
+
+        small = img.convert("RGB").resize((96, 96), getattr(Image, "Resampling", Image).BILINEAR)
+        quant = small.quantize(colors=12, method=getattr(Image, "Quantize", Image).MEDIANCUT)
+        raw_pal = quant.getpalette() or []
+        hist = quant.getcolors() or []
+        if not hist:
+            return (None, None, "Görselden renk çıkarılamadı.")
+
+        ranked: list[tuple[int, tuple[int, int, int]]] = []
+        for count, idx in sorted(hist, reverse=True):
+            base = int(idx) * 3
+            if base + 2 < len(raw_pal):
+                ranked.append((int(count), (raw_pal[base], raw_pal[base + 1], raw_pal[base + 2])))
+        if not ranked:
+            return (None, None, "Görselden renk çıkarılamadı.")
+
+        # 1. Arka plan (card): en baskın renk, göz yormaması için hafif yumuşatılır
+        dom_rgb = ranked[0][1]
+        dom_hex = rgb_to_hex(*dom_rgb)
+        light_mode = relative_luminance(dom_hex) > 0.42
+        if light_mode:
+            card = mix_hex(dom_hex, "#f6f7fa", 0.62)
+            fg = "#161920"
+            green, red, amber = "#0f9d58", "#d93025", "#b26a00"
+        else:
+            card = mix_hex(dom_hex, "#0e1015", 0.52)
+            fg = "#f2f4f8"
+            green, red, amber = "#3ddc84", "#ff5a5f", "#e8b13f"
+
+        # 2. Vurgu (accent): en doygun ve arka plandan belirgin renk
+        best_accent = "#1a73e8" if light_mode else "#4c8dff"
+        best_score = -1.0
+        for count, rgb in ranked:
+            sat = _color_saturation(rgb)
+            c_hex = rgb_to_hex(*rgb)
+            dist = abs(relative_luminance(c_hex) - relative_luminance(card))
+            score = sat * 1.4 + dist * 0.6 + (0.15 if count > 120 else 0.0)
+            if sat >= 0.22 and score > best_score:
+                best_score = score
+                best_accent = c_hex
+        accent = _tune_accent_for_bg(best_accent, card)
+
+        seeds = {
+            "card": card,
+            "fg": fg,
+            "accent": accent,
+            "green": green,
+            "red": red,
+            "amber": amber,
+        }
+        return (seeds, derive_palette(seeds), None)
+    except Exception:
+        return (None, None, "Görsel okunamadı.")
+    finally:
+        if close_after and img is not None:
+            try:
+                img.close()
+            except Exception:
+                pass
+

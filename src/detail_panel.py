@@ -23,6 +23,8 @@ import widget_features
 from chart_math import (
     benchmark_symbol,
     downsample_ohlc_with_times,
+    format_span,
+    measure_range,
     zoom_bounds,
 )
 from data_parse import _to_float
@@ -164,6 +166,7 @@ class DetailPanel:
         self.zoom: dict[str, Any] = {}
         self._drag_mode: str | None = None
         self._zoom_sel: Any = None
+        self._measure_sel: Any = None
         self.compare_var = tk.BooleanVar(self.win, value=False)
         self.compare_sym_var = tk.StringVar(self.win, value="")
         self.log_var = tk.BooleanVar(self.win, value=bool(app.cfg.get("chart_log", False)))
@@ -840,6 +843,9 @@ class DetailPanel:
     def _press(self, event: tk.Event) -> None:
         self._drag_mode = None
         self._zoom_sel = None
+        self._measure_sel = None
+        self._measure_pinned = None
+        self.canvas.delete("measure_ov")
         if event.y < self.s(104):
             self._drag_mode = "window"
             self._dx = self.win.winfo_pointerx() - self.win.winfo_rootx()
@@ -851,14 +857,94 @@ class DetailPanel:
             and p["x1"] - self.s(2) <= event.x <= p["x2"] + self.s(2)
             and p["y1"] - self.s(2) <= event.y <= p["y2"] + self.s(2)
         ):
-            self._drag_mode = "zoom"
-            self._zoom_sel = (event.x, event.x)
+            ev_state = getattr(event, "state", 0)
+            shift_held = isinstance(ev_state, int) and bool(ev_state & 0x0001)
+            if shift_held:
+                self._drag_mode = "measure"
+                self._measure_sel = (event.x, event.x)
+            else:
+                self._drag_mode = "zoom"
+                self._zoom_sel = (event.x, event.x)
+
+    def _draw_measure(self, start_x: float, end_x: float) -> None:
+        """Shift+Sürükle ile iki nokta arasındaki fiyat ve yüzde değişimini çizer."""
+        c = self.canvas
+        c.delete("measure_ov")
+        p = self._plot
+        if not p or p["n"] < 2:
+            return
+        x1, x2, y1, y2 = p["x1"], p["x2"], p["y1"], p["y2"]
+        w = float(x2 - x1) or 1.0
+        n = p["n"]
+        i1 = max(0, min(n - 1, int(round(((start_x - x1) / w) * (n - 1)))))
+        i2 = max(0, min(n - 1, int(round(((end_x - x1) / w) * (n - 1)))))
+        res = measure_range(p["spark"], p.get("stamps") or [], i1, i2)
+        if not res:
+            return
+        a, b = res["i1"], res["i2"]
+        px1 = x1 + w * a / float(n - 1)
+        px2 = x1 + w * b / float(n - 1)
+        py1 = self._chart_y(res["p1"], p)
+        py2 = self._chart_y(res["p2"], p)
+        if py1 is None or py2 is None:
+            return
+        up = res["abs_diff"] >= 0
+        col = _swm().GREEN if up else _swm().RED
+        c.create_rectangle(
+            px1, y1, px2, y2,
+            outline=col, dash=(3, 2), fill=col, stipple="gray12",
+            tags=("measure_ov",),
+        )
+        c.create_line(
+            px1, py1, px2, py2,
+            fill=col, width=max(1, self.s(1.5)), dash=(4, 2),
+            tags=("measure_ov",),
+        )
+        r = self.s(3)
+        for px, py in ((px1, py1), (px2, py2)):
+            c.create_oval(
+                px - r, py - r, px + r, py + r,
+                fill=col, outline=_swm().CARD, width=1,
+                tags=("measure_ov",),
+            )
+        cur = (self.app.last.get(self.symbol) or {}).get("currency") or "USD"
+        sign = "+" if res["abs_diff"] >= 0 else "-"
+        diff_txt = "%s%s (%+.2f%%)" % (
+            sign,
+            fmt_money(abs(res["abs_diff"]), cur),
+            res["pct_diff"],
+        )
+        is_en = _swm().i18n.get_language() == "en"
+        span_txt = format_span(res["seconds"], res["bars"], english=is_en)
+        pill_txt = "%s · %s" % (diff_txt, span_txt)
+        bw = max(self.s(116), int(round(len(pill_txt) * self.s(6.1))) + self.s(16))
+        bh = self.s(18)
+        mid_x = max(x1 + bw / 2.0 + 2, min(x2 - bw / 2.0 - 2, (px1 + px2) / 2.0))
+        by1 = max(y1 + self.s(3), min(py1, py2) - bh - self.s(6))
+        _swm().round_rect(
+            c, mid_x - bw / 2.0, by1, mid_x + bw / 2.0, by1 + bh,
+            self.s(5), fill=_swm().RAISED, outline=col, tags=("measure_ov",),
+        )
+        c.create_text(
+            mid_x, by1 + bh / 2.0,
+            text=pill_txt, fill=col, font=ui_kit.ui_font(7, "bold"),
+            tags=("measure_ov",),
+        )
 
     def _drag(self, event: tk.Event) -> None:
         if self._drag_mode == "window":
             x = self.win.winfo_pointerx() - self._dx
             y = self.win.winfo_pointery() - self._dy
             self.win.geometry("+%d+%d" % (x, y))
+            return
+        if self._drag_mode == "measure" and self._measure_sel is not None:
+            p = self._plot
+            if not p:
+                return
+            x = max(p["x1"], min(p["x2"], event.x))
+            start = self._measure_sel[0]
+            self._measure_sel = (start, x)
+            self._draw_measure(start, x)
             return
         if self._drag_mode != "zoom" or self._zoom_sel is None:
             return
@@ -883,6 +969,16 @@ class DetailPanel:
             )
 
     def _release(self, event: tk.Event) -> None:
+        if self._drag_mode == "measure" and self._measure_sel:
+            start, end = self._measure_sel
+            self._drag_mode = None
+            self._measure_sel = None
+            if abs(end - start) < self.s(4):
+                self._measure_pinned = None
+                self.canvas.delete("measure_ov")
+            else:
+                self._measure_pinned = (start, end)
+            return
         if self._drag_mode == "zoom" and self._zoom_sel:
             p = self._plot
             start, end = self._zoom_sel
@@ -913,9 +1009,15 @@ class DetailPanel:
         return None
 
     def _reset_zoom(self) -> None:
+        changed = False
+        if getattr(self, "_measure_pinned", None) is not None:
+            self._measure_pinned = None
+            changed = True
         if self.tf in self.zoom:
             self.zoom.pop(self.tf, None)
             self._hover_idx = None
+            changed = True
+        if changed:
             self.render()
 
     def reposition(self) -> None:
@@ -1860,6 +1962,9 @@ class DetailPanel:
             c.create_line(s(320), s(14), s(320), H - s(14), fill=_swm().DIVIDER)
             nx1, nx2 = self._news_bounds()
             self._draw_news(nx1, nx2, H)
+        pinned = getattr(self, "_measure_pinned", None)
+        if pinned is not None:
+            self._draw_measure(pinned[0], pinned[1])
 
     def _news_bounds(self) -> tuple[int, int]:
         if not self._show_news():
