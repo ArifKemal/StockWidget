@@ -142,11 +142,13 @@ def open_symbol_editor(self) -> tk.Toplevel:
 
     def do_remove(sym: str) -> None:
         if sym in self.cfg["symbols"]:
-            self.cfg["symbols"].remove(sym)
-            _swm().save_config(self.cfg)
-            self.last.pop(sym, None)
-            self.build_ui()
-            self._restore_position()
+            def _after_undo() -> None:
+                if dlg.winfo_exists():
+                    rebuild_list()
+                    status.config(text="%s geri alındı." % sym, fg=_swm().GREEN)
+                    fit()
+
+            self.remove_symbol(sym, on_undo_extra=_after_undo)
             rebuild_list()
             status.config(text="%s kaldırıldı." % sym, fg=_swm().MUTED)
             fit()

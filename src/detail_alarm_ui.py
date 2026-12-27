@@ -210,10 +210,14 @@ def open_alarm_dialog(self: Any, price: float | None = None) -> tk.Toplevel:
     hist_hint.pack(fill="x", padx=s(14), pady=(0, s(2)))
 
     def _history_series() -> tuple[list[float], str]:
-        for tf_key, lbl in (("1A", "1A"), ("1Y", "1Y"), ("1H", "1H")):
+        cur_tf = getattr(self, "tf", "")
+        order = [cur_tf] + [k for k in ("1A", "1Y", "1H") if k != cur_tf]
+        for tf_key in order:
+            if tf_key not in ("1A", "1Y", "1H"):
+                continue
             sdata = (getattr(self, "series", None) or {}).get(tf_key)
             if isinstance(sdata, dict) and len(sdata.get("closes") or ()) >= 5:
-                return list(sdata["closes"]), lbl
+                return list(sdata["closes"]), tf_key
         spark = info.get("spark") or []
         return (list(spark), "1G") if len(spark) >= 5 else ([], "")
 
@@ -231,7 +235,12 @@ def open_alarm_dialog(self: Any, price: float | None = None) -> tk.Toplevel:
         kind = "above" if val >= cur_p else "below"
         hits = alarm_hit_count(closes, val, kind)
         span_disp = sw.i18n.tr(span_lbl)
-        if hits > 0:
+        if hits == 1:
+            hist_hint.config(
+                text=sw.i18n.tr("Geçmiş (%s): bu seviye 1 kez geçildi") % span_disp,
+                fg=t.muted,
+            )
+        elif hits > 1:
             hist_hint.config(
                 text=sw.i18n.tr("Geçmiş (%s): bu seviye %d kez geçildi") % (span_disp, hits),
                 fg=t.amber if hits >= 3 else t.muted,

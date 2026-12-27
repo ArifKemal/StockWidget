@@ -886,8 +886,9 @@ class StockWidget:
         self._render_keys: dict[str, tuple[Any, ...]] = {}
         self._prev_prices: dict[str, float] = {}
         self._tick_flash_gen: dict[str, int] = {}
+        ext_on = bool(self.cfg.get("extended_hours", True))
         for _s, _q in (self.last or {}).items():
-            _p = _to_float((_q or {}).get("price"))
+            _p = display_price(_q, ext_on)
             if _p is not None:
                 self._prev_prices[_s] = _p
         self._spark_cache: dict[tuple[Any, ...], Any] = {}
@@ -2719,7 +2720,7 @@ class StockWidget:
     # ---------- symbol editor ----------
 
 
-    def remove_symbol(self, sym: str) -> None:
+    def remove_symbol(self, sym: str, on_undo_extra: Any = None) -> None:
         if sym in self.cfg["symbols"]:
             idx = self.cfg["symbols"].index(sym)
             saved_quote = dict(self.last.get(sym) or {}) if sym in self.last else None
@@ -2739,6 +2740,11 @@ class StockWidget:
                     self.last[sym] = saved_quote
                 self.build_ui()
                 self._restore_position()
+                if callable(on_undo_extra):
+                    try:
+                        on_undo_extra()
+                    except tk.TclError:
+                        pass
 
             self.show_undo_toast("%s kaldırıldı" % sym, _undo_remove)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import tempfile
 import unittest
@@ -193,6 +194,7 @@ class StudioLiveUiTest(unittest.TestCase):
         sw.apply_palette("gece")
         ui_kit.sync_fonts(mono="Consolas", boost=0, ui_family="Segoe UI")
         i18n.set_language("tr")
+        gc.collect()
         self._tmp.cleanup()
 
     def _make_app(self) -> sw.StockWidget:
@@ -213,6 +215,7 @@ class StudioLiveUiTest(unittest.TestCase):
             app.root.destroy()
         except Exception:
             pass
+        gc.collect()
 
     def test_live_preview_cancel_reverts_and_save_persists(self) -> None:
         app = self._make_app()

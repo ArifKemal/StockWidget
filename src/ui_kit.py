@@ -768,6 +768,16 @@ def show_undo_toast(
         state["paused"] = True
 
     def _on_leave(_ev: Any = None) -> None:
+        # Çocuk widget'a (örn. Geri Al butonu) geçerken Tk üst pencerede <Leave>
+        # üretebilir; yalnızca imleç gerçekten pencere dışına çıktıysa devam ettir.
+        try:
+            px, py = win.winfo_pointerxy()
+            wx, wy = win.winfo_rootx(), win.winfo_rooty()
+            ww, wh = win.winfo_width(), win.winfo_height()
+            if wx <= px < wx + ww and wy <= py < wy + wh:
+                return
+        except tk.TclError:
+            pass
         state["paused"] = False
 
     win.bind("<Enter>", _on_enter)
@@ -780,10 +790,16 @@ def show_undo_toast(
     ox = owner.winfo_rootx()
     oy = owner.winfo_rooty()
     o_height = owner.winfo_height()
-    scr_h = owner.winfo_screenheight()
+    try:
+        from win32_screen import monitor_work_area
+
+        mx, my, mw, mh = monitor_work_area(ox + ow // 2, oy + o_height // 2)
+    except Exception:
+        mx, my, mw, mh = 0, 0, owner.winfo_screenwidth(), owner.winfo_screenheight()
+    ox = max(mx + s(4), min(ox, mx + mw - ow - s(4)))
     ty = oy + o_height + s(6)
-    if ty + oh > scr_h - s(40):
-        ty = max(s(8), oy - oh - s(6))
+    if ty + oh > my + mh - s(6):
+        ty = max(my + s(6), oy - oh - s(6))
     win.geometry("%dx%d+%d+%d" % (ow, oh, ox, ty))
     bar.coords(fill_id, 0, 0, ow, bar_h)
 

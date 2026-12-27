@@ -546,6 +546,8 @@ _DIRECT: dict[str, str] = {
     "Alan: ağırlık · Renk: günlük değişim %":
         "Area: weight · Color: daily change %",
     "Geri Al": "Undo",
+    "Geçmiş (%s): bu seviye 1 kez geçildi":
+        "History (%s): crossed 1 time",
     "Geçmiş (%s): bu seviye %d kez geçildi":
         "History (%s): crossed %d times",
     "Geçmiş (%s): bu seviye henüz geçilmedi":
@@ -737,6 +739,9 @@ _PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = 
     (re.compile(r"^bugün (\d+) istek(.*)$"), r"today \1 requests\2"),
     (re.compile(r"^(.+) alarmları kaldırıldı$"), r"\1 alarms cleared"),
     (re.compile(r"^(.+) kaldırıldı$"), r"\1 removed"),
+    (re.compile(r"^(.+) geri alındı\.$"), r"\1 restored."),
+    (re.compile(r"^Geçmiş \((.+)\): bu seviye 1 kez geçildi$"),
+     r"History (\1): crossed 1 time"),
     (re.compile(r"^Geçmiş \((.+)\): bu seviye (\d+) kez geçildi$"),
      r"History (\1): crossed \2 times"),
     (re.compile(r"^Geçmiş \((.+)\): bu seviye henüz geçilmedi$"),

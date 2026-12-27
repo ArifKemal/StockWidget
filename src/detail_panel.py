@@ -167,6 +167,7 @@ class DetailPanel:
         self._drag_mode: str | None = None
         self._zoom_sel: Any = None
         self._measure_sel: Any = None
+        self._measure_pinned: tuple[float, float] | None = None
         self.compare_var = tk.BooleanVar(self.win, value=False)
         self.compare_sym_var = tk.StringVar(self.win, value="")
         self.log_var = tk.BooleanVar(self.win, value=bool(app.cfg.get("chart_log", False)))
@@ -273,6 +274,7 @@ class DetailPanel:
             if tf == "1D" or (tf in self.series and not stale) or self.loading == tf:
                 return
         self.tf = tf
+        self._measure_pinned = None
         self.errors.discard(tf)
         if tf != "1D" and (tf not in self.series or stale):
             self.loading = tf
@@ -1047,6 +1049,7 @@ class DetailPanel:
         return "break"
 
     def _destroy(self) -> None:
+        _swm().release_tk_variables(self)
         try:
             self.win.destroy()
         except tk.TclError:

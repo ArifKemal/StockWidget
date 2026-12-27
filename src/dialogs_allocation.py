@@ -175,10 +175,15 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                 fg="#ffffff" if active else _swm().FG,
                 activebackground=_swm().ACCENT_HOVER if active else _swm().BTN_HOVER,
             )
+        is_treemap = mode_var.get() == "treemap"
         pal_btn.configure(
             text="Sembol" if pal_var.get() == "symbol" else "Palet",
-            bg=_swm().RAISED if pal_var.get() == "categorical" else _swm().BTN,
-            fg=_swm().ACCENT if pal_var.get() == "symbol" else _swm().MUTED,
+            state="disabled" if is_treemap else "normal",
+            cursor="" if is_treemap else "hand2",
+            bg=_swm().RAISED if (is_treemap or pal_var.get() == "categorical") else _swm().BTN,
+            fg=_swm().DIM if is_treemap else (
+                _swm().ACCENT if pal_var.get() == "symbol" else _swm().MUTED
+            ),
         )
 
     def pick(mode: str) -> None:

@@ -12,8 +12,10 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import tempfile
+import time
 import tkinter as tk
 import unittest
 from unittest import mock
@@ -158,6 +160,7 @@ class ChatcnLiveUiTest(unittest.TestCase):
         sw.apply_palette("gece")
         ui_kit.sync_fonts(mono="Consolas", boost=0, ui_family="Segoe UI")
         i18n.set_language("tr")
+        gc.collect()
         self._tmp.cleanup()
 
     def _make_app(self) -> sw.StockWidget:
@@ -190,6 +193,7 @@ class ChatcnLiveUiTest(unittest.TestCase):
             },
         }
         app.cfg["symbols"] = ["AAPL", "NVDA"]
+        app.cfg["show_news"] = False
         app.cfg["positions"] = {
             "AAPL": {"qty": 10.0, "avg": 170.0},
             "NVDA": {"qty": 12.0, "avg": 120.0},
@@ -208,6 +212,7 @@ class ChatcnLiveUiTest(unittest.TestCase):
             app.root.destroy()
         except Exception:
             pass
+        gc.collect()
 
     def test_studio_extract_image_live_preview_and_revert(self) -> None:
         app = self._make_app()
@@ -322,6 +327,7 @@ class ChatcnLiveUiTest(unittest.TestCase):
             with mock.patch.object(sw, "fetch_series", return_value=None):
                 panel = sw.DetailPanel(app, "AAPL")
             panel.series["1A"] = {"closes": closes, "times": times}
+            panel.series_ts["1A"] = time.time()
             panel.tf = "1A"
             panel.render()
             app.root.update()
@@ -338,7 +344,14 @@ class ChatcnLiveUiTest(unittest.TestCase):
             app.root.update()
             self.assertTrue(len(panel.canvas.find_withtag("measure_ov")) > 0)
 
-            # Alarm diyaloğu geçmiş tetikleme önizlemesi
+            # Shift+Drag ölçümü zaman dilimi değişince temizlenmeli
+            panel.series["1Y"] = {"closes": closes, "times": times}
+            panel.series_ts["1Y"] = time.time()
+            panel.set_tf("1Y")
+            app.root.update()
+            self.assertIsNone(getattr(panel, "_measure_pinned", None))
+
+            # Alarm diyaloğu geçmiş tetikleme önizlemesi (aktif sekme 1Y öncelikli)
             adlg = detail_alarm_ui.open_alarm_dialog(panel, price=190.0)
             app.root.update()
             labels = [
@@ -346,7 +359,7 @@ class ChatcnLiveUiTest(unittest.TestCase):
                 for w in adlg.winfo_children()
                 if isinstance(w, tk.Label)
             ]
-            self.assertTrue(any("kez geçildi" in t for t in labels), labels)
+            self.assertTrue(any("1Y" in t and "kez geçildi" in t for t in labels), labels)
             adlg.destroy()
             panel.close(animate=False)
         finally:
@@ -362,6 +375,8 @@ class ChatcnLiveUiTest(unittest.TestCase):
             "Klavye kısayolları": "Keyboard shortcuts",
             "AAPL kaldırıldı": "AAPL removed",
             "AAPL alarmları kaldırıldı": "AAPL alarms cleared",
+            "AAPL geri alındı.": "AAPL restored.",
+            "Geçmiş (1M): bu seviye 1 kez geçildi": "History (1M): crossed 1 time",
             "Geçmiş (1M): bu seviye 3 kez geçildi": "History (1M): crossed 3 times",
             "Geçmiş (1M): bu seviye henüz geçilmedi": "History (1M): not crossed yet",
             "✦ Grafik Ölçüm & Treemap": "✦ Chart Measure & Treemap",
