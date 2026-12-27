@@ -12,7 +12,7 @@ API anahtarı, hesap veya abonelik gerekmez. Türkçe & English arayüz.
 
 [Son Sürümü İndir (`.exe`)](https://github.com/ArifKemal/StockWidget/releases/latest) · [Scoop ile Kur](#indir--kur) · [🇬🇧 English README](../README.md)
 
-<img src="demo.gif" width="880" alt="StockWidget demo: komut paleti, detay paneli, mum grafiği ve haber rayı">
+<img src="demo.gif" width="880" alt="StockWidget demo: komut paleti, detay paneli, VWAP & mum crosshair, portföy grafiği, dağılım donut, SEC X-Ray, ayarlar ve 9 tema">
 
 </div>
 
@@ -45,7 +45,7 @@ scoop install stockwidget
 - **Ayar konumu:** Varsayılan olarak `%APPDATA%\StockWidget` altında tutulur. Exe'nin yanında saklamak için:
   ```powershell
   $env:SW_DATA_DIR = "$PWD\veri"
-  .\StockWidget-1.6.0.exe
+  .\StockWidget-<sürüm>.exe
   ```
 
 </details>
@@ -59,7 +59,9 @@ scoop install stockwidget
 - **Portföy & nakit defteri:** Maliyet, hedef fiyat, not, nakit bakiyeleri, temettü ve realize K/Z defteri, para birimi başına ayrı toplamlar (kur tahmini yapılmaz), CSV içe/dışa aktarma, dağılım grafiği (çubuk/pasta), korelasyon matrisi, tutar gizleme düğmesi ve doğrulanmış tam JSON yedekleme/geri yükleme.
 - **Akıllı alarmlar:** Fiyat, günlük değişim, K/Z, hacim katı (`HACIM×`), `RSI` ve `SMA 20` kesişimi alarmları; sessiz saat, erteleme, isteğe bağlı ses ve tepsi bildirimi.
 - **Çoklu piyasa:** ABD (erken kapanış ve seans dışı dahil), BIST (tatiller + `₺` biçimi) ve 7/24 kripto profilleri; seansa göre otomatik yenileme hızı.
-- **Özelleştirme & hız:** 9 tema (4 cyberpunk paleti dahil: **Neon**, **Siber**, **Synth**, **Blade**), `%60–100` opaklık, normal/kompakt yoğunluk, büyük metin erişilebilirlik modu, kayan ticker modu, mini heatmap, çoklu monitör kenar yapışma ve değişmeyen satırları yeniden çizmeyen hızlı arayüz.
+- **SEC EDGAR 5 Saniyelik Röntgen (ABD hisseleri):** API anahtarsız, isteğe bağlı resmi SEC EDGAR analizi (24 saat önbellekli): nakit/borç, aylık nakit yakımı & runway, 1Y hisse seyreltmesi, 4 çeyrek nakit/hisse trendi, 180 gün `S-3`/`424B*` ve 90 gün kritik `8-K` / `Form 4` / `Rule 144` sinyalleri, tıklanabilir `sec.gov` bağlantıları ve tek tıkla Markdown özet kopyalama.
+- **Tema & Düzen Stüdyosu:** Widget üzerinde anlık canlı önizlemeli özel tema editörü (6 ana renkten 20 token otomatik türetimi + açılır 20 token gelişmiş panel, WCAG 2.1 kontrast uyarısı, 20'ye kadar isimli özel tema ve tek tıkla JSON kopyala/yapıştır paylaşımı) ve kart düzeni özelleştirici (`Klasik / Minimal / Trader` şablonları, satır öğesi aç/kapa, `240–380 px` kart genişliği, `0–18 px` köşe yuvarlaklığı, hap/köşeli/sade rozetler, sistem UI ve monospace fiyat fontu seçici).
+- **Özelleştirme & hız:** 9 yerleşik tema (4 cyberpunk paleti dahil: **Neon**, **Siber**, **Synth**, **Blade**) + özel temalar, `%60–100` opaklık, normal/kompakt yoğunluk, büyük metin erişilebilirlik modu, kayan ticker modu, mini heatmap, opsiyonel makro şerit, çoklu monitör kenar yapışma, 4x anti-aliased PIL grafikler, sıfır kırpışmalı önbellekli çizim ve SHA-256 doğrulamalı tek tıkla uygulama içi güncelleme.
 - **Kibar veri kullanımı:** Döngüde sembol başına tek Yahoo Finance isteği, hata durumunda anahtarsız Nasdaq yedeği (`NQ` rozeti), üstel geri çekilme ve `429 Retry-After` uyumu (5 sembol ≈ günde ~300 istek).
 
 ---

@@ -52,6 +52,12 @@ $backup = Join-Path $root ("build\installed-backup-{0}.exe" -f (Get-Date -Format
 Copy-Item $installed $backup -Force
 Copy-Item $built $installed -Force
 
+# Eski yedekleri dondur: yalnizca en yeni 3 yedek kalir.
+Get-ChildItem (Join-Path $root "build\installed-backup-*.exe") -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -Skip 3 |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+
 $vi = (Get-Item $installed).VersionInfo
 Write-Host ("Kuruldu: {0} (FileVersion {1}) - yedek: {2}" -f $installed, $vi.FileVersion, $backup)
 
