@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 import os
 import re
 import sys
@@ -22,9 +23,11 @@ import requests
 
 from config_store import _atomic_write_json
 
+log = logging.getLogger("stockwidget")
+
 SEC_USER_AGENT = (
     (os.environ.get("SW_SEC_USER_AGENT") or "").strip()
-    or "StockWidgetDesktop ArifKemal@users.noreply.github.com"
+    or "StockWidgetDesktop arif162003@gmail.com"
 )
 SEC_HEADERS = {
     "User-Agent": SEC_USER_AGENT,
@@ -990,6 +993,7 @@ def fetch_sec_xray(
         _save_xray_disk()
         return out
     except (requests.exceptions.RequestException, ValueError) as exc:
+        log.warning("SEC X-Ray %s hatası: %s", sym, exc)
         with _LOCK:
             _XRAY_FAIL_CACHE[sym] = now
         out = {"status": "error", "symbol": sym, "message": str(exc)}

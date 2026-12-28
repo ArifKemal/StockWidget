@@ -309,6 +309,10 @@ class SecXrayTest(unittest.TestCase):
         self.assertIn("+$250.0K alım / -$50.0K satım", txt)
         self.assertIn("ETF/ETN", txt)
 
+    def test_default_sec_user_agent_avoids_noreply_block(self):
+        self.assertIn("@", sec_xray.SEC_USER_AGENT)
+        self.assertNotIn("noreply", sec_xray.SEC_USER_AGENT.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
