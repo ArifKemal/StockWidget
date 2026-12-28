@@ -2249,7 +2249,8 @@ class StockWidget:
                                self.PAD - self.s(4), y + self.ro(36),
                                fill=scol, outline="", tags=tags)
         if group:
-            c.create_text(self.PAD + self.s(62), y + self.ro(9), text=group[:8],
+            gx = self.PAD + self.s(71) if alarm_flags else self.PAD + self.s(62)
+            c.create_text(gx, y + self.ro(9), text=group[:8],
                           anchor="w", fill=scol, font=ui_kit.ui_font(6, "bold"),
                           tags=tags)
         up = pct >= 0
@@ -2315,7 +2316,8 @@ class StockWidget:
         )
         # Aktif alarm: renkten bağımsız küçük elmas işareti
         if alarm_flags:
-            c.create_text(self.PAD + self.s(64), y + self.ro(12), text="◆",
+            ay = y + self.ro(9) if group else y + self.ro(12)
+            c.create_text(self.PAD + self.s(64), ay, text="◆",
                           fill=AMBER, font=ui_kit.ui_font(6),
                           tags=tags)
         # şirket adı ve (varsa) pozisyon K/Z yüzdesi

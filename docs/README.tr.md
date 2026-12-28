@@ -54,10 +54,10 @@ scoop install stockwidget
 
 ## Öne Çıkan Özellikler
 
-- **Kompakt kart:** Canlı fiyat değişiminde yumuşak yeşil/kırmızı tick parlaması, hacim barlı mini grafikler, `PÖ`/`PS` rozetleri, sürükle-bırak sıralama, silmede hover'da duraklayan 5 sn **Geri Al** şeridi ve önbellekten anında açılış.
-- **Zengin detay paneli:** `1G / 1H / 1A / 1Y` 4x anti-aliased çizgi ve mum grafikleri, sürükleyerek yakınlaştırma, **`Shift+Sürükle` aralık ölçümü** (`+$ / % / süre`), log ölçek, `SMA 20`, gün içi `VWAP`, ABD `PÖ`/`PS` bantları, opsiyonel `RSI` & `MACD` panelleri, endeks karşılaştırması, temel veriler ve daraltılabilir haber rayı.
-- **Portföy & dağılım:** Maliyet, hedef fiyat, not, nakit ve temettü/realize K/Z defteri, para birimi bazlı ayrı toplamlar, CSV içe/dışa aktarma, **Çubuk / Pasta / Finviz tarzı Treemap** dağılım görünümleri, korelasyon matrisi, tutar gizleme ve doğrulanmış JSON yedekleme/geri yükleme.
-- **Akıllı alarmlar:** Fiyat, günlük değişim, K/Z, `HACIM×`, `RSI` ve `SMA 20` kesişimi alarmları; **geçmiş tetikleme sayısı önizlemesi**, sessiz saat, erteleme, opsiyonel ses ve tepsi bildirimi.
+- **Kompakt kart:** Canlı fiyat değişiminde yumuşak yeşil/kırmızı tick parlaması, hacim barlı mini grafikler, `PÖ`/`PS` rozetleri, otomatik gizlenen üst **İzleme Listesi & Grup hızlı sekme şeridi** (`Ctrl+1..9` & `Ctrl+K`), sürükle-bırak sıralama, silmede hover'da duraklayan 5 sn **Geri Al** şeridi ve önbellekten anında açılış.
+- **Zengin detay paneli:** `1G / 1H / 1A / 1Y` 4x anti-aliased çizgi ve mum grafikleri, sürükleyerek yakınlaştırma, **`Shift+Sürükle` aralık ölçümü** (`+$ / % / süre`), **sürüklenebilir grafik alarm çizgileri & kalıcı yatay fiyat seviyeleri/notları** (`Destek / Direnç / Giriş`), log ölçek, `SMA 20`, gün içi `VWAP`, ABD `PÖ`/`PS` bantları, opsiyonel `RSI` & `MACD` panelleri, endeks karşılaştırması, temel veriler ve daraltılabilir haber rayı.
+- **Portföy & dağılım:** Maliyet, hedef fiyat, not, nakit ve temettü/realize K/Z defteri, **birleşik çoklu döviz FX portföy toplamları** (`Ayrı / USD / TRY / EUR`), CSV içe/dışa aktarma, **Çubuk / Pasta / tıklanabilir Finviz tarzı Treemap** (`Günlük % / K/Z %` geçişli) dağılım görünümleri, korelasyon matrisi, tutar gizleme ve doğrulanmış JSON yedekleme/geri yükleme.
+- **Akıllı alarmlar & yaklaşan olaylar:** Fiyat (grafikte canlı sürükleme dahil), günlük değişim, K/Z, `HACIM×`, `RSI` ve `SMA 20` kesişimi alarmları; **geçmiş tetikleme sayısı önizlemesi**, sessiz saat, erteleme, opsiyonel ses ve tepsi bildirimi — ayrıca isteğe bağlı **Yaklaşan Olaylar** takvimi (`Bilanço` & `Temettü / Ex-Div`, 12 sa önbellekli).
 - **SEC EDGAR 5 Saniyelik Röntgen (ABD hisseleri):** API anahtarsız, isteğe bağlı resmi SEC EDGAR analizi (24 sa önbellekli) — nakit/borç, aylık yakım & runway, 1Y seyreltme, 4 çeyrek trendi, 180g `S-3`/`424B*` & 90g `8-K`/`Form 4` sinyalleri, tıklanabilir `sec.gov` linkleri ve Markdown özet kopyalama.
 - **Tema & Düzen Stüdyosu:** Canlı önizlemeli özel tema editörü: **duvar kağıdından / görselden palet çıkarma**, 6 ana renkten 20 token otomatik türetimi (+ 20 token gelişmiş panel), WCAG 2.1 kontrast rozeti, 20'ye kadar kayıtlı özel tema ve JSON kopyala/yapıştır paylaşımı; tam kart düzeni (`Klasik / Minimal / Trader`, satır öğeleri, `240–380 px` genişlik, köşe yuvarlaklığı, rozetler, sistem fontları).
 - **Hızlı & klavye odaklı:** 9 yerleşik tema (**Gece**, **Slate**, **Grafit**, **Açık**, **Kontrast**, **Neon**, **Siber**, **Synth**, **Blade**) + 20'ye kadar özel tema, `Ctrl+K` komut paleti, aranabilir `? / F1` kısayol rehberi, kayan ticker, mini heatmap, makro şerit, çoklu monitör kenar yapışma, tek seferlik *Neler yeni?* kartı ve SHA-256 doğrulamalı tek tıkla güncelleme.
@@ -97,7 +97,8 @@ scoop install stockwidget
 | Kısayol | İşlem |
 |---|---|
 | `Ctrl+Alt+S` | Widget'ı her yerden göster / gizle |
-| `Ctrl+K` | Komut paleti (bulanık eylem, tema ve sembol araması) |
+| `Ctrl+K` | Komut paleti (bulanık eylem, liste/grup, yaklaşan olaylar, tema ve sembol araması) |
+| `Ctrl+1..9` | Hızlı sekme şeridinde izleme listesi / grup değiştir |
 | `?` / `F1` | Gruplanmış ve aranabilir klavye kısayolları rehberi |
 | `Shift+Sürükle` | Detay grafiğinde iki nokta arası fiyat, `%` ve süre ölçümü |
 | `Ctrl+F` | Anında sembol / şirket filtresi |

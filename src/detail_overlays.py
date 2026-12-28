@@ -9,6 +9,7 @@ import bisect
 import math
 import sys
 import tkinter as tk
+import tkinter.font as tkfont
 from typing import Any, cast
 
 from chart_levels import DEFAULT_LEVEL_COLOR, clean_level_color
@@ -506,7 +507,11 @@ def draw_custom_levels(
     grip_r = max(2, s(2.5))
     grip_x = pad + s(3)
     i18n_mod = getattr(sw, "i18n", None)
-    font_meas = getattr(self.app, "font_name", None)
+    lbl_meas: Any = None
+    try:
+        lbl_meas = tkfont.Font(root=c, font=font_lbl)
+    except Exception:
+        lbl_meas = getattr(self.app, "font_name", None)
     for lvl in levels:
         if not isinstance(lvl, dict):
             continue
@@ -536,15 +541,15 @@ def draw_custom_levels(
             width=1,
             tags=tags + ("level_grip",),
         )
-        if font_meas is not None:
+        if lbl_meas is not None:
             try:
-                tw = int(round(font_meas.measure(pill_txt) * 0.85))
+                tw = int(round(lbl_meas.measure(pill_txt)))
             except Exception:
-                tw = len(pill_txt) * s(5)
+                tw = len(pill_txt) * s(6)
         else:
-            tw = len(pill_txt) * s(5)
-        pw = max(s(34), min(int(round((x2 - pad) * 0.72)), tw + s(10)))
-        ph = s(12)
+            tw = len(pill_txt) * s(6)
+        pw = max(s(34), min(int(round((x2 - pad) * 0.78)), tw + s(12)))
+        ph = s(13)
         px2 = x2 - s(2)
         px1 = max(pad + s(10), px2 - pw)
         py_mid = max(y1 + ph / 2.0 + 1, min(y2 - ph / 2.0 - 1, float(y)))

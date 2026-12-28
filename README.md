@@ -54,10 +54,10 @@ scoop install stockwidget
 
 ## Highlights
 
-- **Compact always-on-top card:** Live prices with subtle green/red tick flash on updates, sparklines with volume bars, `PRE`/`POST` badges, drag-to-reorder rows, hover-pausing 5s **Undo** toast on removal, and instant cached startup.
-- **Rich detail panel:** `1D / 1W / 1M / 1Y` 4x anti-aliased line & candlestick charts, drag-to-zoom, **`Shift+Drag` range measurement** (`+$ / % / span`), log scale, `SMA 20`, intraday `VWAP`, US pre/post bands, optional `RSI` & `MACD` panels, benchmark comparison, fundamentals, and collapsible news rail.
-- **Portfolio & allocation:** Cost basis, targets, notes, cash & dividend/realized P/L ledger, per-currency totals, CSV import/export, **Bar / Donut / Finviz-style Treemap** allocation views, correlation matrix, privacy mask, and verified JSON backup/restore.
-- **Smart alarms:** Price, daily-change, P/L, volume-spike, `RSI`, and `SMA 20` cross alerts with **historical hit-count preview**, quiet hours, snooze, optional sound, and tray notifications.
+- **Compact always-on-top card:** Live prices with subtle green/red tick flash on updates, sparklines with volume bars, `PRE`/`POST` badges, auto-hiding header **Watchlist & Group quick-tab strip** (`Ctrl+1..9` & `Ctrl+K`), drag-to-reorder rows, hover-pausing 5s **Undo** toast on removal, and instant cached startup.
+- **Rich detail panel:** `1D / 1W / 1M / 1Y` 4x anti-aliased line & candlestick charts, drag-to-zoom, **`Shift+Drag` range measurement** (`+$ / % / span`), **draggable chart alarm lines & persistent horizontal price levels/notes** (`Support / Resistance / Entry`), log scale, `SMA 20`, intraday `VWAP`, US pre/post bands, optional `RSI` & `MACD` panels, benchmark comparison, fundamentals, and collapsible news rail.
+- **Portfolio & allocation:** Cost basis, targets, notes, cash & dividend/realized P/L ledger, **unified multi-currency FX totals** (`Separate / USD / TRY / EUR`), CSV import/export, **Bar / Donut / clickable Finviz-style Treemap** (`Daily % / P/L %` toggle) allocation views, correlation matrix, privacy mask, and verified JSON backup/restore.
+- **Smart alarms & upcoming catalysts:** Price (including live chart-drag adjustment), daily-change, P/L, volume-spike, `RSI`, and `SMA 20` cross alerts with **historical hit-count preview**, quiet hours, snooze, optional sound, and tray notifications — plus an on-demand **Upcoming Catalysts** calendar (`Earnings` & `Ex-Dividend` timeline, 12h cached).
 - **SEC EDGAR 5-Second X-Ray (US stocks):** Keyless, on-demand official SEC EDGAR analysis (24h cached) — cash/debt, burn & runway, 1Y dilution, 4-quarter trends, 180d `S-3`/`424B*` & 90d `8-K`/`Form 4` signals, clickable `sec.gov` links, and Markdown summary copy.
 - **Theme & Layout Studio:** Live-preview editor with **wallpaper / image palette extraction**, 6 seed colors auto-deriving 20 tokens (+ advanced 20-token editor), WCAG 2.1 contrast badge, up to 20 saved custom themes with JSON copy/paste sharing, and full layout controls (`Classic / Minimal / Trader`, row toggles, `240–380 px` width, corner radius, badges, and system fonts).
 - **Fast & keyboard-first:** 9 built-in themes (**Night**, **Slate**, **Graphite**, **Light**, **High Contrast**, **Neon**, **Cyber**, **Synth**, **Blade**) + up to 20 custom themes, `Ctrl+K` command palette, searchable `? / F1` shortcuts guide, ticker tape, mini heatmap, macro strip, multi-monitor docking, one-time *What's New* card, and SHA-256 verified in-app updates.
@@ -97,7 +97,8 @@ scoop install stockwidget
 | Shortcut | Action |
 |---|---|
 | `Ctrl+Alt+S` | Show / hide widget globally |
-| `Ctrl+K` | Open command palette (fuzzy actions, themes & symbols) |
+| `Ctrl+K` | Open command palette (fuzzy actions, watchlists/groups, catalysts, themes & symbols) |
+| `Ctrl+1..9` | Switch Watchlist or Group tab in the quick-tab strip |
 | `?` / `F1` | Open grouped & searchable keyboard shortcuts guide |
 | `Shift+Drag` | Measure price, `%` change & span on the detail chart |
 | `Ctrl+F` | Instant symbol / company filter |
