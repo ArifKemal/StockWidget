@@ -6,12 +6,14 @@ import math
 import os
 import re
 import shutil
+import threading
 import time
 from typing import Any
 
 from data_parse import (_dividend_list, _ohlc_list, _split_list,
                         _to_float)
 from theme_engine import LAYOUT_DEFAULTS, clean_custom_themes
+from watchlist_tabs import TAB_STRIP_MODES
 
 log = logging.getLogger("stockwidget")
 JsonDict = dict[str, Any]
@@ -29,6 +31,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "close_to_tray": True,
     "sort_mode": "manual",
     "portfolio_show_cost": False,
+    "portfolio_base_currency": "",
     "cash": {},
     "dividends": [],
     "realized": [],
@@ -49,6 +52,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "news_density": "comfortable",
     "alloc_chart": "bar",
     "alloc_palette": "categorical",
+    "treemap_color_mode": "daily",
     "pf_chart_range": "30",
     "pf_chart_mode": "value",
     "pf_chart_fill": True,
@@ -363,7 +367,7 @@ def clean_alarms(value: object) -> dict[str, JsonDict]:
 
 def _atomic_write_json(path: str, payload: Any, indent: int | None = None) -> bool:
     """JSON dosyasını geçici dosya + yer değiştirme ile atomik yazar."""
-    tmp = path + ".tmp"
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         folder = os.path.dirname(path)
         if folder:
@@ -375,7 +379,14 @@ def _atomic_write_json(path: str, payload: Any, indent: int | None = None) -> bo
                 json.dump(payload, f, indent=indent)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                return True
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.005 * (attempt + 1))
         return True
     except (OSError, TypeError, ValueError) as exc:
         log.debug("JSON yazılamadı (%s): %s", path, exc)
@@ -512,6 +523,7 @@ REDACT_SAFE_KEYS = frozenset({
     "corner_radius", "ui_font_family", "mono_font_family",
     "show_color_stripe", "show_sparkline", "show_spark_volume",
     "show_company_name", "show_row_pl", "show_portfolio_footer",
+    "tab_strip_mode", "portfolio_base_currency", "treemap_color_mode",
 })
 
 
@@ -597,6 +609,13 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
         cfg["alloc_chart"] = SETTINGS_DEFAULTS["alloc_chart"]
     if cfg.get("alloc_palette") not in ("categorical", "symbol"):
         cfg["alloc_palette"] = SETTINGS_DEFAULTS["alloc_palette"]
+    if cfg.get("treemap_color_mode") not in ("daily", "pl"):
+        cfg["treemap_color_mode"] = SETTINGS_DEFAULTS["treemap_color_mode"]
+    base_cur_raw = cfg.get("portfolio_base_currency")
+    base_cur = base_cur_raw.strip().upper() if isinstance(base_cur_raw, str) else ""
+    cfg["portfolio_base_currency"] = base_cur if base_cur in ("", "USD", "TRY", "EUR") else ""
+    if cfg.get("tab_strip_mode") not in TAB_STRIP_MODES:
+        cfg["tab_strip_mode"] = str(LAYOUT_DEFAULTS["tab_strip_mode"])
     if str(cfg.get("pf_chart_range")) not in ("7", "30", "90", "all"):
         cfg["pf_chart_range"] = SETTINGS_DEFAULTS["pf_chart_range"]
     else:

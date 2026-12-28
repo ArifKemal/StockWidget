@@ -44,13 +44,16 @@ from portfolio_logic import (  # noqa: F401  (eski genel API korunur)
     PORTFOLIO_CSV_HEADER, PORTFOLIO_CSV_MAX_BYTES, alarm_quote,
     display_price, evaluate_alarm, is_quiet_time, parse_portfolio_csv_text,
     portfolio_allocation, portfolio_csv_rows, portfolio_extras_totals,
-    position_currency, previous_close_value, reference_close)
+    position_currency, previous_close_value, reference_close,
+    unified_portfolio_totals)
+import fx_rates
 import widget_features
 import updater_ui as _updater_ui
 from updater import should_show_whats_new  # noqa: F401
 import sec_xray_ui as _sec_xray_ui
 import dialogs_studio as _dialogs_studio
 import theme_engine
+import watchlist_tabs
 import ticker_ui as _ticker_ui
 import fetch_engine as _fetch_engine
 import tray_ui as _tray_ui
@@ -892,6 +895,23 @@ class StockWidget:
             if _p is not None:
                 self._prev_prices[_s] = _p
         self._spark_cache: dict[tuple[Any, ...], Any] = {}
+        self._fx_rates: dict[str, float] = {}
+        self._fx_busy: bool = False
+        self._fx_queue: queue.Queue[dict[str, float]] = queue.Queue()
+        _cached_fx, _cached_fx_ts = fx_rates.load_fx_cache(
+            fx_rates.default_fx_cache_path()
+        )
+        if _cached_fx:
+            self._fx_rates.update(_cached_fx)
+        _seeded_fx = fx_rates.seed_rates_from_quotes(self.last)
+        if _seeded_fx:
+            self._fx_rates.update(_seeded_fx)
+        self._cursor_shape: str = ""
+        self._tab_mode: str = ""
+        self._tab_items: list[dict[str, Any]] = []
+        self._tab_hits: list[tuple[float, float, float, float, dict[str, Any]]] = []
+        self._hover_tab_idx: int | None = None
+        self._pressed_tab: dict[str, Any] | None = None
         self._snapshot_blob: str | None = None
         self._alarm_state: dict[str, Any] = {}
         self._alarms_dlg: tk.Toplevel | None = None
@@ -1017,9 +1037,9 @@ class StockWidget:
         self.canvas.tag_bind("upd_badge", "<Button-1>",
                              lambda e: self.open_update_dialog())
         self.canvas.tag_bind("upd_badge", "<Enter>",
-                             lambda e: self.canvas.config(cursor="hand2"))
+                             lambda e: self._set_cursor("hand2"))
         self.canvas.tag_bind("upd_badge", "<Leave>",
-                             lambda e: self.canvas.config(cursor=""))
+                             lambda e: self._set_cursor(""))
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
         self.root.bind("<F5>", lambda e: self._header_refresh())
         self.root.bind("<F1>", lambda e: self.open_shortcuts_dialog())
@@ -1029,6 +1049,11 @@ class StockWidget:
         self.root.bind("<Control-t>", lambda e: self.toggle_ticker())
         self.root.bind("<Control-k>", lambda e: self.toggle_command_palette())
         self.root.bind("<Control-plus>", lambda e: self.toggle_accessibility_large())
+        for _tab_i in range(1, 10):
+            self.root.bind(
+                "<Control-Key-%d>" % _tab_i,
+                partial(self._on_tab_shortcut, _tab_i - 1),
+            )
         self.root.bind("<Up>", lambda e: self._select_relative(-1))
         self.root.bind("<Down>", lambda e: self._select_relative(1))
         self.root.bind("<Return>", self._activate_selected)
@@ -1055,6 +1080,8 @@ class StockWidget:
             self.root.after(6000, self._periodic_update_check)
             if self.cfg.get("macro_strip"):
                 self.root.after(1500, self._ensure_macro_quotes)
+            if self.cfg.get("portfolio_base_currency"):
+                self.root.after(1800, self._ensure_fx_rates)
 
     # ---------- personalization ----------
 
@@ -1077,6 +1104,8 @@ class StockWidget:
                                     size=8 + boost, weight="bold")
         self.font_name = tkfont.Font(root=self.root, family=ui_fam,
                                      size=6 + boost)
+        self.font_tab = tkfont.Font(root=self.root, family=ui_fam,
+                                    size=7 + boost, weight="bold")
 
     def _set_density(self) -> None:
         base = 46 if self.density == "normal" else 40
@@ -1154,6 +1183,8 @@ class StockWidget:
             self.cfg["focus_symbol"] = ""
             self.cfg["focus_mode"] = False
         save_config(self.cfg)
+        if hasattr(self, "watchlist_menu"):
+            self._refresh_watchlist_menu()
         self._render_keys.clear()
         self.build_ui()
         self._restore_position()
@@ -1167,6 +1198,9 @@ class StockWidget:
         self.cfg["watchlists"] = lists
         save_config(self.cfg)
         self._refresh_watchlist_menu()
+        if getattr(self, "canvas", None) is not None:
+            self.build_ui()
+            self._restore_position()
 
 
     def set_group_filter(self, name: str) -> None:
@@ -1543,9 +1577,103 @@ class StockWidget:
                 return True
         return False
 
+    def _ensure_fx_rates(self, force: bool = False) -> None:
+        """Baz para birimi seçiliyse eksik döviz kurlarını arka planda çeker."""
+        base = fx_rates.clean_base_currency(
+            self.cfg.get("portfolio_base_currency", "")
+        )
+        if not base or self.stop_flag.is_set() or getattr(self, "_fx_busy", False):
+            return
+        seeded = fx_rates.seed_rates_from_quotes(
+            self.last, getattr(self, "_macro_quotes", None)
+        )
+        if seeded:
+            self._fx_rates.update(seeded)
+        currencies: set[str] = set()
+        for sym, rec in (self.cfg.get("positions") or {}).items():
+            if not isinstance(rec, dict):
+                continue
+            qty = _to_float(rec.get("qty"))
+            if qty is None or qty <= 0:
+                continue
+            cur = position_currency(rec, self.last.get(sym))
+            if cur:
+                currencies.add(cur)
+        if not currencies:
+            return
+        if not force and not fx_rates.needed_fx_pairs(currencies, base, self._fx_rates):
+            return
+        self._fx_busy = True
+        fx_q = getattr(self, "_fx_queue", None)
+        if fx_q is None:
+            fx_q = self._fx_queue = queue.Queue()
+        existing = dict(self._fx_rates)
+        cache_path = fx_rates.default_fx_cache_path()
+        cur_list = list(currencies)
+
+        def _worker() -> None:
+            try:
+                merged = fx_rates.fetch_fx_rates(
+                    cur_list,
+                    base,
+                    existing_rates=existing,
+                    cache_path=cache_path,
+                    http_get=_http_get,
+                )
+            except Exception:
+                merged = {}
+            fx_q.put(merged)
+
+        threading.Thread(target=_worker, daemon=True).start()
+        try:
+            self.root.after(80, self._poll_fx_queue)
+        except tk.TclError:
+            self._fx_busy = False
+
+    def _poll_fx_queue(self) -> None:
+        fx_q = getattr(self, "_fx_queue", None)
+        if fx_q is None:
+            self._fx_busy = False
+            return
+        try:
+            rates = fx_q.get_nowait()
+        except queue.Empty:
+            if getattr(self, "_fx_busy", False) and not self.stop_flag.is_set():
+                try:
+                    self.root.after(80, self._poll_fx_queue)
+                except tk.TclError:
+                    self._fx_busy = False
+            return
+        self._fx_busy = False
+        if rates:
+            self._fx_rates.update(rates)
+            self._update_portfolio()
+
     def _portfolio_stats(self) -> tuple[Any, ...]:
         pos = self.cfg.get("positions") or {}
-        extended = self.cfg.get("extended_hours", True)
+        extended = bool(self.cfg.get("extended_hours", True))
+        base_cur = fx_rates.clean_base_currency(
+            self.cfg.get("portfolio_base_currency", "")
+        )
+        if base_cur:
+            rates = dict(getattr(self, "_fx_rates", None) or {})
+            seeded = fx_rates.seed_rates_from_quotes(
+                self.last, getattr(self, "_macro_quotes", None)
+            )
+            if seeded:
+                rates.update(seeded)
+            unified = unified_portfolio_totals(
+                pos, self.last, base_cur, rates, extended=extended
+            )
+            if unified is not None:
+                return (
+                    True,
+                    float(unified["value"]),
+                    float(unified["cost"]),
+                    float(unified["day"]),
+                    str(unified["currency"]),
+                    False,
+                )
         val = cost = day = 0.0
         ok = False
         cur = None
@@ -1699,8 +1827,15 @@ class StockWidget:
                     tags: Any = None) -> None:
         round_rect(self.canvas, x1, y1, x2, y2, r, fill, outline, tags)
 
+    def _tab_strip_height(self) -> int:
+        cfg = getattr(self, "cfg", None) or {}
+        if cfg.get("ticker_mode") or cfg.get("focus_mode"):
+            return 0
+        _mode, tabs = watchlist_tabs.resolve_tabs(cfg)
+        return self.s(22) if tabs else 0
+
     def _row_y(self, index: int) -> int:
-        return self.HEADER_H + index * self.ROW_H
+        return self.HEADER_H + self._tab_strip_height() + index * self.ROW_H
 
     def _set_refresh_color(self, color: str) -> None:
         try:
@@ -1733,7 +1868,190 @@ class StockWidget:
         extra = self.s(26) if self._show_portfolio_bar() else 0
         extra += self._heatmap_extra_height()
         extra += self._macro_extra_height()
-        return (self.HEADER_H + n * self.ROW_H + self.s(30) + extra)
+        return (self.HEADER_H + self._tab_strip_height() + n * self.ROW_H + self.s(30) + extra)
+
+    def _draw_tab_strip(self) -> None:
+        mode, tabs = watchlist_tabs.resolve_tabs(self.cfg)
+        self._tab_mode = mode
+        self._tab_items = list(tabs)
+        self._tab_hits = []
+        self._hover_tab_idx = None
+        if not tabs:
+            return
+        c = self.canvas
+        y = float(self.HEADER_H)
+        h = float(self._tab_strip_height())
+        ph = float(self.s(16))
+        py1 = y + (h - ph) / 2.0
+        py2 = py1 + ph
+        r = ph / 2.0
+        pad_x = float(self.s(7))
+        gap = float(self.s(4))
+        overflow_w = float(self.s(20))
+        max_w = max(0.0, float(self.W - 2 * self.PAD))
+        font_measure = getattr(self, "font_tab", None)
+
+        def _measure(label: str) -> float:
+            text = i18n.tr(label)
+            if font_measure is not None:
+                try:
+                    return float(font_measure.measure(text))
+                except tk.TclError:
+                    pass
+            return float(len(text) * self.s(6))
+
+        visible, overflow = watchlist_tabs.fit_tabs(
+            tabs,
+            max_w,
+            _measure,
+            pad_x=pad_x,
+            gap=gap,
+            overflow_w=overflow_w,
+        )
+        x = float(self.PAD)
+        active_fg = ui_kit.contrast_fg(ACCENT)
+        for i, tab in enumerate(visible):
+            lbl = str(tab.get("label") or "")
+            pw = _measure(lbl) + 2.0 * pad_x
+            x1 = x
+            x2 = min(float(self.W - self.PAD), x + pw)
+            active = bool(tab.get("active"))
+            fill_col = ACCENT if active else RAISED
+            fg_col = active_fg if active else MUTED
+            pill_tag = "tab_pill_%d" % i
+            self._round_rect(
+                x1, py1, x2, py2, r, fill=fill_col, tags=("tab_strip", pill_tag)
+            )
+            c.create_text(
+                (x1 + x2) / 2.0,
+                (py1 + py2) / 2.0,
+                text=lbl,
+                anchor="center",
+                fill=fg_col,
+                font=ui_kit.ui_font(7, "bold" if active else ""),
+                tags=("tab_strip", "tab_txt_%d" % i),
+            )
+            self._tab_hits.append(
+                (x1, py1, x2, py2, {**tab, "_pill_tag": pill_tag})
+            )
+            x = x2 + gap
+        if overflow:
+            ox1 = x
+            ox2 = min(float(self.W - self.PAD), ox1 + overflow_w)
+            idx_ov = len(self._tab_hits)
+            pill_tag = "tab_pill_%d" % idx_ov
+            self._round_rect(
+                ox1, py1, ox2, py2, r, fill=RAISED, tags=("tab_strip", pill_tag)
+            )
+            c.create_text(
+                (ox1 + ox2) / 2.0,
+                (py1 + py2) / 2.0,
+                text="⋯",
+                anchor="center",
+                fill=MUTED,
+                font=ui_kit.ui_font(7, "bold"),
+                tags=("tab_strip", "tab_txt_%d" % idx_ov),
+            )
+            self._tab_hits.append(
+                (
+                    ox1,
+                    py1,
+                    ox2,
+                    py2,
+                    {
+                        "id": "__overflow__",
+                        "label": "⋯",
+                        "kind": "overflow",
+                        "active": False,
+                        "_pill_tag": pill_tag,
+                    },
+                )
+            )
+        c.create_line(
+            self.PAD, y + h - 1, self.W - self.PAD, y + h - 1,
+            fill=DIVIDER, tags=("tab_strip",),
+        )
+
+    def _tab_hit_index_at(self, x: float, y: float) -> int | None:
+        for i, (x1, y1, x2, y2, _tab) in enumerate(getattr(self, "_tab_hits", ())):
+            if x1 <= x <= x2 and y1 <= y <= y2:
+                return i
+        return None
+
+    def _tab_hit_at(self, x: float, y: float) -> dict[str, Any] | None:
+        idx = self._tab_hit_index_at(x, y)
+        if idx is None:
+            return None
+        return self._tab_hits[idx][4]
+
+    def _set_tab_hover(self, idx: int | None) -> None:
+        prev = getattr(self, "_hover_tab_idx", None)
+        if prev == idx:
+            return
+        hits = getattr(self, "_tab_hits", ())
+        if prev is not None and 0 <= prev < len(hits):
+            prev_tab = hits[prev][4]
+            if not prev_tab.get("active"):
+                try:
+                    self.canvas.itemconfig(prev_tab["_pill_tag"], fill=RAISED)
+                except tk.TclError:
+                    pass
+        if idx is not None and 0 <= idx < len(hits):
+            cur_tab = hits[idx][4]
+            if not cur_tab.get("active"):
+                try:
+                    self.canvas.itemconfig(cur_tab["_pill_tag"], fill=HOVER)
+                except tk.TclError:
+                    pass
+        self._hover_tab_idx = idx
+
+    def _open_tab_overflow_menu(self, event: tk.Event) -> None:
+        if getattr(self, "_tab_mode", "") == "watchlists":
+            self._refresh_watchlist_menu()
+            menu = getattr(self, "watchlist_menu", None)
+        else:
+            self._refresh_group_menu()
+            menu = getattr(self, "group_menu", None)
+        if menu is None:
+            return
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            try:
+                menu.grab_release()
+            except tk.TclError:
+                pass
+
+    def _on_tab_click(self, tab: dict[str, Any], event: tk.Event) -> None:
+        kind = tab.get("kind")
+        if kind == "overflow":
+            self._open_tab_overflow_menu(event)
+        elif kind == "group":
+            self.set_group_filter(str(tab.get("id") or ""))
+        elif kind == "watchlist":
+            self.switch_watchlist(str(tab.get("id") or ""))
+
+    def _activate_tab_index(self, idx: int) -> bool:
+        """Ctrl+1..9 kısayolu: aktif sekme şeridindeki `idx` (0-tabanlı) sekmeye geçer."""
+        if idx < 0:
+            return False
+        cfg = getattr(self, "cfg", None) or {}
+        if cfg.get("ticker_mode") or cfg.get("focus_mode"):
+            return False
+        _mode, tabs = watchlist_tabs.resolve_tabs(cfg)
+        if idx >= len(tabs):
+            return False
+        tab = tabs[idx]
+        if tab.get("kind") == "group":
+            self.set_group_filter(str(tab.get("id") or ""))
+            return True
+        if tab.get("kind") == "watchlist":
+            self.switch_watchlist(str(tab.get("id") or ""))
+            return True
+        return False
+
+    def _on_tab_shortcut(self, idx: int, _event: tk.Event | None = None) -> str | None:
+        return "break" if self._activate_tab_index(idx) else None
 
     # ---------- UI ----------
 
@@ -1742,6 +2060,11 @@ class StockWidget:
         c.delete("all")
         self.items: dict[str, dict[str, Any]] = {}
         self.row_bounds: list[tuple[int, int]] = []
+        self._tab_mode = ""
+        self._tab_items = []
+        self._tab_hits = []
+        self._hover_tab_idx = None
+        self._pressed_tab = None
         self._view_symbols = self._ordered_symbols()
         self._render_keys.clear()
         self._spark_cache.clear()
@@ -1801,6 +2124,8 @@ class StockWidget:
         self.time_id = c.create_text(time_x, self.s(17), text="--:--",
                                      anchor="e", fill=MUTED,
                                      font=self.f_foot)
+        if self._tab_strip_height() > 0:
+            self._draw_tab_strip()
         self._row_tags = []
         self._row_sym_ids = {}
         for i, sym in enumerate(self._view_symbols):
@@ -2048,12 +2373,15 @@ class StockWidget:
                     cache = self._spark_cache = {}
                 cache_key = (tuple(spark), sw, sh, spark_col)
                 photo = cache.get(cache_key)
-                if photo is None:
+                if photo is not None:
+                    # LRU: son kullanılan girdiyi sona taşı
+                    cache[cache_key] = cache.pop(cache_key)
+                else:
                     img = render_spark(spark, sw, sh, spark_col,
                                        fill=spark_col)
                     photo = ImageTk.PhotoImage(img, master=self.root)
-                    if len(cache) >= 64:
-                        cache.clear()
+                    while len(cache) >= 64:
+                        cache.pop(next(iter(cache)))
                     cache[cache_key] = photo
                 self._row_photos[sym] = photo
                 c.create_image(sx1, sy1, image=photo, anchor="nw",
@@ -2266,6 +2594,13 @@ class StockWidget:
         for sym, info in results.items():
             self.last[sym] = info
         if results:
+            seeded_fx = fx_rates.seed_rates_from_quotes(
+                results, getattr(self, "_macro_quotes", None)
+            )
+            if seeded_fx:
+                rates_map = getattr(self, "_fx_rates", None)
+                if isinstance(rates_map, dict):
+                    rates_map.update(seeded_fx)
             # Sembol listesinden çıkarılanlar anlık görüntüye de yazılmasın.
             keep = [s for s in (self.cfg.get("symbols") or []) if s in self.last]
             if len(keep) != len(self.last):
@@ -2311,6 +2646,11 @@ class StockWidget:
         self._moved = False
         self._row_drag = None
         self._drag_state = None
+        self._pressed_tab = None
+        tab_hit = self._tab_hit_at(event.x, event.y)
+        if tab_hit is not None:
+            self._pressed_tab = tab_hit
+            return
         idx = self._row_index_at(event.y)
         if idx is not None and idx < len(self._view_symbols):
             symbol = self._view_symbols[idx]
@@ -2324,6 +2664,8 @@ class StockWidget:
     def _drag(self, event: tk.Event) -> None:
         if abs(event.x_root - self._px) > 3 or abs(event.y_root - self._py) > 3:
             self._moved = True
+        if getattr(self, "_pressed_tab", None) is not None:
+            return
         if self._drag_state is not None:
             if not self._moved:
                 return
@@ -2342,6 +2684,12 @@ class StockWidget:
             self._detail.reposition()
 
     def _release(self, event: tk.Event) -> None:
+        pressed_tab = getattr(self, "_pressed_tab", None)
+        if pressed_tab is not None:
+            self._pressed_tab = None
+            if not self._moved:
+                self._on_tab_click(pressed_tab, event)
+            return
         if self._drag_state is not None:
             state = self._drag_state
             moved = self._moved
@@ -2414,7 +2762,7 @@ class StockWidget:
             return
         state["ghost"] = True
         state["offset"] = 0.0
-        self.canvas.config(cursor="fleur")
+        self._set_cursor("fleur")
         index = state["index"]
         top = self._row_y(index)
         self._round_rect(self.PAD - self.s(2), top + self.ro(1),
@@ -2437,8 +2785,8 @@ class StockWidget:
         # Satırı kart sınırları içinde tut: başlığın üstüne/alt bilgiye taşma.
         count = len(self._view_symbols)
         top = self._row_y(state["index"]) + state.get("offset", 0.0)
-        low = self.HEADER_H
-        high = self.HEADER_H + max(0, count - 1) * self.ROW_H
+        low = self.HEADER_H + self._tab_strip_height()
+        high = low + max(0, count - 1) * self.ROW_H
         new_top = max(low, min(high, top + delta))
         delta = new_top - top
         if not delta:
@@ -2455,7 +2803,8 @@ class StockWidget:
 
     def _drop_index(self, y: float) -> int:
         count = len(self._view_symbols)
-        rel = (y - self.HEADER_H) / float(self.ROW_H)
+        top = self.HEADER_H + self._tab_strip_height()
+        rel = (y - top) / float(self.ROW_H)
         return max(0, min(count, int(round(rel))))
 
     def _update_drop_line(self, y: float) -> None:
@@ -2464,7 +2813,7 @@ class StockWidget:
             return
         drop = self._drop_index(y)
         state["drop"] = drop
-        line_y = self.HEADER_H + drop * self.ROW_H
+        line_y = self.HEADER_H + self._tab_strip_height() + drop * self.ROW_H
         self.canvas.coords("drop_line", self.PAD, line_y,
                            self.W - self.PAD, line_y)
         self.canvas.tag_raise("drop_line")
@@ -2472,7 +2821,7 @@ class StockWidget:
     def _end_row_ghost(self) -> None:
         self.canvas.delete("drag_bg")
         self.canvas.delete("drop_line")
-        self.canvas.config(cursor="hand2")
+        self._set_cursor("hand2")
 
     def _slide_row(self, sym: str, start_y: Any, ms: int | None = None) -> None:
         """Bırakılan satırı bırakma noktasından yeni yerine kaydır.
@@ -2520,13 +2869,24 @@ class StockWidget:
                 return i
         return None
 
+    def _set_cursor(self, shape: str) -> None:
+        if getattr(self, "_cursor_shape", None) == shape:
+            return
+        self._cursor_shape = shape
+        try:
+            self.canvas.config(cursor=shape)
+        except tk.TclError:
+            pass
+
     def _on_motion(self, event: tk.Event) -> None:
         self._pointer_in_window = True
         if self.cfg.get("ticker_mode"):
-            self.canvas.config(cursor="hand2")
+            self._set_cursor("hand2")
             return
+        tab_idx = self._tab_hit_index_at(event.x, event.y)
+        self._set_tab_hover(tab_idx)
         idx = self._row_index_at(event.y)
-        self.canvas.config(cursor="hand2" if idx is not None else "")
+        self._set_cursor("hand2" if (idx is not None or tab_idx is not None) else "")
         if idx == self._hover_row:
             return
         if idx is not None:
@@ -2558,14 +2918,17 @@ class StockWidget:
         self._pointer_in_window = False
         self._hover_row = None
         self._hover_gen = getattr(self, "_hover_gen", 0) + 1
-        self.canvas.config(cursor="")
+        self._set_tab_hover(None)
+        self._set_cursor("")
         for hid in self.canvas.find_withtag("hover"):
             self.canvas.itemconfig(hid, fill="")
 
     def _on_double_click(self, event: tk.Event) -> None:
         current = self.canvas.find_withtag("current")
         tags = self.canvas.gettags(current[0]) if current else ()
-        if "refresh_btn" in tags or "close_btn" in tags:
+        if "refresh_btn" in tags or "close_btn" in tags or "tab_strip" in tags:
+            return
+        if self._tab_hit_at(event.x, event.y) is not None:
             return
         if event.y < self.HEADER_H or event.y > self._row_height() - self.s(24):
             self.open_symbol_editor()

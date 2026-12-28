@@ -120,6 +120,39 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
     ]
     for label, keys, fn in actions:
         commands.append((label, keys, fn))
+    watchlists = self.cfg.get("watchlists") or {}
+    for wl_name in sorted(k for k in watchlists if isinstance(k, str) and k.strip()):
+        if watchlists.get(wl_name):
+            commands.append(
+                (
+                    "Liste: %s" % wl_name,
+                    "liste watchlist %s" % wl_name,
+                    partial(self.switch_watchlist, wl_name),
+                )
+            )
+    groups = sorted(
+        {
+            g.strip()
+            for g in (self.cfg.get("symbol_groups") or {}).values()
+            if isinstance(g, str) and g.strip()
+        }
+    )
+    if groups:
+        commands.append(
+            (
+                "Grup: Tümü",
+                "grup group tümü all filtre",
+                partial(self.set_group_filter, ""),
+            )
+        )
+        for g_name in groups:
+            commands.append(
+                (
+                    "Grup: %s" % g_name,
+                    "grup group filtre %s" % g_name,
+                    partial(self.set_group_filter, g_name),
+                )
+            )
     for tkey in _swm().all_theme_order(self.cfg):
         ttitle = _swm().theme_label(tkey, self.cfg)
         commands.append(
@@ -237,6 +270,7 @@ _SHORTCUT_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         "KART VE LİSTE",
         (
             ("Ctrl+F", "Sembollerde hızlı arama"),
+            ("Ctrl+1..9", "Sekme şeridinde liste / grup değiştir"),
             ("↑ / ↓", "Satırlar arasında gezin"),
             ("Enter", "Seçili sembolün detayını aç"),
             ("Ctrl+H", "Mini heatmap şeridini aç / kapat"),

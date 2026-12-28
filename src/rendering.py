@@ -9,15 +9,19 @@ import math
 from typing import Any
 
 RESAMPLE_LANCZOS: Any
+RESAMPLE_NEAREST: Any
 try:
     from PIL import Image, ImageChops, ImageDraw
     try:
         RESAMPLE_LANCZOS = Image.Resampling.LANCZOS
+        RESAMPLE_NEAREST = Image.Resampling.NEAREST
     except AttributeError:
         RESAMPLE_LANCZOS = getattr(Image, "LANCZOS")
+        RESAMPLE_NEAREST = getattr(Image, "NEAREST")
 except ImportError:  # PIL opsiyonel; çağıran taraf PIL_AVAILABLE kontrol eder
     Image = ImageChops = ImageDraw = None  # type: ignore[assignment]
     RESAMPLE_LANCZOS = None
+    RESAMPLE_NEAREST = None
 
 
 def _hex_rgb(color: str) -> tuple[int, int, int]:
@@ -65,10 +69,8 @@ def render_spark(values: Sequence[float | None], w: float, h: float, color: str,
         poly = pts + [(W - 1, H - 1), (0, H - 1)]
         mask = Image.new("L", (W, H), 0)
         ImageDraw.Draw(mask).polygon(poly, fill=255)
-        grad = Image.new("L", (W, H))
-        gd = ImageDraw.Draw(grad)
-        for y in range(H):
-            gd.line([(0, y), (W, y)], fill=int(115 * (1.0 - y / float(H))))
+        grad_bytes = bytes(int(115 * (1.0 - y / float(H))) for y in range(H))
+        grad = Image.frombytes("L", (1, H), grad_bytes).resize((W, H), RESAMPLE_NEAREST)
         alpha = ImageChops.multiply(mask, grad)
         layer = Image.new("RGBA", (W, H), _hex_rgb(fill) + (0,))
         layer.putalpha(alpha)

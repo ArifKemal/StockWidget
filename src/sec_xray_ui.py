@@ -6,7 +6,7 @@ açılır; yalnızca kullanıcı istediğinde istek atar ve sonucu 24 saat önbe
 
 from __future__ import annotations
 
-from functools import partial
+import queue
 import sys
 import threading
 import tkinter as tk
@@ -59,10 +59,33 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         pass
     ui_kit.dark_title_bar(dlg)
     dlg.bind("<Escape>", lambda _ev: dlg.destroy())
-    dlg.bind(
-        "<Destroy>",
-        lambda ev: setattr(app, "_xray_dialog", None) if ev.widget is dlg else None,
-    )
+    rows: dict[str, Any] = {}
+    res_q: queue.Queue[tuple[int, dict[str, Any]]] = queue.Queue()
+    state_box: dict[str, Any] = {
+        "url": "",
+        "data": None,
+        "req_gen": 0,
+        "waiting": False,
+        "poll_id": None,
+        "closed": False,
+    }
+
+    def _on_destroy(ev: tk.Event) -> None:
+        if ev.widget is not dlg:
+            return
+        state_box["closed"] = True
+        state_box["waiting"] = False
+        state_box["req_gen"] += 1
+        pid = state_box.get("poll_id")
+        if pid is not None:
+            state_box["poll_id"] = None
+            try:
+                dlg.after_cancel(pid)
+            except tk.TclError:
+                pass
+        app._xray_dialog = None
+
+    dlg.bind("<Destroy>", _on_destroy)
 
     head = ui_kit.dialog_header(
         dlg,
@@ -71,9 +94,6 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         subtitle="Resmi SEC EDGAR verisi · yalnızca açıldığında istenir, 24 saat önbelleklenir.",
         badge=sym,
     )
-
-    rows: dict[str, Any] = {}
-    state_box: dict[str, Any] = {"url": "", "data": None}
 
     def _copy_summary() -> None:
         data = state_box.get("data")
@@ -90,7 +110,34 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
     quote_info = (getattr(app, "last", None) or {}).get(sym) or {}
     instrument_type = str(quote_info.get("instrument_type") or "")
 
+    def _poll_queue() -> None:
+        state_box["poll_id"] = None
+        if state_box.get("closed") or not dlg.winfo_exists():
+            return
+        latest: dict[str, Any] | None = None
+        cur_gen = int(state_box["req_gen"])
+        while True:
+            try:
+                gen, payload = res_q.get_nowait()
+            except queue.Empty:
+                break
+            if gen == cur_gen:
+                latest = payload
+                state_box["waiting"] = False
+        if latest is not None:
+            _fill(latest, gen=cur_gen)
+        if not state_box.get("closed") and dlg.winfo_exists() and state_box.get("waiting"):
+            try:
+                state_box["poll_id"] = dlg.after(30, _poll_queue)
+            except tk.TclError:
+                state_box["poll_id"] = None
+
     def _start_fetch(force: bool = False) -> None:
+        if state_box.get("closed") or not dlg.winfo_exists():
+            return
+        state_box["req_gen"] = int(state_box["req_gen"]) + 1
+        my_gen = int(state_box["req_gen"])
+        state_box["waiting"] = True
         state_box["data"] = None
         for key in ("cash", "runway", "dilution", "s3", "c8k", "ocf", "insider", "trend_cash", "trend_shares"):
             if key in rows:
@@ -101,15 +148,20 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
             child.destroy()
 
         def _worker() -> None:
-            data = sec_xray.fetch_sec_xray(
-                sym, force=force, instrument_type=instrument_type
-            )
             try:
-                dlg.after(0, partial(_fill, data))
-            except (tk.TclError, RuntimeError):
-                pass
+                data = sec_xray.fetch_sec_xray(
+                    sym, force=force, instrument_type=instrument_type
+                )
+            except Exception as exc:
+                data = {"status": "error", "symbol": sym, "message": str(exc)}
+            res_q.put((my_gen, data))
 
         threading.Thread(target=_worker, daemon=True).start()
+        if state_box.get("poll_id") is None:
+            try:
+                state_box["poll_id"] = dlg.after(20, _poll_queue)
+            except tk.TclError:
+                state_box["poll_id"] = None
 
     ui_kit.modern_button(
         head,
@@ -326,8 +378,10 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
         "no_xbrl": "⚠ XBRL bilanço verisi bulunamadı (özel şirket, Form D veya yabancı ihraççı olabilir).",
     }
 
-    def _fill(data: dict[str, Any]) -> None:
-        if not dlg.winfo_exists():
+    def _fill(data: dict[str, Any], gen: int | None = None) -> None:
+        if state_box.get("closed") or not dlg.winfo_exists():
+            return
+        if gen is not None and gen != int(state_box["req_gen"]):
             return
         st = (data or {}).get("status")
         if st != "ok":
@@ -568,6 +622,10 @@ def open_sec_xray_panel(app: Any, symbol: str, parent: tk.Misc | None = None) ->
 
     dlg._xray_rows = rows  # type: ignore[attr-defined]
     dlg._xray_fill = _fill  # type: ignore[attr-defined]
+    dlg._xray_start_fetch = _start_fetch  # type: ignore[attr-defined]
+    dlg._xray_poll = _poll_queue  # type: ignore[attr-defined]
+    dlg._xray_state = state_box  # type: ignore[attr-defined]
+    dlg._xray_queue = res_q  # type: ignore[attr-defined]
 
     _fit_dialog(reposition=True)
 

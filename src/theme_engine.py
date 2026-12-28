@@ -67,6 +67,7 @@ LAYOUT_DEFAULTS: dict[str, Any] = {
     "show_company_name": True,
     "show_row_pl": True,
     "show_portfolio_footer": True,
+    "tab_strip_mode": "auto",
 }
 
 LAYOUT_PRESETS: dict[str, dict[str, Any]] = {

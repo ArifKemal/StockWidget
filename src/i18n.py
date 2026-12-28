@@ -545,6 +545,8 @@ _DIRECT: dict[str, str] = {
     "Treemap": "Treemap",
     "Alan: ağırlık · Renk: günlük değişim %":
         "Area: weight · Color: daily change %",
+    "Alan: ağırlık · Renk: K/Z %":
+        "Area: weight · Color: P/L %",
     "Geri Al": "Undo",
     "Geçmiş (%s): bu seviye 1 kez geçildi":
         "History (%s): crossed 1 time",
@@ -603,6 +605,15 @@ _DIRECT: dict[str, str] = {
         "Save changes (portfolio, groups, alarms)",
     "Diyalogu kapat veya canlı önizlemeyi iptal et":
         "Close dialog or cancel live preview",
+    "Sekme şeridi": "Tab strip",
+    "Kapalı": "Off",
+    "Sekme şeridinde liste / grup değiştir": "Switch watchlist / group tab",
+    "Grup: Tümü": "Group: All",
+    "Ayrı": "Separate",
+    "Günlük %": "Daily %",
+    "K/Z %": "P/L %",
+    "kur yok": "no FX",
+    "Baz para birimi": "Base currency",
 }
 
 _PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
@@ -635,6 +646,8 @@ _PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = 
      r"no trades · last data \1"),
     (re.compile(r"^son veri (.+)$"), r"last data \1"),
     (re.compile(r"^Yeni sürüm: (.+)$"), r"New version: \1"),
+    (re.compile(r"^Liste: (.+)$"), r"Watchlist: \1"),
+    (re.compile(r"^Kur (.+)$"), r"FX \1"),
     (re.compile(r"^Grup: (.+)$"), r"Group: \1"),
     (re.compile(r"^(.+) · Alarm kur…$"), r"\1 · Set alarm…"),
     (re.compile(r"^Üstünde alarm kur · (.+)$"),
@@ -726,6 +739,7 @@ _PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = 
     (re.compile(r"^(.+) / ay$"), r"\1 / mo"),
     (re.compile(r"^(.+) · Bilanço: (.+) · SEC EDGAR$"),
      r"\1 · Filing: \2 · SEC EDGAR"),
+    (re.compile(r"^(.+) · (\d+) varlık · Kur (.+)$"), r"\1 · \2 assets · FX \3"),
     (re.compile(r"^(.+) · (\d+) varlık$"), r"\1 · \2 assets"),
     (re.compile(r"^PORTFÖY GEÇMİŞİ · (\d+)G \((\d+) kayıt\)$"),
      r"PORTFOLIO HISTORY · \1D (\2 pts)"),

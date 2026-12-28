@@ -9,14 +9,18 @@
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import re
+import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
 from typing import Any
 
 import requests
+
+from config_store import _atomic_write_json
 
 SEC_USER_AGENT = (
     (os.environ.get("SW_SEC_USER_AGENT") or "").strip()
@@ -66,10 +70,181 @@ CRITICAL_8K_ITEMS = frozenset({"1.03", "2.06", "3.01", "3.02", "4.02"})
 _US_SIMPLE_RE = re.compile(r"^[A-Z]{1,5}(?:[.-][A-Z])?$")
 
 _LOCK = threading.Lock()
+_TICKERS_FETCH_LOCK = threading.Lock()
+_DISK_WRITE_LOCK = threading.Lock()
+_SEC_SESSION_LOCK = threading.Lock()
+_SEC_SESSION: requests.Session | None = None
+
 _TICKER_MAP: dict[str, tuple[str, str]] = {}
 _TICKER_TS: float = 0.0
 _XRAY_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _XRAY_FAIL_CACHE: dict[str, float] = {}
+_XRAY_INFLIGHT: dict[str, tuple[threading.Event, dict[str, Any]]] = {}
+
+_XRAY_DISK_LOADED = False
+_XRAY_DISK_DIR: str | None = None
+_TICKERS_DISK_LOADED = False
+_TICKERS_DISK_DIR: str | None = None
+
+XRAY_CACHE_FILENAME = "sec-xray-cache.json"
+TICKERS_CACHE_FILENAME = "sec-tickers-cache.json"
+
+
+class _LockedSecSession:
+    """Modül düzeyi tek SEC requests.Session'ını thread-safe biçimde paylaşır."""
+
+    def get(self, url: str, **kwargs: Any) -> requests.Response:
+        global _SEC_SESSION
+        with _SEC_SESSION_LOCK:
+            if _SEC_SESSION is None:
+                _SEC_SESSION = requests.Session()
+            return _SEC_SESSION.get(url, **kwargs)
+
+
+_SHARED_SEC_HTTP = _LockedSecSession()
+
+
+def close_sec_session() -> None:
+    """Paylaşılan SEC HTTP oturumunu kapatır (test/kapanış için)."""
+    global _SEC_SESSION
+    with _SEC_SESSION_LOCK:
+        if _SEC_SESSION is not None:
+            try:
+                _SEC_SESSION.close()
+            except Exception:
+                pass
+            _SEC_SESSION = None
+
+
+def _cache_dir() -> str:
+    """SEC disk önbelleği dizini: SW_DATA_DIR -> stock_widget.DATA_DIR -> %APPDATA%\\StockWidget."""
+    override = (os.environ.get("SW_DATA_DIR") or "").strip()
+    if override:
+        return override
+    sw = sys.modules.get("stock_widget")
+    if sw is not None:
+        data_dir = getattr(sw, "DATA_DIR", "")
+        if isinstance(data_dir, str) and data_dir:
+            return data_dir
+    return os.path.join(
+        os.environ.get("APPDATA") or os.path.expanduser("~"),
+        "StockWidget",
+    )
+
+
+def _xray_cache_path() -> str:
+    return os.path.join(_cache_dir(), XRAY_CACHE_FILENAME)
+
+
+def _tickers_cache_path() -> str:
+    return os.path.join(_cache_dir(), TICKERS_CACHE_FILENAME)
+
+
+def _lru_put_xray(sym: str, ts: float, payload: dict[str, Any]) -> None:
+    """_LOCK altında dict-sıralı LRU yazımı (maks XRAY_CACHE_MAX)."""
+    if sym in _XRAY_CACHE:
+        _XRAY_CACHE.pop(sym)
+    else:
+        while len(_XRAY_CACHE) >= XRAY_CACHE_MAX:
+            _XRAY_CACHE.pop(next(iter(_XRAY_CACHE)))
+    _XRAY_CACHE[sym] = (ts, payload)
+
+
+def _load_xray_disk_locked(now: float) -> None:
+    """_LOCK altında sec-xray-cache.json dosyasını tembel yükler (TTL 24 saat)."""
+    global _XRAY_DISK_LOADED, _XRAY_DISK_DIR
+    cur_dir = _cache_dir()
+    if _XRAY_DISK_LOADED and _XRAY_DISK_DIR == cur_dir:
+        return
+    _XRAY_DISK_LOADED = True
+    _XRAY_DISK_DIR = cur_dir
+    path = os.path.join(cur_dir, XRAY_CACHE_FILENAME)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError):
+        return
+    entries = raw.get("entries") if isinstance(raw, dict) else None
+    if not isinstance(entries, dict):
+        return
+    for sym, rec in entries.items():
+        if not isinstance(sym, str) or not isinstance(rec, dict):
+            continue
+        ts_raw = rec.get("ts")
+        data = rec.get("data")
+        if not isinstance(ts_raw, (int, float)) or not isinstance(data, dict):
+            continue
+        ts = float(ts_raw)
+        if now - ts >= XRAY_TTL or data.get("status") != "ok":
+            continue
+        _lru_put_xray(sym.upper(), ts, data)
+
+
+def _save_xray_disk() -> None:
+    """_XRAY_CACHE anlık görüntüsünü diske atomik olarak yazar."""
+    cur_dir = _cache_dir()
+    path = os.path.join(cur_dir, XRAY_CACHE_FILENAME)
+    with _LOCK:
+        snapshot = list(_XRAY_CACHE.items())[-XRAY_CACHE_MAX:]
+    entries: dict[str, Any] = {}
+    for sym, (ts, data) in snapshot:
+        if isinstance(data, dict) and data.get("status") == "ok":
+            entries[sym] = {"ts": ts, "data": data}
+    try:
+        os.makedirs(cur_dir, exist_ok=True)
+        with _DISK_WRITE_LOCK:
+            _atomic_write_json(path, {"entries": entries})
+    except OSError:
+        pass
+
+
+def _load_tickers_disk_locked(now: float) -> None:
+    """_LOCK altında sec-tickers-cache.json dosyasını tembel yükler (TTL 24 saat)."""
+    global _TICKER_MAP, _TICKER_TS, _TICKERS_DISK_LOADED, _TICKERS_DISK_DIR
+    cur_dir = _cache_dir()
+    if _TICKERS_DISK_LOADED and _TICKERS_DISK_DIR == cur_dir:
+        return
+    _TICKERS_DISK_LOADED = True
+    _TICKERS_DISK_DIR = cur_dir
+    path = os.path.join(cur_dir, TICKERS_CACHE_FILENAME)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError):
+        return
+    if not isinstance(raw, dict):
+        return
+    ts_raw = raw.get("ts")
+    raw_map = raw.get("map")
+    if not isinstance(ts_raw, (int, float)) or not isinstance(raw_map, dict):
+        return
+    ts = float(ts_raw)
+    if now - ts >= TICKERS_TTL:
+        return
+    parsed: dict[str, tuple[str, str]] = {}
+    for sym, val in raw_map.items():
+        if isinstance(sym, str) and isinstance(val, (list, tuple)) and len(val) == 2:
+            parsed[sym.upper()] = (str(val[0]), str(val[1]))
+    if parsed:
+        _TICKER_MAP = parsed
+        _TICKER_TS = ts
+
+
+def _save_tickers_disk() -> None:
+    """_TICKER_MAP anlık görüntüsünü diske atomik olarak yazar."""
+    cur_dir = _cache_dir()
+    path = os.path.join(cur_dir, TICKERS_CACHE_FILENAME)
+    with _LOCK:
+        ts = _TICKER_TS
+        payload = {sym: [cik, title] for sym, (cik, title) in _TICKER_MAP.items()}
+    if not payload:
+        return
+    try:
+        os.makedirs(cur_dir, exist_ok=True)
+        with _DISK_WRITE_LOCK:
+            _atomic_write_json(path, {"ts": ts, "map": payload})
+    except OSError:
+        pass
 
 
 def is_sec_eligible_symbol(symbol: str) -> bool:
@@ -539,7 +714,7 @@ def _fetch_form4_net_summary(
             "insider_sell_count_90d": 0,
             "insider_sampled_90d": 0,
         }
-    http = session if session is not None else requests
+    http = session if session is not None else _SHARED_SEC_HTTP
     req_timeout = min(timeout, 4)
     deadline = time.monotonic() + FORM4_BUDGET_SEC
     for idx, url in enumerate(xml_urls[:FORM4_SAMPLE_LIMIT]):
@@ -696,29 +871,37 @@ def _load_ticker_map(session: Any = None, timeout: int = 10) -> dict[str, tuple[
     global _TICKER_MAP, _TICKER_TS
     now = time.time()
     with _LOCK:
+        _load_tickers_disk_locked(now)
         if _TICKER_MAP and now - _TICKER_TS < TICKERS_TTL:
             return _TICKER_MAP
-    http = session if session is not None else requests
-    resp = http.get(TICKERS_URL, headers=SEC_HEADERS, timeout=timeout)
-    resp.raise_for_status()
-    raw = resp.json() or {}
-    mapping: dict[str, tuple[str, str]] = {}
-    if isinstance(raw, dict):
-        for rec in raw.values():
-            if not isinstance(rec, dict):
-                continue
-            tk_sym = str(rec.get("ticker") or "").strip().upper()
-            cik_raw = rec.get("cik_str")
-            title = str(rec.get("title") or "").strip()
-            if tk_sym and cik_raw is not None:
-                try:
-                    mapping[tk_sym] = (f"{int(cik_raw):010d}", title)
-                except (TypeError, ValueError):
+    with _TICKERS_FETCH_LOCK:
+        now = time.time()
+        with _LOCK:
+            _load_tickers_disk_locked(now)
+            if _TICKER_MAP and now - _TICKER_TS < TICKERS_TTL:
+                return _TICKER_MAP
+        http = session if session is not None else _SHARED_SEC_HTTP
+        resp = http.get(TICKERS_URL, headers=SEC_HEADERS, timeout=timeout)
+        resp.raise_for_status()
+        raw = resp.json() or {}
+        mapping: dict[str, tuple[str, str]] = {}
+        if isinstance(raw, dict):
+            for rec in raw.values():
+                if not isinstance(rec, dict):
                     continue
-    with _LOCK:
-        _TICKER_MAP = mapping
-        _TICKER_TS = now
-    return mapping
+                tk_sym = str(rec.get("ticker") or "").strip().upper()
+                cik_raw = rec.get("cik_str")
+                title = str(rec.get("title") or "").strip()
+                if tk_sym and cik_raw is not None:
+                    try:
+                        mapping[tk_sym] = (f"{int(cik_raw):010d}", title)
+                    except (TypeError, ValueError):
+                        continue
+        with _LOCK:
+            _TICKER_MAP = mapping
+            _TICKER_TS = now
+        _save_tickers_disk()
+        return mapping
 
 
 def fetch_sec_xray(
@@ -728,32 +911,48 @@ def fetch_sec_xray(
     timeout: int = 12,
     instrument_type: str = "",
 ) -> dict[str, Any]:
-    """Sembol için 5 kritik SEC röntgen sinyalini döner (24 saat önbellekli)."""
+    """Sembol için 5 kritik SEC röntgen sinyalini döner (24 saat bellek + disk önbellekli)."""
     sym = (symbol or "").strip().upper()
     if not is_sec_eligible_symbol(sym):
         return {"status": "unsupported", "symbol": sym}
 
     now = time.time()
     with _LOCK:
+        _load_xray_disk_locked(now)
         if not force:
             hit = _XRAY_CACHE.get(sym)
             if hit and now - hit[0] < XRAY_TTL:
+                _XRAY_CACHE.pop(sym)
+                _XRAY_CACHE[sym] = hit
                 return hit[1]
             fail_ts = _XRAY_FAIL_CACHE.get(sym)
             if fail_ts and now - fail_ts < XRAY_FAIL_TTL:
                 return {"status": "error", "symbol": sym, "message": "SEC geçici olarak yanıt vermedi."}
-
-    own_session: requests.Session | None = None
-    try:
-        if session is None:
-            own_session = requests.Session()
-            http: Any = own_session
+        inflight = _XRAY_INFLIGHT.get(sym)
+        if inflight is None:
+            ev = threading.Event()
+            box: dict[str, Any] = {}
+            _XRAY_INFLIGHT[sym] = (ev, box)
+            is_leader = True
         else:
-            http = session
+            ev, box = inflight
+            is_leader = False
+
+    if not is_leader:
+        ev.wait()
+        res = box.get("result")
+        if isinstance(res, dict):
+            return res
+        return {"status": "error", "symbol": sym, "message": "SEC isteği tamamlanamadı."}
+
+    out: dict[str, Any] = {"status": "error", "symbol": sym, "message": "SEC yanıt vermedi."}
+    try:
+        http: Any = session if session is not None else _SHARED_SEC_HTTP
         tmap = _load_ticker_map(session=http, timeout=timeout)
         entry = tmap.get(sym) or tmap.get(sym.replace(".", "-"))
         if not entry:
-            return {"status": "not_found", "symbol": sym}
+            out = {"status": "not_found", "symbol": sym}
+            return out
         cik, title = entry
         r_facts = http.get(FACTS_URL.format(cik=cik), headers=SEC_HEADERS, timeout=timeout)
         r_facts.raise_for_status()
@@ -770,12 +969,12 @@ def fetch_sec_xray(
                 form4_urls,
                 session=http,
                 timeout=timeout,
-                throttle=own_session is not None,
+                throttle=session is None,
             )
             if form4_urls and not warning
             else _fetch_form4_net_summary([], session=http, timeout=timeout, throttle=False)
         )
-        out: dict[str, Any] = {
+        out = {
             "status": "ok",
             "symbol": sym,
             "company_name": subs_data.get("company_name") or title,
@@ -786,15 +985,18 @@ def fetch_sec_xray(
             **insider_net,
         }
         with _LOCK:
-            if len(_XRAY_CACHE) >= XRAY_CACHE_MAX:
-                _XRAY_CACHE.clear()
-            _XRAY_CACHE[sym] = (now, out)
+            _lru_put_xray(sym, now, out)
             _XRAY_FAIL_CACHE.pop(sym, None)
+        _save_xray_disk()
         return out
     except (requests.exceptions.RequestException, ValueError) as exc:
         with _LOCK:
             _XRAY_FAIL_CACHE[sym] = now
-        return {"status": "error", "symbol": sym, "message": str(exc)}
+        out = {"status": "error", "symbol": sym, "message": str(exc)}
+        return out
     finally:
-        if own_session is not None:
-            own_session.close()
+        box["result"] = out
+        with _LOCK:
+            if _XRAY_INFLIGHT.get(sym) == (ev, box):
+                _XRAY_INFLIGHT.pop(sym, None)
+        ev.set()

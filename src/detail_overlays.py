@@ -228,20 +228,21 @@ def draw_session_bands(
             )
 
 
-def draw_vwap(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
-    """Gün içi kümülatif VWAP eğrisi; tam seriden hesaplanıp zoom'a örneklenir."""
+def _build_vwap_overlay(
+    self: Any, pad: float, x2: float, y1: float, y2: float
+) -> dict[str, Any] | None:
     p = self._plot
     if not p or p["n"] < 2:
-        return
+        return None
     src_ohlc = p.get("src_ohlc") or []
     src_vols = p.get("src_vols") or []
     src_idx = p.get("src_idx") or []
     n = p["n"]
     if not src_ohlc or len(src_idx) != n:
-        return
+        return None
     series = widget_features.vwap_series(src_ohlc, src_vols)
     if not series:
-        return
+        return None
     t = _swm().THEME
     step = (x2 - pad) / float(max(1, n - 1))
     pts_xy: list[tuple[float, float]] = []
@@ -256,47 +257,29 @@ def draw_vwap(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
         if y is None or not (y1 <= y <= y2):
             continue
         pts_xy.append((pad + step * i, float(y)))
-    if len(pts_xy) >= 2:
-        lw = max(1.0, float(self.app.S))
-        if not _draw_aa_series(
-            self,
-            pad,
-            y1,
-            x2 - pad,
-            y2 - y1,
-            [{"points": pts_xy, "color": t.amber, "width": lw, "dash": (3.0, 2.0)}],
-            tags=("vwapline",),
-        ):
-            points = [v for pair in pts_xy for v in pair]
-            self.canvas.create_line(
-                *points,
-                fill=t.amber,
-                width=max(1, int(round(lw))),
-                dash=(3, 2),
-                tags=("vwapline",),
-            )
-        lbl_x = pad + self.s(36 if self.sma_var.get() else 2)
-        self.canvas.create_text(
-            lbl_x,
-            y1 + self.s(4),
-            text="VWAP",
-            anchor="w",
-            fill=t.amber,
-            font=ui_kit.ui_font(6, "bold", scalable=False),
-            tags=("vwapline",),
-        )
+    if len(pts_xy) < 2:
+        return None
+    lw = max(1.0, float(self.app.S))
+    lbl_x = pad + self.s(36 if self.sma_var.get() else 2)
+    return {
+        "series": {"points": pts_xy, "color": t.amber, "width": lw, "dash": (3.0, 2.0)},
+        "fallback_dash": (3, 2),
+        "tag": "vwapline",
+        "label": (lbl_x, y1 + self.s(4), "VWAP", "w", t.amber, ("vwapline",)),
+    }
 
 
-def draw_sma(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
-    """SMA(20) çizgisi; çizgi/mum ve log ölçekte tam seriden hesaplanır."""
+def _build_sma_overlay(
+    self: Any, pad: float, x2: float, y1: float, y2: float
+) -> dict[str, Any] | None:
     p = self._plot
     if not p or p["n"] < 2:
-        return
+        return None
     n = p["n"]
     src_closes = p.get("src_closes") or p["spark"]
     src_idx = p.get("src_idx") or list(range(n))
     if len(src_closes) < 20 or len(src_idx) != n:
-        return
+        return None
     t = _swm().THEME
     full_sma = sma(src_closes, 20)
     pts_xy: list[tuple[float, float]] = []
@@ -312,43 +295,25 @@ def draw_sma(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
         if y is None or not (y1 <= y <= y2):
             continue
         pts_xy.append((pad + step * index, float(y)))
-    if len(pts_xy) >= 2:
-        lw = max(1.0, float(self.app.S))
-        if not _draw_aa_series(
-            self,
-            pad,
-            y1,
-            x2 - pad,
-            y2 - y1,
-            [{"points": pts_xy, "color": t.accent_hover, "width": lw, "dash": (4.0, 2.0)}],
-            tags=("smaline",),
-        ):
-            points = [v for pair in pts_xy for v in pair]
-            self.canvas.create_line(
-                *points,
-                fill=t.accent_hover,
-                width=max(1, int(round(lw))),
-                dash=(4, 2),
-                tags=("smaline",),
-            )
-        self.canvas.create_text(
-            pad + self.s(2),
-            y1 + self.s(4),
-            text="SMA20",
-            anchor="w",
-            fill=t.accent_hover,
-            font=ui_kit.ui_font(6, "bold", scalable=False),
-            tags=("smaline",),
-        )
+    if len(pts_xy) < 2:
+        return None
+    lw = max(1.0, float(self.app.S))
+    return {
+        "series": {"points": pts_xy, "color": t.accent_hover, "width": lw, "dash": (4.0, 2.0)},
+        "fallback_dash": (4, 2),
+        "tag": "smaline",
+        "label": (pad + self.s(2), y1 + self.s(4), "SMA20", "w", t.accent_hover, ("smaline",)),
+    }
 
 
-def draw_benchmark(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
-    """Karşılaştırma endeksini % değişim olarak ikincil ölçekte çiz."""
+def _build_benchmark_overlay(
+    self: Any, pad: float, x2: float, y1: float, y2: float
+) -> dict[str, Any] | None:
     p = self._plot
     key = "%s:%s" % (self._compare_target(), self.tf)
     data = self.bench.get(key)
     if not p or not data:
-        return
+        return None
     closes = [v for v in (data.get("closes") or []) if v is not None]
     zoom = self.zoom.get(self.tf)
     if zoom and len(closes) > 3:
@@ -356,7 +321,7 @@ def draw_benchmark(self: Any, pad: float, x2: float, y1: float, y2: float) -> No
         if bounds:
             closes = closes[bounds[0] : bounds[1] + 1]
     if len(closes) < 2 or not closes[0]:
-        return
+        return None
     t = _swm().THEME
     pct = [(value / closes[0] - 1.0) * 100.0 for value in closes]
     low, high = min(pct), max(pct)
@@ -367,32 +332,99 @@ def draw_benchmark(self: Any, pad: float, x2: float, y1: float, y2: float) -> No
         for index, value in enumerate(pct)
     ]
     lw = max(1.0, float(self.app.S))
-    if not _draw_aa_series(
-        self,
-        pad,
-        y1,
-        x2 - pad,
-        y2 - y1,
-        [{"points": pts_xy, "color": t.amber, "width": lw, "dash": (2.5, 2.5)}],
-        tags=("benchline",),
-    ):
-        points = [v for pair in pts_xy for v in pair]
-        self.canvas.create_line(
-            *points,
-            fill=t.amber,
-            width=max(1, int(round(lw))),
-            dash=(2, 3),
-            tags=("benchline",),
-        )
     label = "%s %+.2f%%" % (self._compare_target(), pct[-1])
-    self.canvas.create_text(
-        x2 - self.s(2),
-        y1 + self.s(4),
-        text=label,
-        anchor="e",
-        fill=t.amber,
-        font=ui_kit.ui_font(6, "bold", scalable=False),
-    )
+    return {
+        "series": {"points": pts_xy, "color": t.amber, "width": lw, "dash": (2.5, 2.5)},
+        "fallback_dash": (2, 3),
+        "tag": "benchline",
+        "label": (x2 - self.s(2), y1 + self.s(4), label, "e", t.amber, ()),
+    }
+
+
+def _render_overlay_specs(
+    self: Any,
+    pad: float,
+    x2: float,
+    y1: float,
+    y2: float,
+    specs: list[dict[str, Any]],
+) -> None:
+    """Aktif grafik katmanı eğrilerini tek AA PIL geçişinde çizer (veya Tk çizgi yedeği)."""
+    if not specs:
+        return
+    aa_series = [sp["series"] for sp in specs]
+    tags = tuple(sp["tag"] for sp in specs)
+    if not _draw_aa_series(self, pad, y1, x2 - pad, y2 - y1, aa_series, tags=tags):
+        for sp in specs:
+            series = sp["series"]
+            points = [v for pair in series["points"] for v in pair]
+            self.canvas.create_line(
+                *points,
+                fill=series["color"],
+                width=max(1, int(round(float(series["width"])))),
+                dash=sp["fallback_dash"],
+                tags=(sp["tag"],),
+            )
+    label_font = ui_kit.ui_font(6, "bold", scalable=False)
+    for sp in specs:
+        lx, ly, ltxt, lanchor, lfill, ltags = sp["label"]
+        if ltags:
+            self.canvas.create_text(
+                lx, ly, text=ltxt, anchor=lanchor, fill=lfill, font=label_font, tags=ltags
+            )
+        else:
+            self.canvas.create_text(
+                lx, ly, text=ltxt, anchor=lanchor, fill=lfill, font=label_font
+            )
+
+
+def draw_chart_overlays(
+    self: Any,
+    pad: float,
+    x2: float,
+    y1: float,
+    y2: float,
+    *,
+    sma_on: bool = False,
+    vwap_on: bool = False,
+    bench_on: bool = False,
+) -> None:
+    """Aktif SMA20, VWAP ve karşılaştırma eğrilerini tek PIL katmanında birleştirir."""
+    specs: list[dict[str, Any]] = []
+    if sma_on:
+        sp = _build_sma_overlay(self, pad, x2, y1, y2)
+        if sp is not None:
+            specs.append(sp)
+    if vwap_on:
+        sp = _build_vwap_overlay(self, pad, x2, y1, y2)
+        if sp is not None:
+            specs.append(sp)
+    if bench_on:
+        sp = _build_benchmark_overlay(self, pad, x2, y1, y2)
+        if sp is not None:
+            specs.append(sp)
+    _render_overlay_specs(self, pad, x2, y1, y2, specs)
+
+
+def draw_vwap(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
+    """Gün içi kümülatif VWAP eğrisi; tam seriden hesaplanıp zoom'a örneklenir."""
+    sp = _build_vwap_overlay(self, pad, x2, y1, y2)
+    if sp is not None:
+        _render_overlay_specs(self, pad, x2, y1, y2, [sp])
+
+
+def draw_sma(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
+    """SMA(20) çizgisi; çizgi/mum ve log ölçekte tam seriden hesaplanır."""
+    sp = _build_sma_overlay(self, pad, x2, y1, y2)
+    if sp is not None:
+        _render_overlay_specs(self, pad, x2, y1, y2, [sp])
+
+
+def draw_benchmark(self: Any, pad: float, x2: float, y1: float, y2: float) -> None:
+    """Karşılaştırma endeksini % değişim olarak ikincil ölçekte çiz."""
+    sp = _build_benchmark_overlay(self, pad, x2, y1, y2)
+    if sp is not None:
+        _render_overlay_specs(self, pad, x2, y1, y2, [sp])
 
 
 def draw_event_markers(

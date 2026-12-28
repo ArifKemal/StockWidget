@@ -778,6 +778,7 @@ def open_theme_studio(self, initial_tab: str = "theme") -> tk.Toplevel:
     radius_var = tk.IntVar(dlg, value=int(state["layout"]["corner_radius"]))
     badge_btns: dict[str, tk.Button] = {}
     dens_btns: dict[str, tk.Button] = {}
+    tab_strip_btns: dict[str, tk.Button] = {}
     ui_font_var = tk.StringVar(dlg)
     mono_font_var = tk.StringVar(dlg)
 
@@ -808,6 +809,12 @@ def open_theme_studio(self, initial_tab: str = "theme") -> tk.Toplevel:
             )
         for dk, btn in dens_btns.items():
             act = lay["density"] == dk
+            btn.config(
+                bg=sw.ACCENT if act else sw.BTN,
+                fg=ui_kit.contrast_fg(sw.ACCENT) if act else sw.MUTED,
+            )
+        for tsk, btn in tab_strip_btns.items():
+            act = lay.get("tab_strip_mode", "auto") == tsk
             btn.config(
                 bg=sw.ACCENT if act else sw.BTN,
                 fg=ui_kit.contrast_fg(sw.ACCENT) if act else sw.MUTED,
@@ -1003,7 +1010,7 @@ def open_theme_studio(self, initial_tab: str = "theme") -> tk.Toplevel:
 
     # Yoğunluk
     d_row = tk.Frame(geo_card, bg=sw.RAISED)
-    d_row.pack(fill="x", padx=s(10), pady=(s(2), s(8)))
+    d_row.pack(fill="x", padx=s(10), pady=s(4))
     tk.Label(
         d_row, text="Yoğunluk", bg=sw.RAISED, fg=sw.FG, font=ui_kit.ui_font(8)
     ).pack(side="left")
@@ -1026,6 +1033,37 @@ def open_theme_studio(self, initial_tab: str = "theme") -> tk.Toplevel:
         )
         btn.pack(side="right", padx=(s(4), 0))
         dens_btns[dk] = btn
+
+    # Sekme şeridi
+    ts_row = tk.Frame(geo_card, bg=sw.RAISED)
+    ts_row.pack(fill="x", padx=s(10), pady=(s(2), s(8)))
+    tk.Label(
+        ts_row, text="Sekme şeridi", bg=sw.RAISED, fg=sw.FG, font=ui_kit.ui_font(8)
+    ).pack(side="left")
+
+    def _pick_tab_strip(mode_key: str) -> None:
+        state["layout"]["tab_strip_mode"] = mode_key
+        _sync_layout_widgets()
+        _apply_live()
+
+    for tsk, tslbl in (
+        ("off", "Kapalı"),
+        ("groups", "Gruplar"),
+        ("watchlists", "Listeler"),
+        ("auto", "Oto"),
+    ):
+        btn = ui_kit.modern_button(
+            ts_row,
+            text=tslbl,
+            bg=sw.BTN,
+            fg=sw.MUTED,
+            font=ui_kit.ui_font(7, "bold"),
+            padx=s(7),
+            pady=s(2),
+            command=partial(_pick_tab_strip, tsk),
+        )
+        btn.pack(side="right", padx=(s(4), 0))
+        tab_strip_btns[tsk] = btn
 
     # 4. Tipografi
     typo_card = ui_kit.modern_card(layout_frame)

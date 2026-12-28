@@ -14,8 +14,16 @@ from functools import partial
 from typing import Any
 
 from chart_math import squarified_treemap
+from data_parse import _to_float
 from formatting import fmt_money
-from portfolio_logic import portfolio_allocation
+from fx_rates import (
+    clean_base_currency,
+    default_fx_cache_path,
+    fx_rate_badge,
+    load_fx_cache,
+    seed_rates_from_quotes,
+)
+from portfolio_logic import display_price, portfolio_allocation, position_currency
 
 try:
     from PIL import Image, ImageDraw, ImageTk
@@ -129,16 +137,40 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         pass
     _swm().dark_title_bar(dlg)
     dlg.bind("<Escape>", lambda ev: dlg.destroy())
-    dlg.bind(
-        "<Destroy>",
-        lambda e: (setattr(self, "_alloc_dlg", None) if e.widget is dlg else None),
-    )
+
+    base_cur = clean_base_currency(self.cfg.get("portfolio_base_currency", ""))
+    fx_rates: dict[str, float] = {}
+    if base_cur:
+        cached_fx, _cached_ts = load_fx_cache(default_fx_cache_path())
+        fx_rates.update(cached_fx)
+        fx_rates.update(
+            seed_rates_from_quotes(self.last, getattr(self, "_macro_quotes", None))
+        )
+        app_rates = getattr(self, "_fx_rates", None)
+        if isinstance(app_rates, dict):
+            fx_rates.update(app_rates)
+
+    positions_cfg = self.cfg.get("positions") or {}
+    extended_hours = bool(self.cfg.get("extended_hours", True))
+    orig_currencies: list[str] = []
+    if isinstance(positions_cfg, dict):
+        for sym, rec in positions_cfg.items():
+            if not isinstance(rec, dict):
+                continue
+            qty = _to_float(rec.get("qty"))
+            info = (self.last or {}).get(sym) or {}
+            if qty and qty > 0 and display_price(info, extended_hours) is not None:
+                c = position_currency(rec, info, "?")
+                if c not in orig_currencies:
+                    orig_currencies.append(c)
 
     data = portfolio_allocation(
-        self.cfg.get("positions"),
+        positions_cfg,
         self.last,
         self.cfg.get("symbol_groups"),
-        bool(self.cfg.get("extended_hours", True)),
+        extended_hours,
+        base_currency=base_cur,
+        fx_rates=fx_rates if base_cur else None,
     )
     pad = s(14)
     row_h = s(22)
@@ -146,6 +178,11 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
     hidden = bool(self.cfg.get("hide_portfolio_amount"))
     mono = getattr(self, "mono", "Consolas")
     currencies = sorted(data["by_currency"], key=lambda c: -data["by_currency"][c])
+    unified_badge = (
+        fx_rate_badge(orig_currencies, base_cur, fx_rates)
+        if base_cur and currencies == [base_cur] and len(orig_currencies) >= 1
+        else ""
+    )
 
     # başlık + görünüm & palet seçimi
     header = _swm().dialog_header(
@@ -154,54 +191,107 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         pad=pad,
         subtitle="Para birimleri ayrı normalize edilir; dilim veya satır üzerine gelerek incele.",
     )
-    mode_var = tk.StringVar(value=self.cfg.get("alloc_chart", "bar"))
-    pal_var = tk.StringVar(value=self.cfg.get("alloc_palette", "categorical"))
+    init_tm_mode = self.cfg.get("treemap_color_mode", "daily")
+    if init_tm_mode not in ("daily", "pl"):
+        init_tm_mode = "daily"
+    vars_ref: dict[str, tk.StringVar] = {
+        "mode": tk.StringVar(value=self.cfg.get("alloc_chart", "bar")),
+        "pal": tk.StringVar(value=self.cfg.get("alloc_palette", "categorical")),
+        "tm_color": tk.StringVar(value=init_tm_mode),
+    }
+
+    def _var_get(key: str, default: str = "") -> str:
+        var = vars_ref.get(key)
+        return var.get() if var is not None else default
+
+    def _var_set(key: str, value: str) -> None:
+        var = vars_ref.get(key)
+        if var is not None:
+            var.set(value)
 
     canvas = tk.Canvas(dlg, width=width, bg=_swm().CARD, highlightthickness=0, bd=0)
     canvas.pack()
 
     seg_btns: dict[str, tk.Button] = {}
     photos: list[Any] = []
+    donut_cache: dict[tuple[Any, ...], Any] = {}
+    pie_state: dict[str, dict[str, Any]] = {}
     # Hover bölgeleri: donut merkezleri, lejant satırları ve çubuk satırları
     pie_hits: list[dict[str, Any]] = []
     row_hits: list[dict[str, Any]] = []
     active_by_cur: dict[str, int | None] = {}
+    cursor_state: dict[str, str] = {"shape": ""}
+
+    def _on_destroy(ev: tk.Event) -> None:
+        if ev.widget is not dlg:
+            return
+        donut_cache.clear()
+        photos.clear()
+        pie_state.clear()
+        vars_ref.clear()
+        self._alloc_dlg = None
+
+    dlg.bind("<Destroy>", _on_destroy)
 
     def paint_seg() -> None:
+        cur_mode = _var_get("mode", "bar")
+        cur_pal = _var_get("pal", "categorical")
+        cur_tm = _var_get("tm_color", "daily")
         for m, b in seg_btns.items():
-            active = mode_var.get() == m
+            active = cur_mode == m
             b.configure(
                 bg=_swm().ACCENT if active else _swm().BTN,
                 fg="#ffffff" if active else _swm().FG,
                 activebackground=_swm().ACCENT_HOVER if active else _swm().BTN_HOVER,
             )
-        is_treemap = mode_var.get() == "treemap"
-        pal_btn.configure(
-            text="Sembol" if pal_var.get() == "symbol" else "Palet",
-            state="disabled" if is_treemap else "normal",
-            cursor="" if is_treemap else "hand2",
-            bg=_swm().RAISED if (is_treemap or pal_var.get() == "categorical") else _swm().BTN,
-            fg=_swm().DIM if is_treemap else (
-                _swm().ACCENT if pal_var.get() == "symbol" else _swm().MUTED
-            ),
-        )
+        is_treemap = cur_mode == "treemap"
+        if is_treemap:
+            pal_btn.pack_forget()
+            if not tm_color_btn.winfo_manager():
+                tm_color_btn.pack(side="left")
+            tm_color_btn.configure(
+                text="K/Z %" if cur_tm == "pl" else "Günlük %",
+                bg=_swm().BTN if cur_tm == "pl" else _swm().RAISED,
+                fg=_swm().ACCENT if cur_tm == "pl" else _swm().MUTED,
+            )
+        else:
+            tm_color_btn.pack_forget()
+            if not pal_btn.winfo_manager():
+                pal_btn.pack(side="left")
+            pal_btn.configure(
+                text="Sembol" if cur_pal == "symbol" else "Palet",
+                state="normal",
+                cursor="hand2",
+                bg=_swm().RAISED if cur_pal == "categorical" else _swm().BTN,
+                fg=_swm().ACCENT if cur_pal == "symbol" else _swm().MUTED,
+            )
 
     def pick(mode: str) -> None:
         if mode not in ("bar", "pie", "treemap"):
             return
-        mode_var.set(mode)
+        _var_set("mode", mode)
         self.cfg["alloc_chart"] = mode
         _swm().save_config(self.cfg)
         active_by_cur.clear()
+        donut_cache.clear()
         paint_seg()
         draw()
 
     def toggle_palette() -> None:
-        nxt = "symbol" if pal_var.get() == "categorical" else "categorical"
-        pal_var.set(nxt)
+        nxt = "symbol" if _var_get("pal", "categorical") == "categorical" else "categorical"
+        _var_set("pal", nxt)
         self.cfg["alloc_palette"] = nxt
         _swm().save_config(self.cfg)
+        donut_cache.clear()
         rebuild_colors()
+        paint_seg()
+        draw()
+
+    def toggle_tm_color() -> None:
+        nxt = "pl" if _var_get("tm_color", "daily") == "daily" else "daily"
+        _var_set("tm_color", nxt)
+        self.cfg["treemap_color_mode"] = nxt
+        _swm().save_config(self.cfg)
         paint_seg()
         draw()
 
@@ -219,8 +309,11 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         b.pack(side="right", padx=(s(4), 0))
         seg_btns[mode] = b
 
+    opt_slot = tk.Frame(header, bg=_swm().CARD)
+    opt_slot.pack(side="right", padx=(0, s(6)))
+
     pal_btn = _swm().modern_button(
-        header,
+        opt_slot,
         text="Palet",
         bd=0,
         cursor="hand2",
@@ -229,14 +322,23 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         pady=s(2),
         command=toggle_palette,
     )
-    pal_btn.pack(side="right", padx=(0, s(6)))
+    tm_color_btn = _swm().modern_button(
+        opt_slot,
+        text="Günlük %",
+        bd=0,
+        cursor="hand2",
+        font=ui_kit.ui_font(7, "bold"),
+        padx=s(8),
+        pady=s(2),
+        command=toggle_tm_color,
+    )
 
     color_map: dict[str, str] = {}
 
     def rebuild_colors() -> None:
         color_map.clear()
         sym_colors = self.cfg.get("symbol_colors") or {}
-        use_sym = pal_var.get() == "symbol"
+        use_sym = _var_get("pal", "categorical") == "symbol"
         for cur in currencies:
             rows = data["symbols"][cur]
             for idx, (name, _value, _pct) in enumerate(rows):
@@ -268,14 +370,30 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
     def treemap_height() -> int:
         return s(192)
 
+    def _treemap_metric(sym: str) -> float | None:
+        info = (self.last or {}).get(sym) or {}
+        if _var_get("tm_color", "daily") == "pl":
+            pos = positions_cfg.get(sym) if isinstance(positions_cfg, dict) else None
+            avg = _to_float((pos or {}).get("avg"))
+            price = display_price(info, extended_hours)
+            if avg is not None and avg > 0 and price is not None:
+                return (float(price) / float(avg) - 1.0) * 100.0
+            return None
+        chg = info.get("change_pct")
+        if isinstance(chg, (int, float)) and not isinstance(chg, bool):
+            return float(chg)
+        return None
+
     def draw_treemap(rows: Any, cur: str, y0: float) -> None:
-        """Finviz tarzı squarified treemap: alan = ağırlık, renk = günlük değişim %."""
+        """Finviz tarzı squarified treemap: alan = ağırlık, renk = günlük % veya K/Z %."""
         x1 = pad + s(12)
         w = inner_w - s(24)
         h = s(164)
         y1 = y0 + s(4)
         gap = max(1, s(2))
         act_idx = active_by_cur.get(cur)
+        tm_mode = _var_get("tm_color", "daily")
+        scale = 20.0 if tm_mode == "pl" else 4.0
         rects = squarified_treemap([val for _n, val, _p in rows], x1, y1, w, h)
         for idx, rx1, ry1, rx2, ry2 in rects:
             sym, val, pct = rows[idx]
@@ -284,11 +402,10 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
             if tx2 - tx1 < 4 or ty2 - ty1 < 4:
                 continue
             is_act = act_idx is not None and act_idx == idx
-            info = (self.last or {}).get(sym) or {}
-            chg = info.get("change_pct")
-            if isinstance(chg, (int, float)):
-                mag = min(1.0, abs(float(chg)) / 4.0)
-                base_col = _swm().GREEN if chg >= 0 else _swm().RED
+            metric = _treemap_metric(sym)
+            if metric is not None:
+                mag = min(1.0, abs(metric) / scale)
+                base_col = _swm().GREEN if metric >= 0 else _swm().RED
                 strength = (0.34 + 0.44 * mag) if is_act else (0.20 + 0.36 * mag)
                 fill = _swm().blend_color(_swm().CARD, base_col, strength)
                 outline = base_col if is_act else _swm().blend_color(_swm().CARD, base_col, 0.55)
@@ -311,8 +428,8 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                     cx, cy - s(10), text=sym, fill=fg_col, font=ui_kit.ui_font(9, "bold")
                 )
                 sub = "%.1f%%" % pct
-                if isinstance(chg, (int, float)):
-                    sub += " · %+.1f%%" % float(chg)
+                if metric is not None:
+                    sub += " · %+.1f%%" % metric
                 canvas.create_text(
                     cx, cy + s(4), text=sub, fill=fg_col, font=(mono, 7, "bold")
                 )
@@ -336,14 +453,17 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
         foot_y = y1 + h + s(14)
         if act_idx is not None and 0 <= act_idx < len(rows):
             sym, val, pct = rows[act_idx]
-            info = (self.last or {}).get(sym) or {}
-            chg = info.get("change_pct")
+            metric = _treemap_metric(sym)
             val_s = "•••" if hidden else fmt_money(val, cur)
-            chg_s = (" · %+.2f%%" % float(chg)) if isinstance(chg, (int, float)) else ""
+            chg_s = (" · %+.2f%%" % metric) if metric is not None else ""
             txt = "%s · %.1f%% · %s%s" % (sym, pct, val_s, chg_s)
             col = _swm().FG
         else:
-            txt = "Alan: ağırlık · Renk: günlük değişim %"
+            txt = (
+                "Alan: ağırlık · Renk: K/Z %"
+                if tm_mode == "pl"
+                else "Alan: ağırlık · Renk: günlük değişim %"
+            )
             col = _swm().DIM
         canvas.create_text(
             x1, foot_y, text=txt, anchor="w", fill=col, font=ui_kit.ui_font(7)
@@ -455,18 +575,106 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
             y0 += rh
         return y0
 
+    def _get_donut_photo(
+        cur: str, active_idx: int | None, rows: Any, size: int
+    ) -> Any:
+        pal_mode = _var_get("pal", "categorical")
+        key = (cur, active_idx, size, pal_mode, base_cur)
+        if key in donut_cache:
+            return donut_cache[key]
+        slices = [(name, pct, color_for(name)) for name, _val, pct in rows]
+        photo = _render_donut_photo(
+            size,
+            slices,
+            _swm().RAISED,
+            _swm().DIVIDER,
+            active_idx=active_idx,
+            master=self.root,
+        )
+        if photo is not None:
+            donut_cache[key] = photo
+        return photo
+
+    def _update_pie_hover(cur: str) -> bool:
+        st = pie_state.get(cur)
+        if not st or st.get("img_id") is None:
+            return False
+        rows = st["rows"]
+        act = active_by_cur.get(cur)
+        photo = _get_donut_photo(cur, act, rows, st["size"])
+        if photo is None:
+            return False
+        if photo not in photos:
+            photos.append(photo)
+        canvas.itemconfig(st["img_id"], image=photo)
+
+        # Merkez metni güncelle
+        focus_idx = act if (act is not None and 0 <= act < len(rows)) else 0
+        if rows:
+            fname, fval, fpct = rows[focus_idx]
+            fshort = fname if len(fname) <= 8 else fname[:7] + "…"
+            if st["lbl_id"] is not None:
+                canvas.itemconfig(
+                    st["lbl_id"],
+                    text=fshort,
+                    fill=color_for(fname) if act is not None else _swm().MUTED,
+                )
+            if st["pct_id"] is not None:
+                canvas.itemconfig(st["pct_id"], text="%.1f%%" % fpct)
+            if st["val_id"] is not None:
+                canvas.itemconfig(st["val_id"], text=fmt_money(fval, cur))
+
+        # Lejant vurgu şeridi + renk/kalınlık güncelle
+        bg_tag = f"donut_leg_bg_{cur}"
+        fg_tag = f"donut_leg_fg_{cur}"
+        canvas.delete(bg_tag)
+        lx = st["lx"]
+        right_x = st["right_x"]
+        item_h = st["item_h"]
+        ly0 = st["ly0"]
+        if act is not None and 0 <= act < len(rows):
+            ly = ly0 + act * item_h
+            _swm().round_rect(
+                canvas,
+                lx - s(6),
+                ly - s(1),
+                right_x + s(6),
+                ly + item_h - s(2),
+                s(5),
+                fill=_swm().HOVER,
+                tags=(bg_tag,),
+            )
+            try:
+                canvas.tag_lower(bg_tag, fg_tag)
+            except tk.TclError:
+                pass
+        for idx, pct_id in enumerate(st["leg_pct_ids"]):
+            is_act = act is not None and act == idx
+            canvas.itemconfig(
+                pct_id,
+                fill=_swm().ACCENT if is_act else _swm().FG,
+                font=(mono, 8, "bold" if is_act else "normal"),
+            )
+            val_id = st["leg_val_ids"][idx]
+            if val_id is not None:
+                canvas.itemconfig(
+                    val_id,
+                    fill=_swm().MUTED if is_act else _swm().DIM,
+                )
+        return True
+
     def draw_pie(rows: Any, cur: str, y0: float) -> None:
         size = s(134)
         cx = pad + s(14) + size / 2.0
         cy = y0 + size / 2.0 + s(6)
         act = active_by_cur.get(cur)
-        slices = [(name, pct, color_for(name)) for name, _val, pct in rows]
-        photo = _render_donut_photo(
-            size, slices, _swm().RAISED, _swm().DIVIDER, active_idx=act, master=self.root
-        )
+        photo = _get_donut_photo(cur, act, rows, size)
+        img_id: int | None = None
         if photo is not None:
             photos.append(photo)
-            canvas.create_image(cx, cy, image=photo, anchor="center")
+            img_id = canvas.create_image(
+                cx, cy, image=photo, anchor="center", tags=(f"donut_img_{cur}",)
+            )
         else:
             # PIL yoksa temiz Tkinter yedeği
             start = 90.0
@@ -509,31 +717,38 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
             )
 
         # Donut merkez metni: hover'daki dilim yoksa en büyük dilim
+        txt_tag = f"donut_txt_{cur}"
+        lbl_id: int | None = None
+        pct_id: int | None = None
+        val_id: int | None = None
         focus_idx = act if (act is not None and 0 <= act < len(rows)) else 0
         if rows:
             fname, fval, fpct = rows[focus_idx]
             fshort = fname if len(fname) <= 8 else fname[:7] + "…"
-            canvas.create_text(
+            lbl_id = canvas.create_text(
                 cx,
                 cy - s(13),
                 text=fshort,
                 fill=color_for(fname) if act is not None else _swm().MUTED,
                 font=ui_kit.ui_font(7, "bold"),
+                tags=(txt_tag,),
             )
-            canvas.create_text(
+            pct_id = canvas.create_text(
                 cx,
                 cy + s(1),
                 text="%.1f%%" % fpct,
                 fill=_swm().FG,
                 font=(mono, 11, "bold"),
+                tags=(txt_tag,),
             )
             if not hidden:
-                canvas.create_text(
+                val_id = canvas.create_text(
                     cx,
                     cy + s(15),
                     text=fmt_money(fval, cur),
                     fill=_swm().DIM,
                     font=(mono, 6),
+                    tags=(txt_tag,),
                 )
 
         pie_hits.append(
@@ -549,9 +764,14 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
 
         # Sağ lejant: renk chip + sembol + yüzde + alt satırda tutar
         lx = pad + s(14) + size + s(18)
-        ly = y0 + s(6)
+        ly0 = y0 + s(6)
+        ly = ly0
         right_x = pad + inner_w - s(12)
         item_h = s(24)
+        bg_tag = f"donut_leg_bg_{cur}"
+        fg_tag = f"donut_leg_fg_{cur}"
+        leg_pct_ids: list[int] = []
+        leg_val_ids: list[int | None] = []
         for idx, (name, value, pct) in enumerate(rows):
             is_act = act is not None and act == idx
             if is_act:
@@ -563,6 +783,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                     ly + item_h - s(2),
                     s(5),
                     fill=_swm().HOVER,
+                    tags=(bg_tag,),
                 )
             short = name if len(name) <= 10 else name[:9] + "…"
             _swm().round_rect(
@@ -573,6 +794,7 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                 ly + s(12),
                 s(2),
                 fill=color_for(name),
+                tags=(fg_tag,),
             )
             canvas.create_text(
                 lx + s(13),
@@ -581,24 +803,31 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                 anchor="w",
                 fill=_swm().FG,
                 font=(mono, 8, "bold"),
+                tags=(fg_tag,),
             )
-            canvas.create_text(
+            lp_id = canvas.create_text(
                 right_x,
                 ly + s(8),
                 text="%.1f%%" % pct,
                 anchor="e",
                 fill=_swm().ACCENT if is_act else _swm().FG,
                 font=(mono, 8, "bold" if is_act else "normal"),
+                tags=(fg_tag,),
             )
+            leg_pct_ids.append(lp_id)
             if not hidden:
-                canvas.create_text(
+                lv_id: int | None = canvas.create_text(
                     lx + s(13),
                     ly + s(18),
                     text=fmt_money(value, cur),
                     anchor="w",
                     fill=_swm().MUTED if is_act else _swm().DIM,
                     font=(mono, 6),
+                    tags=(fg_tag,),
                 )
+            else:
+                lv_id = None
+            leg_val_ids.append(lv_id)
             row_hits.append(
                 {
                     "cur": cur,
@@ -611,13 +840,29 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
             )
             ly += item_h
 
+        pie_state[cur] = {
+            "img_id": img_id,
+            "lbl_id": lbl_id,
+            "pct_id": pct_id,
+            "val_id": val_id,
+            "rows": rows,
+            "size": size,
+            "lx": lx,
+            "ly0": ly0,
+            "right_x": right_x,
+            "item_h": item_h,
+            "leg_pct_ids": leg_pct_ids,
+            "leg_val_ids": leg_val_ids,
+        }
+
     def draw() -> None:
         canvas.delete("all")
         photos.clear()
         pie_hits.clear()
         row_hits.clear()
+        pie_state.clear()
         paint_seg()
-        mode = mode_var.get()
+        mode = _var_get("mode", "bar")
         y = s(4)
         if not currencies:
             canvas.create_text(
@@ -654,10 +899,13 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                 outline=_swm().DIVIDER,
             )
             total_txt = "gizli" if hidden else fmt_money(data["by_currency"][cur], cur)
+            head_txt = "%s · %d varlık" % (cur, len(rows))
+            if unified_badge and unified_badge != cur:
+                head_txt += " · %s" % unified_badge
             canvas.create_text(
                 pad + s(12),
                 card_top + s(16),
-                text="%s · %d varlık" % (cur, len(rows)),
+                text=head_txt,
                 anchor="w",
                 fill=_swm().AMBER,
                 font=ui_kit.ui_font(8, "bold"),
@@ -718,25 +966,59 @@ def open_portfolio_allocation(self) -> tk.Toplevel:
                     acc += sweep
         return None, None
 
+    def _set_cursor(shape: str) -> None:
+        if cursor_state["shape"] != shape:
+            cursor_state["shape"] = shape
+            canvas.config(cursor=shape)
+
+    def _apply_hover(new_map: dict[str, int | None]) -> None:
+        old_map = dict(active_by_cur)
+        if new_map == old_map:
+            return
+        active_by_cur.clear()
+        active_by_cur.update(new_map)
+        _set_cursor("hand2" if new_map else "")
+        if _var_get("mode", "bar") == "pie":
+            affected = set(old_map) | set(new_map)
+            if affected and all(_update_pie_hover(c) for c in affected):
+                return
+        draw()
+
     def on_motion(event: tk.Event) -> None:
         cur, idx = _hit_test(event.x, event.y)
-        new_map = {cur: idx} if cur is not None else {}
-        if new_map != active_by_cur:
-            active_by_cur.clear()
-            active_by_cur.update(new_map)
-            canvas.config(cursor="hand2" if cur is not None else "")
-            draw()
+        new_map: dict[str, int | None] = {cur: idx} if cur is not None else {}
+        _apply_hover(new_map)
 
     def on_leave(_event: tk.Event) -> None:
         if active_by_cur:
-            active_by_cur.clear()
-            canvas.config(cursor="")
-            draw()
+            _apply_hover({})
+
+    def on_click(event: tk.Event) -> None:
+        cur, idx = _hit_test(event.x, event.y)
+        if cur is None or idx is None:
+            return
+        rows = data["symbols"].get(cur) or []
+        if 0 <= idx < len(rows):
+            sym = rows[idx][0]
+            if sym and hasattr(self, "open_detail"):
+                self.open_detail(sym)
 
     canvas.bind("<Motion>", on_motion)
     canvas.bind("<Leave>", on_leave)
+    canvas.bind("<Button-1>", on_click)
     # Test / programatik inceleme için yardımcı referanslar
     dlg._alloc_draw = draw  # type: ignore[attr-defined]
     dlg._alloc_photos = photos  # type: ignore[attr-defined]
+    dlg._alloc_donut_cache = donut_cache  # type: ignore[attr-defined]
+    dlg._alloc_canvas = canvas  # type: ignore[attr-defined]
+    dlg._alloc_row_hits = row_hits  # type: ignore[attr-defined]
+    dlg._alloc_pie_hits = pie_hits  # type: ignore[attr-defined]
+    dlg._alloc_on_motion = on_motion  # type: ignore[attr-defined]
+    dlg._alloc_on_leave = on_leave  # type: ignore[attr-defined]
+    dlg._alloc_on_click = on_click  # type: ignore[attr-defined]
+    dlg._alloc_pick = pick  # type: ignore[attr-defined]
+    dlg._alloc_toggle_tm_color = toggle_tm_color  # type: ignore[attr-defined]
+    dlg._alloc_tm_btn = tm_color_btn  # type: ignore[attr-defined]
+    dlg._alloc_data = data  # type: ignore[attr-defined]
     draw()
     return dlg

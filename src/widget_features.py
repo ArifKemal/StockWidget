@@ -208,8 +208,7 @@ def returns(closes: Any) -> list[float]:
     return [(b / a - 1.0) for a, b in zip(vals[:-1], vals[1:]) if a]
 
 
-def correlation(a: Any, b: Any) -> float | None:
-    ra, rb = returns(a), returns(b)
+def _corr_from_returns(ra: list[float], rb: list[float]) -> float | None:
     n = min(len(ra), len(rb))
     if n < 3:
         return None
@@ -224,19 +223,41 @@ def correlation(a: Any, b: Any) -> float | None:
     return sum(x * y for x, y in zip(da, db)) / math.sqrt(va * vb)
 
 
+def correlation(a: Any, b: Any) -> float | None:
+    return _corr_from_returns(returns(a), returns(b))
+
+
 def correlation_matrix(series: dict[str, Any]) -> dict[str, dict[str, float | None]]:
-    return {
-        a: {b: correlation(series.get(a), series.get(b)) for b in series}
-        for a in series
-    }
+    keys = list(series)
+    rets = {sym: returns(series.get(sym)) for sym in keys}
+    mat: dict[str, dict[str, float | None]] = {sym: {} for sym in keys}
+    for i, a in enumerate(keys):
+        ra = rets[a]
+        for j in range(i, len(keys)):
+            b = keys[j]
+            val = _corr_from_returns(ra, rets[b])
+            mat[a][b] = val
+            if i != j:
+                mat[b][a] = val
+    return mat
 
 
 def top_correlations(
     series: dict[str, Any], symbol: str, limit: int = 2
 ) -> list[tuple[str, float]]:
-    row = correlation_matrix(series).get(symbol, {})
-    vals = [(sym, val) for sym, val in row.items() if sym != symbol and val is not None]
-    vals.sort(key=lambda item: abs(item[1] or 0), reverse=True)
+    if symbol not in series:
+        return []
+    target_ret = returns(series.get(symbol))
+    if len(target_ret) < 3:
+        return []
+    vals: list[tuple[str, float]] = []
+    for sym, raw in series.items():
+        if sym == symbol:
+            continue
+        val = _corr_from_returns(target_ret, returns(raw))
+        if val is not None:
+            vals.append((sym, val))
+    vals.sort(key=lambda item: abs(item[1]), reverse=True)
     return vals[:limit]
 
 

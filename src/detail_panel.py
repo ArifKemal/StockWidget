@@ -6,6 +6,7 @@
 Saf bağımlılıklar (chart_math, news, formatting…) doğrudan import edilir.
 """
 
+from collections import OrderedDict
 import ctypes
 import datetime
 import logging
@@ -66,9 +67,39 @@ def _swm() -> Any:
     return mod
 
 
+def _rrect_pts(
+    x1: float, y1: float, x2: float, y2: float, r: float
+) -> tuple[float, ...]:
+    """Tek canvas poligonu (smooth=True) için yuvarlak köşeli dikdörtgen noktaları."""
+    rr = max(0.0, min(float(r), (x2 - x1) / 2.0, (y2 - y1) / 2.0))
+    return (
+        x1 + rr, y1,
+        x1 + rr, y1,
+        x2 - rr, y1,
+        x2 - rr, y1,
+        x2, y1,
+        x2, y1 + rr,
+        x2, y1 + rr,
+        x2, y2 - rr,
+        x2, y2 - rr,
+        x2, y2,
+        x2 - rr, y2,
+        x2 - rr, y2,
+        x1 + rr, y2,
+        x1 + rr, y2,
+        x1, y2,
+        x1, y2 - rr,
+        x1, y2 - rr,
+        x1, y1 + rr,
+        x1, y1 + rr,
+        x1, y1,
+    )
+
+
 class DetailPanel:
     WIDTH = 300
     HEIGHT = 424
+    _CHART_CACHE_MAX = 16
 
     def __init__(self, app: Any, symbol: str) -> None:
         self.app = app
@@ -83,6 +114,7 @@ class DetailPanel:
         self.mode = "line"
         self._res: queue.Queue[tuple[Any, Any]] = queue.Queue()
         self._chart_photo: Any = None
+        self._chart_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
         self._overlay_photos: list[Any] = []
 
         self.win = tk.Toplevel(app.root)
@@ -762,6 +794,40 @@ class DetailPanel:
                     font=(self.app.mono, 10, "bold"),
                     tags=("chov",),
                 )
+                self._hov_items["pct_bg"] = c.create_polygon(
+                    *_rrect_pts(x1, by1, x1 + s(16), by2, s(8)),
+                    fill=_swm().GREEN_DIM,
+                    outline="",
+                    smooth=True,
+                    state="hidden",
+                    tags=("chov", "chov_pct"),
+                )
+                self._hov_items["pct_txt"] = c.create_text(
+                    x1,
+                    mid,
+                    text="",
+                    fill=tcol,
+                    font=ui_kit.ui_font(8, "bold"),
+                    state="hidden",
+                    tags=("chov", "chov_pct"),
+                )
+            self._hov_items["date_bg"] = c.create_polygon(
+                *_rrect_pts(x1, y1 + s(1), x1 + s(36), y1 + s(14), s(4)),
+                fill=_swm().CARD,
+                outline=_swm().ACCENT,
+                smooth=True,
+                state="hidden",
+                tags=("chov", "chov_date"),
+            )
+            self._hov_items["date_txt"] = c.create_text(
+                x1,
+                y1 + s(7),
+                text="",
+                fill=_swm().FG,
+                font=ui_kit.ui_font(6, "bold"),
+                state="hidden",
+                tags=("chov", "chov_date"),
+            )
         else:
             c.coords(self._hov_items["hline"], x1, py, x2, py)
             c.coords(self._hov_items["vline"], px, y1, px, y2)
@@ -773,7 +839,8 @@ class DetailPanel:
                 c.itemconfig(self._hov_items["price"], text=price_txt)
 
         # Crosshair üstünde farenin olduğu noktayı takip eden tarih/saat etiketi
-        c.delete("chov_date")
+        date_bg = self._hov_items["date_bg"]
+        date_txt = self._hov_items["date_txt"]
         if lbl:
             dw = max(s(36), self.app.font_name.measure(lbl) + s(12))
             dh = s(13)
@@ -781,25 +848,13 @@ class DetailPanel:
             dx2 = dx1 + dw
             dy1 = y1 + s(1)
             dy2 = dy1 + dh
-            _swm().round_rect(
-                c,
-                dx1,
-                dy1,
-                dx2,
-                dy2,
-                s(4),
-                fill=_swm().CARD,
-                outline=_swm().ACCENT,
-                tags=("chov", "chov_date"),
-            )
-            c.create_text(
-                (dx1 + dx2) / 2.0,
-                (dy1 + dy2) / 2.0,
-                text=lbl,
-                fill=_swm().FG,
-                font=ui_kit.ui_font(6, "bold"),
-                tags=("chov", "chov_date"),
-            )
+            c.coords(date_bg, *_rrect_pts(dx1, dy1, dx2, dy2, s(4)))
+            c.itemconfig(date_bg, state="normal")
+            c.coords(date_txt, (dx1 + dx2) / 2.0, (dy1 + dy2) / 2.0)
+            c.itemconfig(date_txt, text=lbl, state="normal")
+        else:
+            c.itemconfig(date_bg, state="hidden")
+            c.itemconfig(date_txt, text="", state="hidden")
 
         if mode == "osc":
             return
@@ -807,7 +862,8 @@ class DetailPanel:
         by1, by2 = s(205), s(225)
         mid = (by1 + by2) / 2.0
         bar_x2 = x2 + s(28)
-        c.delete("chov_pct")
+        pct_bg = self._hov_items["pct_bg"]
+        pct_txt_id = self._hov_items["pct_txt"]
         if pct is not None:
             pct_txt = "%+.2f%%" % pct
             pw = self.app.font_pct.measure(pct_txt) + s(14)
@@ -815,27 +871,19 @@ class DetailPanel:
             px2 = bar_x2 - s(8)
             px1 = px2 - pw
             py1 = mid - ph / 2.0
-            _swm().round_rect(
-                c,
-                px1,
-                py1,
-                px2,
-                py1 + ph,
-                ph // 2,
+            c.coords(pct_bg, *_rrect_pts(px1, py1, px2, py1 + ph, ph // 2))
+            c.itemconfig(
+                pct_bg,
                 fill=_swm().GREEN_DIM if pct >= 0 else _swm().RED_DIM,
-                tags=("chov", "chov_pct"),
+                state="normal",
             )
-            c.create_text(
-                (px1 + px2) / 2.0,
-                mid,
-                text=pct_txt,
-                fill=tcol,
-                font=ui_kit.ui_font(8, "bold"),
-                tags=("chov", "chov_pct"),
-            )
+            c.coords(pct_txt_id, (px1 + px2) / 2.0, mid)
+            c.itemconfig(pct_txt_id, text=pct_txt, fill=tcol, state="normal")
             lbl_end = x1 + s(10) + self.app.font_pct.measure(lbl) + s(8)
             cx = (max(x1, lbl_end) + px1) / 2.0
         else:
+            c.itemconfig(pct_bg, state="hidden")
+            c.itemconfig(pct_txt_id, text="", state="hidden")
             cx = (x1 + bar_x2) / 2.0
         c.coords(self._hov_items["price"], cx, mid)
         c.itemconfig(self._hov_items["price"], text=price_txt)
@@ -1048,7 +1096,34 @@ class DetailPanel:
         self.close()
         return "break"
 
+    def _clear_chart_cache(self) -> None:
+        cache = getattr(self, "_chart_cache", None)
+        if cache is not None:
+            cache.clear()
+        self._chart_photo = None
+        photos = getattr(self, "_overlay_photos", None)
+        if photos is not None:
+            photos.clear()
+
+    def _chart_cache_get(self, key: tuple[Any, ...]) -> Any:
+        cache = getattr(self, "_chart_cache", None)
+        if cache is None or key not in cache:
+            return None
+        cache.move_to_end(key)
+        return cache[key]
+
+    def _chart_cache_put(self, key: tuple[Any, ...], photo: Any) -> None:
+        cache = getattr(self, "_chart_cache", None)
+        if cache is None:
+            cache = OrderedDict()
+            self._chart_cache = cache
+        cache[key] = photo
+        cache.move_to_end(key)
+        while len(cache) > self._CHART_CACHE_MAX:
+            cache.popitem(last=False)
+
     def _destroy(self) -> None:
+        self._clear_chart_cache()
         _swm().release_tk_variables(self)
         try:
             self.win.destroy()
@@ -1059,6 +1134,9 @@ class DetailPanel:
         if self._closed:
             return
         self._closed = True
+        cache = getattr(self, "_chart_cache", None)
+        if cache is not None:
+            cache.clear()
         # Bekleyen zamanlayıcıları iptal et: kapalı panelde işlem yapılmasın
         for attr in ("_poll_after", "_news_after"):
             aid = getattr(self, attr, None)
@@ -1368,35 +1446,65 @@ class DetailPanel:
         n = len(plot_spark)
         if self.session_bands_var.get() and self.tf == "1D":
             self._draw_session_bands(pad, x2, y1, y2, info, plot_stamps, n)
-        if PIL_AVAILABLE and not log:
-            if candle:
-                img = _swm().render_candles(
-                    candles,
-                    x2 - pad,
-                    y2 - y1,
-                    _swm().GREEN,
-                    _swm().RED,
-                    grid=_swm().DIVIDER,
-                    grid_lines=2,
-                )
-            else:
-                img = _swm().render_spark(
-                    spark,
-                    x2 - pad,
-                    y2 - y1,
-                    col,
-                    fill=col,
-                    ref=prev if self.tf == "1D" else None,
-                    grid=_swm().DIVIDER,
-                    grid_lines=2,
-                    volumes=vols,
-                    dim_color=_swm().DIM,
-                )
-            photo = ImageTk.PhotoImage(img, master=self.win)
+        ref_val = prev if self.tf == "1D" else None
+        zoom_slice = (src_first, src_first + len(spark))
+        cw, ch = int(round(x2 - pad)), int(round(y2 - y1))
+        theme_sig = (
+            _swm().CARD,
+            _swm().DIVIDER,
+            _swm().DIM,
+            _swm().GREEN,
+            _swm().RED,
+            float(getattr(self.app, "S", 1.0)),
+        )
+        if PIL_AVAILABLE and ImageTk is not None and not log:
+            spark_sig: Any = (
+                tuple(tuple(row) for row in candles) if candle and candles is not None
+                else (tuple(spark), tuple(vols) if vols else ())
+            )
+            chart_key = (
+                self.tf,
+                "candle" if candle else "line",
+                False,
+                zoom_slice,
+                cw,
+                ch,
+                col,
+                ref_val,
+                spark_sig,
+                theme_sig,
+            )
+            photo = self._chart_cache_get(chart_key)
+            if photo is None:
+                if candle:
+                    img = _swm().render_candles(
+                        candles,
+                        x2 - pad,
+                        y2 - y1,
+                        _swm().GREEN,
+                        _swm().RED,
+                        grid=_swm().DIVIDER,
+                        grid_lines=2,
+                    )
+                else:
+                    img = _swm().render_spark(
+                        spark,
+                        x2 - pad,
+                        y2 - y1,
+                        col,
+                        fill=col,
+                        ref=ref_val,
+                        grid=_swm().DIVIDER,
+                        grid_lines=2,
+                        volumes=vols,
+                        dim_color=_swm().DIM,
+                    )
+                photo = ImageTk.PhotoImage(img, master=self.win)
+                self._chart_cache_put(chart_key, photo)
             self._chart_photo = photo
             c.create_image(pad, y1, image=photo, anchor="nw")
         else:
-            if candle:
+            if candle and candles is not None:
                 step = (x2 - pad) / float(max(1, n - 1))
                 half = max(1.0, step * 0.3)
                 for index, (open_, high, low, close) in enumerate(candles):
@@ -1422,19 +1530,34 @@ class DetailPanel:
                     pl = ymap(prev)
                     c.create_line(pad, pl, x2, pl, fill=_swm().DIM, dash=(2, 3))
                 if PIL_AVAILABLE and ImageTk is not None:
-                    local_pts = [(px - pad, py - y1) for px, py in pts_xy]
-                    img = rendering.render_area_curve(
-                        x2 - pad,
-                        y2 - y1,
-                        local_pts,
-                        y2 - y1,
+                    chart_key = (
+                        self.tf,
+                        "line",
+                        True,
+                        zoom_slice,
+                        cw,
+                        ch,
                         col,
-                        _swm().CARD,
-                        fill=True,
-                        line_width=max(1.2, 1.6 * self.app.S),
-                        dot_radius=float(s(2)),
+                        ref_val,
+                        tuple(plot_spark),
+                        theme_sig,
                     )
-                    photo = ImageTk.PhotoImage(img, master=self.win)
+                    photo = self._chart_cache_get(chart_key)
+                    if photo is None:
+                        local_pts = [(px - pad, py - y1) for px, py in pts_xy]
+                        img = rendering.render_area_curve(
+                            x2 - pad,
+                            y2 - y1,
+                            local_pts,
+                            y2 - y1,
+                            col,
+                            _swm().CARD,
+                            fill=True,
+                            line_width=max(1.2, 1.6 * self.app.S),
+                            dot_radius=float(s(2)),
+                        )
+                        photo = ImageTk.PhotoImage(img, master=self.win)
+                        self._chart_cache_put(chart_key, photo)
                     self._chart_photo = photo
                     c.create_image(pad, y1, image=photo, anchor="nw")
                 else:
@@ -1481,19 +1604,22 @@ class DetailPanel:
                         pad, pl, x2, pl,
                         fill=_swm().DIM, dash=(2, 3), tags=("prevclose",),
                     )
-        if self.sma_var.get():
-            self._draw_sma(pad, x2, y1, y2)
-        if self.vwap_var.get() and self.tf == "1D":
-            self._draw_vwap(pad, x2, y1, y2)
-        if self.compare_var.get():
+        sma_on = bool(self.sma_var.get())
+        vwap_on = bool(self.vwap_var.get() and self.tf == "1D")
+        bench_on = bool(self.compare_var.get())
+        if bench_on:
             self._ensure_bench()
-            self._draw_benchmark(pad, x2, y1, y2)
+        if sma_on or vwap_on or bench_on:
+            self._draw_chart_overlays(
+                pad, x2, y1, y2, sma_on=sma_on, vwap_on=vwap_on, bench_on=bench_on
+            )
         self._draw_event_markers(data, pad, x2, y1, y2)
         self._draw_position_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
         self._draw_alarm_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
 
     _draw_oscillators = detail_overlays.draw_oscillators
     _draw_session_bands = detail_overlays.draw_session_bands
+    _draw_chart_overlays = detail_overlays.draw_chart_overlays
     _draw_vwap = detail_overlays.draw_vwap
     _draw_sma = detail_overlays.draw_sma
     _draw_benchmark = detail_overlays.draw_benchmark

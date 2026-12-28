@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ctypes
+import queue
 import sys
+import threading
 import tkinter as tk
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -13,8 +15,19 @@ if TYPE_CHECKING:
     from stock_widget import TkAnchor
 
 from formatting import fmt_money
+from fx_rates import (
+    SUPPORTED_BASE_CURRENCIES,
+    clean_base_currency,
+    default_fx_cache_path,
+    fetch_fx_rates,
+    fx_rate_badge,
+    get_fx_rate,
+    load_fx_cache,
+    needed_fx_pairs,
+    seed_rates_from_quotes,
+)
 from portfolio_chart import build_portfolio_history_card
-from portfolio_logic import display_price
+from portfolio_logic import display_price, position_currency
 
 
 def _swm() -> Any:
@@ -81,7 +94,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         for w in rowinfo["cells"]:
             shade(w, _swm().RAISED)
 
-            # ---- başlık ----
+    # ---- başlık ----
 
     head = _swm().dialog_header(
         dlg,
@@ -99,6 +112,137 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         highlightbackground=_swm().DIVIDER,
     )
     cur_lbl.pack(side="right", ipadx=s(6), ipady=s(2))
+
+    # ---- baz para birimi seçici (Ayrı / USD / TRY / EUR) ----
+    base_state: dict[str, str] = {
+        "cur": clean_base_currency(self.cfg.get("portfolio_base_currency", ""))
+    }
+    fx_cache_path = default_fx_cache_path()
+    disk_fx_rates, _disk_fx_ts = load_fx_cache(fx_cache_path)
+    fx_queue: queue.Queue[tuple[int, dict[str, float]]] = queue.Queue()
+    fx_state: dict[str, Any] = {"gen": 0, "busy": False, "closed": False, "poll_id": None}
+
+    def current_fx_rates() -> dict[str, float]:
+        merged = dict(disk_fx_rates)
+        merged.update(
+            seed_rates_from_quotes(self.last, getattr(self, "_macro_quotes", None))
+        )
+        app_rates = getattr(self, "_fx_rates", None)
+        if isinstance(app_rates, dict):
+            merged.update(app_rates)
+        return merged
+
+    base_bar = tk.Frame(
+        head, bg=_swm().RAISED, highlightthickness=1, highlightbackground=_swm().DIVIDER
+    )
+    base_bar.pack(side="right", padx=(0, s(8)))
+    base_btns: dict[str, tk.Button] = {}
+
+    def paint_base_pills() -> None:
+        active_code = base_state["cur"]
+        accent_fg = ui_kit.contrast_fg(_swm().ACCENT)
+        for code, btn in base_btns.items():
+            is_act = code == active_code
+            btn.configure(
+                bg=_swm().ACCENT if is_act else _swm().RAISED,
+                fg=accent_fg if is_act else _swm().MUTED,
+                activebackground=_swm().ACCENT_HOVER if is_act else _swm().BTN_HOVER,
+                activeforeground=accent_fg if is_act else _swm().FG,
+            )
+
+    def _poll_fx() -> None:
+        fx_state["poll_id"] = None
+        if fx_state["closed"] or not dlg.winfo_exists():
+            return
+        updated = False
+        while True:
+            try:
+                gen, fetched = fx_queue.get_nowait()
+            except queue.Empty:
+                break
+            if gen == fx_state["gen"]:
+                fx_state["busy"] = False
+                if fetched:
+                    disk_fx_rates.update(fetched)
+                    existing = getattr(self, "_fx_rates", None)
+                    if isinstance(existing, dict):
+                        existing.update(fetched)
+                    else:
+                        self._fx_rates = dict(fetched)
+                updated = True
+        if updated:
+            recalc()
+            if hasattr(self, "_update_portfolio"):
+                self._update_portfolio()
+        elif fx_state["busy"]:
+            fx_state["poll_id"] = dlg.after(80, _poll_fx)
+
+    def _maybe_fetch_fx() -> None:
+        base_cur = base_state["cur"]
+        if not base_cur:
+            return
+        held_curs = _active_currencies()
+        rates = current_fx_rates()
+        missing = needed_fx_pairs(held_curs, base_cur, rates)
+        if not missing:
+            return
+        fx_state["gen"] += 1
+        gen = fx_state["gen"]
+        fx_state["busy"] = True
+        snapshot_rates = dict(rates)
+
+        def _worker() -> None:
+            fetched = fetch_fx_rates(
+                held_curs,
+                base_cur,
+                existing_rates=snapshot_rates,
+                cache_path=fx_cache_path,
+            )
+            fx_queue.put((gen, fetched))
+
+        threading.Thread(target=_worker, daemon=True).start()
+        if fx_state["poll_id"] is None and dlg.winfo_exists():
+            fx_state["poll_id"] = dlg.after(80, _poll_fx)
+
+    def set_base_currency(code: str) -> None:
+        clean_code = clean_base_currency(code)
+        base_state["cur"] = clean_code
+        self.cfg["portfolio_base_currency"] = clean_code
+        _swm().save_config(self.cfg)
+        paint_base_pills()
+        _maybe_fetch_fx()
+        recalc()
+        if hasattr(self, "_update_portfolio"):
+            self._update_portfolio()
+
+    for code in SUPPORTED_BASE_CURRENCIES:
+        pill_txt = "Ayrı" if not code else code
+        b = tk.Button(
+            base_bar,
+            text=pill_txt,
+            bd=0,
+            relief="flat",
+            highlightthickness=0,
+            cursor="hand2",
+            font=ui_kit.ui_font(7, "bold"),
+            padx=s(6),
+            pady=s(2),
+            command=partial(set_base_currency, code),
+        )
+
+        def _pill_enter(_ev: tk.Event, c: str = code, btn: tk.Button = b) -> None:
+            if base_state["cur"] != c:
+                btn.configure(bg=_swm().BTN_HOVER, fg=_swm().FG)
+
+        def _pill_leave(_ev: tk.Event, c: str = code, btn: tk.Button = b) -> None:
+            if base_state["cur"] != c:
+                btn.configure(bg=_swm().RAISED, fg=_swm().MUTED)
+
+        b.bind("<Enter>", _pill_enter, add="+")
+        b.bind("<Leave>", _pill_leave, add="+")
+        b.pack(side="left")
+        base_btns[code] = b
+    paint_base_pills()
 
     # ---- özet şeridi ----
     summary = tk.Frame(
@@ -387,6 +531,18 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         except ValueError:
             return None
 
+    def _active_currencies() -> list[str]:
+        curs: list[str] = []
+        for sym, r in rows.items():
+            q = parse_num(r["qty"])
+            if q is None or q <= 0:
+                continue
+            info = self.last.get(sym) or {}
+            rcur = position_currency(positions.get(sym), info, cur)
+            if rcur and rcur not in curs:
+                curs.append(rcur)
+        return curs
+
     def recalc(event: tk.Event | None = None) -> None:
         tv = tc = pnl_sum = tc_priced = 0.0
         have_price = False
@@ -415,11 +571,12 @@ def open_portfolio_editor(self) -> tk.Toplevel:
                 r["pnl"].config(text="", fg=_swm().DIM)
                 continue
             info = self.last.get(sym) or {}
+            row_cur = position_currency(positions.get(sym), info, cur)
             price = display_price(info, self.cfg.get("extended_hours", True))
             cost = q * a
             tc += cost
             g = groups.setdefault(
-                info.get("currency") or cur, {"value": 0.0, "cost": 0.0, "pnl": 0.0}
+                row_cur, {"value": 0.0, "cost": 0.0, "pnl": 0.0, "tc_priced": 0.0}
             )
             g["cost"] += cost
             if price:
@@ -429,7 +586,8 @@ def open_portfolio_editor(self) -> tk.Toplevel:
                 pnl_sum += value - cost
                 g["value"] += value
                 g["pnl"] += value - cost
-                r["value"].config(text=fmt_money(value, cur), fg=_swm().FG)
+                g["tc_priced"] += cost
+                r["value"].config(text=fmt_money(value, row_cur), fg=_swm().FG)
                 if a > 0:
                     r["pnl"].config(
                         text="%+.2f%%" % ((value - cost) / cost * 100.0),
@@ -439,43 +597,119 @@ def open_portfolio_editor(self) -> tk.Toplevel:
                     r["pnl"].config(text="maliyet yok", fg=_swm().AMBER)
             else:
                 value = cost
-                r["value"].config(text=fmt_money(value, cur), fg=_swm().DIM)
+                g["value"] += value
+                r["value"].config(text=fmt_money(value, row_cur), fg=_swm().DIM)
                 r["pnl"].config(text="veri yok", fg=_swm().DIM)
             tv += value
-        stats["value"][0].config(
-            text=fmt_money(tv, cur) if tv else "—",
-            fg=_swm().FG if have_price else _swm().MUTED,
-        )
-        stats["cost"][0].config(text=fmt_money(tc, cur) if tc else "—")
-        if tc_priced:
-            pct = pnl_sum / tc_priced * 100.0
-            stats["pnl"][0].config(
-                text="%+.2f%%" % pct, fg=_swm().GREEN if pnl_sum >= 0 else _swm().RED
-            )
-            pnl_sign = "+" if pnl_sum >= 0 else ""
-            stats["pnl"][1].config(
-                text=pnl_sign + fmt_money(pnl_sum, cur), fg=_swm().DIM
-            )
-        else:
-            stats["pnl"][0].config(text="—", fg=_swm().DIM)
-            stats["pnl"][1].config(text="")
-        mixed = len(groups) > 1
-        cur_lbl.config(text="KARIŞIK" if mixed else cur)
-        if mixed:
 
-            def totals(key: str) -> Any:
-                return " · ".join(
-                    fmt_money(g[key], ccode)
-                    for ccode, g in sorted(groups.items())
-                    if key != "cost" or g["cost"]
+        base_cur = base_state["cur"]
+        rates = current_fx_rates() if base_cur else {}
+        unified_ok = False
+        u_val = u_cost = u_pnl = u_tc_priced = 0.0
+        if base_cur and groups:
+            unified_ok = True
+            for ccode, g in groups.items():
+                rate = get_fx_rate(ccode, base_cur, rates)
+                if rate is None:
+                    unified_ok = False
+                    break
+                u_val += g["value"] * rate
+                u_cost += g["cost"] * rate
+                u_pnl += g["pnl"] * rate
+                u_tc_priced += g["tc_priced"] * rate
+
+        single_cur = next(iter(groups)) if len(groups) == 1 else cur
+        mixed = len(groups) > 1
+
+        if base_cur and unified_ok:
+            stats["value"][0].config(
+                text=fmt_money(u_val, base_cur) if u_val else "—",
+                fg=_swm().FG if have_price else _swm().MUTED,
+            )
+            stats["value"][1].config(
+                text=(
+                    " · ".join(
+                        fmt_money(g["value"], ccode)
+                        for ccode, g in sorted(groups.items())
+                    )
+                    if mixed
+                    else ""
+                ),
+                fg=_swm().DIM,
+            )
+            stats["cost"][0].config(
+                text=fmt_money(u_cost, base_cur) if u_cost else "—",
+                fg=_swm().FG,
+            )
+            stats["cost"][1].config(text="", fg=_swm().DIM)
+            if u_tc_priced:
+                pct = u_pnl / u_tc_priced * 100.0
+                stats["pnl"][0].config(
+                    text="%+.2f%%" % pct,
+                    fg=_swm().GREEN if u_pnl >= 0 else _swm().RED,
+                )
+                pnl_sign = "+" if u_pnl >= 0 else ""
+                stats["pnl"][1].config(
+                    text=pnl_sign + fmt_money(u_pnl, base_cur), fg=_swm().DIM
+                )
+            else:
+                stats["pnl"][0].config(text="—", fg=_swm().DIM)
+                stats["pnl"][1].config(text="")
+            badge = fx_rate_badge(groups.keys(), base_cur, rates) or base_cur
+            cur_lbl.config(text=badge, fg=_swm().ACCENT)
+        else:
+            stats["value"][0].config(
+                text=fmt_money(tv, single_cur) if tv else "—",
+                fg=_swm().FG if have_price else _swm().MUTED,
+            )
+            stats["value"][1].config(text="", fg=_swm().DIM)
+            stats["cost"][0].config(
+                text=fmt_money(tc, single_cur) if tc else "—", fg=_swm().FG
+            )
+            stats["cost"][1].config(text="", fg=_swm().DIM)
+            if tc_priced:
+                pct = pnl_sum / tc_priced * 100.0
+                stats["pnl"][0].config(
+                    text="%+.2f%%" % pct,
+                    fg=_swm().GREEN if pnl_sum >= 0 else _swm().RED,
+                )
+                pnl_sign = "+" if pnl_sum >= 0 else ""
+                stats["pnl"][1].config(
+                    text=pnl_sign + fmt_money(pnl_sum, single_cur), fg=_swm().DIM
+                )
+            else:
+                stats["pnl"][0].config(text="—", fg=_swm().DIM)
+                stats["pnl"][1].config(text="")
+
+            if base_cur:
+                if not groups:
+                    cur_lbl.config(text=base_cur, fg=_swm().ACCENT)
+                elif fx_state["busy"]:
+                    cur_lbl.config(text="yükleniyor…", fg=_swm().MUTED)
+                else:
+                    cur_lbl.config(text="kur yok", fg=_swm().AMBER)
+            else:
+                cur_lbl.config(
+                    text="KARIŞIK" if mixed else single_cur,
+                    fg=_swm().AMBER if mixed else _swm().ACCENT,
                 )
 
-            stats["value"][0].config(text="karışık", fg=_swm().AMBER)
-            stats["value"][1].config(text=totals("value"), fg=_swm().DIM)
-            stats["cost"][0].config(text="karışık", fg=_swm().AMBER)
-            stats["cost"][1].config(text=totals("cost"), fg=_swm().DIM)
-            stats["pnl"][0].config(text="karışık", fg=_swm().AMBER)
-            stats["pnl"][1].config(text=totals("pnl"), fg=_swm().DIM)
+            if mixed:
+
+                def totals(key: str) -> Any:
+                    return " · ".join(
+                        fmt_money(g[key], ccode)
+                        for ccode, g in sorted(groups.items())
+                        if key != "cost" or g["cost"]
+                    )
+
+                stats["value"][0].config(text="karışık", fg=_swm().AMBER)
+                stats["value"][1].config(text=totals("value"), fg=_swm().DIM)
+                stats["cost"][0].config(text="karışık", fg=_swm().AMBER)
+                stats["cost"][1].config(text=totals("cost"), fg=_swm().DIM)
+                stats["pnl"][0].config(text="karışık", fg=_swm().AMBER)
+                stats["pnl"][1].config(text=totals("pnl"), fg=_swm().DIM)
+
         if bad:
             status.config(text="%s: geçersiz sayı." % bad, fg=_swm().RED)
         else:
@@ -498,12 +732,15 @@ def open_portfolio_editor(self) -> tk.Toplevel:
                 status.config(text="%s: geçersiz hedef fiyat." % sym, fg=_swm().RED)
                 return
             if q > 0:
-                rec = {"qty": q, "avg": a}
+                rec: dict[str, Any] = {"qty": q, "avg": a}
                 if t > 0:
                     rec["target"] = t
                 note = (r["note"].get() or "").strip()[:120]
                 if note:
                     rec["note"] = note
+                existing_cur = (positions.get(sym) or {}).get("currency")
+                if existing_cur:
+                    rec["currency"] = existing_cur
                 out[sym] = rec
         self.cfg["positions"] = out
         _swm().save_config(self.cfg)
@@ -526,11 +763,19 @@ def open_portfolio_editor(self) -> tk.Toplevel:
     status.pack(fill="x", padx=s(18), pady=(s(6), 0))
     footer = tk.Frame(dlg, bg=_swm().CARD)
     footer.pack(fill="x", padx=s(18), pady=(s(6), s(14)))
-    show_cost = tk.BooleanVar(value=bool(self.cfg.get("portfolio_show_cost")))
+    vars_ref: dict[str, tk.Variable] = {
+        "show_cost": tk.BooleanVar(value=bool(self.cfg.get("portfolio_show_cost")))
+    }
+
+    def _toggle_show_cost() -> None:
+        var = vars_ref.get("show_cost")
+        if var is not None:
+            self._set_portfolio_show_cost(bool(var.get()))
+
     _swm().modern_checkbutton(
         footer,
         text="Kartta maliyeti göster",
-        variable=show_cost,
+        variable=vars_ref["show_cost"],
         bg=_swm().CARD,
         fg=_swm().MUTED,
         activebackground=_swm().CARD,
@@ -540,7 +785,7 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         highlightthickness=0,
         font=ui_kit.ui_font(8),
         cursor="hand2",
-        command=lambda: self._set_portfolio_show_cost(show_cost.get()),
+        command=_toggle_show_cost,
     ).pack(side="left")
     _swm().modern_button(
         footer,
@@ -624,13 +869,31 @@ def open_portfolio_editor(self) -> tk.Toplevel:
         return "break"
 
     dlg.bind("<Control-s>", save_break)
-    dlg.bind(
-        "<Destroy>",
-        lambda ev: (
-            setattr(self, "_portfolio_dlg", None) if ev.widget is dlg else None
-        ),
-    )
+    def _on_destroy(ev: tk.Event) -> None:
+        if ev.widget is not dlg:
+            return
+        fx_state["closed"] = True
+        pid = fx_state.get("poll_id")
+        fx_state["poll_id"] = None
+        if pid is not None:
+            try:
+                dlg.after_cancel(pid)
+            except tk.TclError:
+                pass
+        vars_ref.clear()
+        self._portfolio_dlg = None
 
+    dlg.bind("<Destroy>", _on_destroy)
+
+    # Test / programatik erişim kancaları
+    dlg._pf_set_base = set_base_currency  # type: ignore[attr-defined]
+    dlg._pf_base_btns = base_btns  # type: ignore[attr-defined]
+    dlg._pf_stats = stats  # type: ignore[attr-defined]
+    dlg._pf_cur_lbl = cur_lbl  # type: ignore[attr-defined]
+    dlg._pf_recalc = recalc  # type: ignore[attr-defined]
+
+    if base_state["cur"]:
+        _maybe_fetch_fx()
     recalc()
     sm = ctypes.windll.user32.GetSystemMetrics
     sw_, sh_ = sm(0), sm(1)

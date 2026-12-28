@@ -7,6 +7,7 @@ from typing import Any
 from config_store import clean_currency, clean_symbol
 from data_parse import _to_float
 from formatting import fmt_money
+from fx_rates import clean_base_currency, convert_amount, get_fx_rate
 from market_time import SESSION_LABEL
 
 import widget_features
@@ -382,20 +383,91 @@ def evaluate_alarm(sym: str, info: JsonDict | None, rule: JsonDict, state: JsonD
     return events
 
 
+def unified_portfolio_totals(
+    positions: Any,
+    quotes: Any,
+    base_currency: str,
+    fx_rates: dict[str, float] | None,
+    extended: bool = True,
+) -> JsonDict | None:
+    """Tüm açık pozisyonları tek bir baz para biriminde toplar.
+
+    Dönüş: `{"currency", "value", "cost", "pnl", "pnl_pct", "day", "day_pct"}`.
+    `base_currency` boşsa, fiyatlı pozisyon yoksa veya herhangi bir pozisyonun
+    para birimi çevrilemiyorsa `None` döner; böylece çağıranlar güvenle ayrı
+    para birimi kovalarına düşer.
+    """
+    target = clean_base_currency(base_currency)
+    if not target:
+        return None
+    pos_map = positions if isinstance(positions, dict) else {}
+    quote_map = quotes if isinstance(quotes, dict) else {}
+    total_val = 0.0
+    total_cost = 0.0
+    total_day = 0.0
+    have_price = False
+    for sym, rec in pos_map.items():
+        if not isinstance(rec, dict):
+            continue
+        qty = _to_float(rec.get("qty"))
+        if qty is None or qty <= 0:
+            continue
+        info = quote_map.get(sym)
+        if not isinstance(info, dict):
+            continue
+        price = display_price(info, extended)
+        if price is None:
+            continue
+        avg = _to_float(rec.get("avg"))
+        if avg is None or avg < 0:
+            avg = 0.0
+        cur = position_currency(rec, info)
+        rate = get_fx_rate(cur, target, fx_rates)
+        if rate is None:
+            return None
+        have_price = True
+        val = qty * price * rate
+        cost = qty * avg * rate
+        total_val += val
+        total_cost += cost
+        ref = reference_close(info, extended)
+        if ref is not None:
+            total_day += qty * (price - ref) * rate
+    if not have_price:
+        return None
+    pnl = total_val - total_cost
+    pnl_pct = (pnl / total_cost * 100.0) if total_cost > 0 else None
+    base = total_val - total_day
+    day_pct = (total_day / base * 100.0) if base else 0.0
+    return {
+        "currency": target,
+        "value": total_val,
+        "cost": total_cost,
+        "pnl": pnl,
+        "pnl_pct": pnl_pct,
+        "day": total_day,
+        "day_pct": day_pct,
+    }
+
+
 def portfolio_allocation(positions: Any, last: Any,
                          groups: Any = None,
-                         extended: bool = False) -> JsonDict:
+                         extended: bool = False,
+                         base_currency: str = "",
+                         fx_rates: dict[str, float] | None = None) -> JsonDict:
     """Portföy dağılımını para birimi bazında hesaplar (saf, ağ yok).
 
     Çıktı: {"by_currency": {cur: toplam}, "symbols": {cur: [(sym, değer, pct)]},
-            "groups": {cur: [(grup, değer, pct)]}}. Yüzdeler kendi para
-    birimi toplamı içinde normalize edilir; para birimleri arası toplama
-    yapılmaz (kur verisi yok). Fiyatı olmayan pozisyonlar atlanır.
+            "groups": {cur: [(grup, değer, pct)]}}. `base_currency` verilirse ve
+    kurlar `fx_rates` içinde mevcutsa tüm varlıklar ve gruplar tek `base_currency`
+    kovasında birleştirilir; kur eksikse ilgili para birimi ayrı kovasında kalır.
+    Fiyatı olmayan pozisyonlar atlanır.
     """
     out: dict[str, Any] = {"by_currency": {}, "symbols": {}, "groups": {}}
     positions = positions if isinstance(positions, dict) else {}
     last = last if isinstance(last, dict) else {}
     groups = groups if isinstance(groups, dict) else {}
+    target_cur = clean_base_currency(base_currency)
     for sym in sorted(positions):
         rec = positions.get(sym)
         if not isinstance(rec, dict):
@@ -407,6 +479,11 @@ def portfolio_allocation(positions: Any, last: Any,
             continue
         cur = position_currency(rec, info, "?")
         value = qty * price
+        if target_cur:
+            converted = convert_amount(value, cur, target_cur, fx_rates)
+            if converted is not None:
+                cur = target_cur
+                value = converted
         out["by_currency"][cur] = out["by_currency"].get(cur, 0.0) + value
         out["symbols"].setdefault(cur, []).append((sym, value))
         group = groups.get(sym) or "grupsuz"

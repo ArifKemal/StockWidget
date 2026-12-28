@@ -1,8 +1,10 @@
 """HTTP oturumu, hata sınıflandırma ve geri çekilme yardımcıları (Tk yok)."""
+import contextlib
 import datetime
 import email.utils
+import queue
 import threading
-from typing import Any
+from typing import Any, Iterator
 
 import requests
 
@@ -11,27 +13,61 @@ HEADERS = {
                   "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
 }
 
-# Ana thread oturumu: test yamaları buraya düşer (sw._HTTP). İş parçacıkları
-# kendi oturumlarını alır — Session thread-safe sayılmadığı için paylaşılan
-# kilit yerine thread-local kullanılır; paralel detay/haber istekleri artık
-# birbirini beklemez.
+# Ana thread oturumu: test yamaları buraya düşer (sw._HTTP). Yan iş parçacıkları
+# sınırlı (en fazla 4 oturum) sıcak LIFO havuzundan ödünç alıp iade eder; böylece
+# TCP/TLS keep-alive korunur ve geçici thread'lerden oturum/soket sızıntısı olmaz.
 _HTTP = requests.Session()
 _HTTP.headers.update(HEADERS)
-_TLS = threading.local()
 _HTTP_LOCK = threading.Lock()  # kullanılmıyor; eski import uyumluluğu
 
+_POOL_MAX = 4
+_SESSION_POOL: queue.LifoQueue[requests.Session] = queue.LifoQueue(maxsize=_POOL_MAX)
+_POOL_SEM = threading.Semaphore(_POOL_MAX)
 
-def _session() -> requests.Session:
-    """Çağıran thread'in oturumu; ana thread paylaşılan _HTTP'yi kullanır."""
-    sess = getattr(_TLS, "session", None)
-    if sess is None:
-        if threading.current_thread() is threading.main_thread():
-            sess = _HTTP
-        else:
-            sess = requests.Session()
-            sess.headers.update(HEADERS)
-        _TLS.session = sess
+
+def _make_session() -> requests.Session:
+    sess = requests.Session()
+    sess.headers.update(HEADERS)
     return sess
+
+
+@contextlib.contextmanager
+def _borrow_session() -> Iterator[requests.Session]:
+    """Ana thread'de _HTTP, yan thread'lerde sınırlı sıcak oturum havuzu."""
+    if threading.current_thread() is threading.main_thread():
+        yield _HTTP
+        return
+    _POOL_SEM.acquire()
+    try:
+        try:
+            sess = _SESSION_POOL.get_nowait()
+        except queue.Empty:
+            sess = _make_session()
+    except BaseException:
+        _POOL_SEM.release()
+        raise
+    try:
+        yield sess
+    finally:
+        try:
+            _SESSION_POOL.put_nowait(sess)
+        except queue.Full:
+            sess.close()
+        finally:
+            _POOL_SEM.release()
+
+
+def close_session_pool() -> None:
+    """Havuzda boşta bekleyen oturumları kapatıp temizler."""
+    while True:
+        try:
+            sess = _SESSION_POOL.get_nowait()
+        except queue.Empty:
+            break
+        try:
+            sess.close()
+        except Exception:
+            pass
 
 
 _STATS_LOCK = threading.Lock()
@@ -73,7 +109,8 @@ def http_stats_snapshot() -> tuple[dict[str, int], float | None]:
 
 def _http_get(url: str, **kwargs: Any) -> requests.Response:
     try:
-        response = _session().get(url, **kwargs)
+        with _borrow_session() as sess:
+            response = sess.get(url, **kwargs)
     except Exception:
         _record_http(url, None)
         raise
