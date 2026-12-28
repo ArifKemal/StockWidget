@@ -21,7 +21,13 @@ from typing import Any, cast
 import ui_kit
 
 import widget_features
+from chart_levels import (
+    clean_chart_levels,
+    hit_test_horizontal_lines,
+    y_to_clamped_price,
+)
 from chart_math import (
+    alarm_hit_count,
     benchmark_symbol,
     downsample_ohlc_with_times,
     format_span,
@@ -185,14 +191,18 @@ class DetailPanel:
         self._dx = 0
         self._dy = 0
         self._plot: dict[str, Any] | None = None
+        self._hlines: list[dict[str, Any]] = []
+        self._drag_line: dict[str, Any] | None = None
         self._chart_menu: tk.Menu | None = None
         self._alarm_dialog: tk.Toplevel | None = None
+        self._level_dialog: tk.Toplevel | None = None
         self._fund_dialog: tk.Toplevel | None = None
         self._fund_rows: dict[str, Any] = {}
         self._hover_idx: int | None = None
         self._hov_items: dict[str, int] = {}
         self._hov_mode: str = ""
         self._cursor_is_crosshair: bool = False
+        self._cursor_mode: str = ""
         self._tab_geo: list[tuple[Any, ...]] = []
         self._tab_y = (0.0, 0.0)
         self.zoom: dict[str, Any] = {}
@@ -617,33 +627,43 @@ class DetailPanel:
 
         # ---------- chart hover ----------
 
+    def _set_canvas_cursor(self, mode: str) -> None:
+        """Tuval imlecini yalnızca değiştiğinde günceller."""
+        if getattr(self, "_cursor_mode", "") == mode:
+            return
+        self._cursor_mode = mode
+        self._cursor_is_crosshair = mode == "crosshair"
+        try:
+            self.canvas.config(cursor=mode)
+        except (tk.TclError, AttributeError):
+            pass
+
     def _on_motion(self, event: tk.Event) -> None:
         if self._closed or not self._plot:
             return
+        if getattr(self, "_drag_mode", None) in ("alarm_drag", "level_drag"):
+            return
         p = self._plot
-        y1, y2 = self.s(140), self.s(202)
+        y1, y2 = p.get("y1", self.s(140)), p.get("y2", self.s(202))
         if not (p["x1"] - 2 <= event.x <= p["x2"] + 2 and y1 - 4 <= event.y <= y2 + 4):
-            if self._cursor_is_crosshair:
-                self.canvas.config(cursor="")
-                self._cursor_is_crosshair = False
+            self._set_canvas_cursor("")
             if self._hover_idx is not None:
                 self._clear_hover()
             return
+        hit = hit_test_horizontal_lines(
+            event.y, getattr(self, "_hlines", None), tol_px=6.0
+        )
+        self._set_canvas_cursor("sb_v_double_arrow" if hit is not None else "crosshair")
         n = p["n"]
         frac = (event.x - p["x1"]) / float(p["x2"] - p["x1"])
         idx = max(0, min(n - 1, int(round(frac * (n - 1)))))
-        if not self._cursor_is_crosshair:
-            self.canvas.config(cursor="crosshair")
-            self._cursor_is_crosshair = True
         if idx == self._hover_idx and self._hov_items:
             return
         self._hover_idx = idx
         self._draw_hover(idx)
 
     def _on_leave(self, event: tk.Event) -> None:
-        if self._cursor_is_crosshair:
-            self.canvas.config(cursor="")
-            self._cursor_is_crosshair = False
+        self._set_canvas_cursor("")
         self._clear_hover()
 
     def _clear_hover(self) -> None:
@@ -892,10 +912,12 @@ class DetailPanel:
 
     def _press(self, event: tk.Event) -> None:
         self._drag_mode = None
+        self._drag_line = None
         self._zoom_sel = None
         self._measure_sel = None
         self._measure_pinned = None
         self.canvas.delete("measure_ov")
+        self.canvas.delete("linedrag")
         if event.y < self.s(104):
             self._drag_mode = "window"
             self._dx = self.win.winfo_pointerx() - self.win.winfo_rootx()
@@ -913,8 +935,113 @@ class DetailPanel:
                 self._drag_mode = "measure"
                 self._measure_sel = (event.x, event.x)
             else:
+                hit = hit_test_horizontal_lines(
+                    event.y, getattr(self, "_hlines", None), tol_px=6.0
+                )
+                if hit is not None:
+                    kind = hit.get("kind")
+                    self._drag_mode = (
+                        "alarm_drag"
+                        if kind in ("alarm_above", "alarm_below")
+                        else "level_drag"
+                    )
+                    self._drag_line = dict(hit)
+                    self._drag_line["new_price"] = hit.get("price")
+                    self._clear_hover()
+                    self._set_canvas_cursor("sb_v_double_arrow")
+                    self._draw_line_drag_preview(event.y)
+                    return
                 self._drag_mode = "zoom"
                 self._zoom_sel = (event.x, event.x)
+
+    def _draw_line_drag_preview(self, y_px: float) -> None:
+        """Alarm veya özel seviye dikey sürüklemesi sırasında canlı önizleme çizer."""
+        p = self._plot
+        drag = getattr(self, "_drag_line", None)
+        if not p or not drag:
+            return
+        sw = _swm()
+        c, s = self.canvas, self.s
+        x1, x2, y1, y2 = p["x1"], p["x2"], p["y1"], p["y2"]
+        cy = max(float(y1), min(float(y2), float(y_px)))
+        raw_price = y_to_clamped_price(
+            cy,
+            y1,
+            y2,
+            p.get("raw_lo", p["lo"]),
+            p.get("raw_hi", p["hi"]),
+            log=bool(p.get("log")),
+        )
+        price = sw.round_chart_price(raw_price) if raw_price is not None else None
+        if price is None:
+            return
+        drag["new_price"] = price
+        drag["cur_y"] = cy
+        c.delete("linedrag")
+        cur = p.get("cur") or (self.app.last.get(self.symbol) or {}).get("currency") or "USD"
+        price_txt = fmt_money(price, cur)
+        is_en = sw.i18n.get_language() == "en"
+        if self._drag_mode == "alarm_drag":
+            kind = "above" if drag.get("kind") == "alarm_above" else "below"
+            col = sw.AMBER
+            closes = p.get("src_closes") or p.get("spark") or []
+            hits = alarm_hit_count(closes, price, kind)
+            if is_en:
+                prefix = "Above alarm" if kind == "above" else "Below alarm"
+                hit_word = "hit" if hits == 1 else "hits"
+                pill_txt = (
+                    "%s %s · %d %s" % (prefix, price_txt, hits, hit_word)
+                    if len(closes) >= 2
+                    else "%s %s" % (prefix, price_txt)
+                )
+            else:
+                prefix = "Üst alarm" if kind == "above" else "Alt alarm"
+                pill_txt = (
+                    "%s %s · %d kez" % (prefix, price_txt, hits)
+                    if len(closes) >= 2
+                    else "%s %s" % (prefix, price_txt)
+                )
+        else:
+            col = str(drag.get("color") or sw.ACCENT)
+            raw_lbl = str(drag.get("label") or "").strip()
+            disp_lbl = sw.i18n.tr(raw_lbl) if raw_lbl else ""
+            pill_txt = "%s %s" % (disp_lbl, price_txt) if disp_lbl else price_txt
+        c.create_line(
+            x1,
+            cy,
+            x2,
+            cy,
+            fill=col,
+            width=max(1, s(1.5)),
+            dash=(4, 2),
+            tags=("linedrag",),
+        )
+        bw = max(s(76), int(round(len(pill_txt) * s(5.6))) + s(14))
+        bw = min(int(round(x2 - x1)) - s(4), bw)
+        bh = s(16)
+        mid_x = (x1 + x2) / 2.0
+        by1 = cy - bh - s(4)
+        if by1 < y1 + s(1):
+            by1 = min(y2 - bh - s(1), cy + s(4))
+        sw.round_rect(
+            c,
+            mid_x - bw / 2.0,
+            by1,
+            mid_x + bw / 2.0,
+            by1 + bh,
+            s(5),
+            fill=sw.RAISED,
+            outline=col,
+            tags=("linedrag",),
+        )
+        c.create_text(
+            mid_x,
+            by1 + bh / 2.0,
+            text=pill_txt,
+            fill=col,
+            font=ui_kit.ui_font(7, "bold"),
+            tags=("linedrag",),
+        )
 
     def _draw_measure(self, start_x: float, end_x: float) -> None:
         """Shift+Sürükle ile iki nokta arasındaki fiyat ve yüzde değişimini çizer."""
@@ -987,6 +1114,9 @@ class DetailPanel:
             y = self.win.winfo_pointery() - self._dy
             self.win.geometry("+%d+%d" % (x, y))
             return
+        if self._drag_mode in ("alarm_drag", "level_drag") and getattr(self, "_drag_line", None):
+            self._draw_line_drag_preview(event.y)
+            return
         if self._drag_mode == "measure" and self._measure_sel is not None:
             p = self._plot
             if not p:
@@ -1019,6 +1149,60 @@ class DetailPanel:
             )
 
     def _release(self, event: tk.Event) -> None:
+        if self._drag_mode in ("alarm_drag", "level_drag"):
+            mode = self._drag_mode
+            drag = getattr(self, "_drag_line", None)
+            self._drag_mode = None
+            self._drag_line = None
+            self.canvas.delete("linedrag")
+            if drag is not None:
+                p = self._plot
+                ev_y = getattr(event, "y", None)
+                new_price = drag.get("new_price")
+                if p is not None and isinstance(ev_y, (int, float)):
+                    raw_p = y_to_clamped_price(
+                        ev_y,
+                        p["y1"],
+                        p["y2"],
+                        p.get("raw_lo", p["lo"]),
+                        p.get("raw_hi", p["hi"]),
+                        log=bool(p.get("log")),
+                    )
+                    rounded = _swm().round_chart_price(raw_p) if raw_p is not None else None
+                    if rounded is not None:
+                        new_price = rounded
+                orig_price = _to_float(drag.get("price"))
+                if (
+                    new_price is not None
+                    and new_price > 0
+                    and (orig_price is None or abs(new_price - orig_price) > 1e-9)
+                ):
+                    if mode == "alarm_drag":
+                        kind = "above" if drag.get("kind") == "alarm_above" else "below"
+                        self.app.set_chart_alarm(self.symbol, kind, new_price)
+                    else:
+                        levels_map = dict(self.app.cfg.get("chart_levels") or {})
+                        sym_levels = [dict(x) for x in (levels_map.get(self.symbol) or [])]
+                        lid = drag.get("id")
+                        updated = False
+                        for rec in sym_levels:
+                            if lid and rec.get("id") == lid:
+                                rec["price"] = new_price
+                                updated = True
+                                break
+                        if not updated and orig_price is not None:
+                            for rec in sym_levels:
+                                rp = _to_float(rec.get("price"))
+                                if rp is not None and abs(rp - orig_price) <= 1e-9:
+                                    rec["price"] = new_price
+                                    updated = True
+                                    break
+                        if updated:
+                            levels_map[self.symbol] = sym_levels
+                            self.app.cfg["chart_levels"] = clean_chart_levels(levels_map)
+                            _swm().save_config(self.app.cfg)
+                    self.render()
+            return
         if self._drag_mode == "measure" and self._measure_sel:
             start, end = self._measure_sel
             self._drag_mode = None
@@ -1093,6 +1277,15 @@ class DetailPanel:
             _swm().apply_win10_round_region(self.win, W, H, s(14))
 
     def _on_escape(self, event: tk.Event | None = None) -> str | None:
+        if getattr(self, "_drag_mode", None) in ("alarm_drag", "level_drag"):
+            self._drag_mode = None
+            self._drag_line = None
+            try:
+                self.canvas.delete("linedrag")
+            except tk.TclError:
+                pass
+            self._set_canvas_cursor("")
+            return "break"
         self.close()
         return "break"
 
@@ -1156,6 +1349,12 @@ class DetailPanel:
         if dlg is not None:
             try:
                 dlg.destroy()
+            except tk.TclError:
+                pass
+        lvl_dlg = getattr(self, "_level_dialog", None)
+        if lvl_dlg is not None:
+            try:
+                lvl_dlg.destroy()
             except tk.TclError:
                 pass
         if self.app._detail is self:
@@ -1365,6 +1564,7 @@ class DetailPanel:
         spark, stamps = data["closes"], data["times"]
         vols, ohlc = data["volumes"], data["ohlc"]
         self._plot = None
+        self._hlines = []
         if self.loading == self.tf:
             c.create_text(
                 (pad + x2) / 2.0,
@@ -1615,6 +1815,7 @@ class DetailPanel:
             )
         self._draw_event_markers(data, pad, x2, y1, y2)
         self._draw_position_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
+        self._draw_custom_levels(info, lo_t, hi_t, rng, pad, x2, y1, y2)
         self._draw_alarm_lines(info, lo_t, hi_t, rng, pad, x2, y1, y2)
 
     _draw_oscillators = detail_overlays.draw_oscillators
@@ -1648,6 +1849,10 @@ class DetailPanel:
         self.render()
 
     _open_alarm_dialog = detail_alarm_ui.open_alarm_dialog
+    _open_level_dialog = detail_alarm_ui.open_level_dialog
+    _add_chart_level = detail_alarm_ui.add_chart_level
+    _clear_chart_levels = detail_alarm_ui.clear_chart_levels
+    _draw_custom_levels = detail_overlays.draw_custom_levels
     _draw_alarm_lines = detail_overlays.draw_alarm_lines
     _draw_position_lines = detail_overlays.draw_position_lines
 

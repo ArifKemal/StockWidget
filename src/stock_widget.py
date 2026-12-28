@@ -799,6 +799,7 @@ class StockWidget:
     open_symbol_editor = _dialogs.open_symbol_editor
     open_group_editor = _dialogs.open_group_editor
     open_correlation_matrix = _dialogs.open_correlation_matrix
+    open_catalysts_dialog = _dialogs.open_catalysts_dialog
     save_watchlist_dialog = _dialogs.save_watchlist_dialog
     toggle_command_palette = _dialogs.toggle_command_palette
     open_shortcuts_dialog = _dialogs.open_shortcuts_dialog
@@ -917,6 +918,7 @@ class StockWidget:
         self._alarms_dlg: tk.Toplevel | None = None
         self._alloc_dlg: tk.Toplevel | None = None
         self._corr_dlg: tk.Toplevel | None = None
+        self._catalysts_dlg: tk.Toplevel | None = None
         self._alarm_msg = ""
         self._alarm_until = 0.0
         self._market_tip: tk.Toplevel | None = None

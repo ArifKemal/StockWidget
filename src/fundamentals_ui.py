@@ -6,12 +6,14 @@ edilebilir bir modülde kalır.
 """
 
 from __future__ import annotations
-import ui_kit
 
 import sys
 import threading
 import tkinter as tk
 from typing import Any
+
+import catalysts
+import ui_kit
 
 
 def _swm() -> Any:
@@ -73,6 +75,7 @@ def open_fundamentals_panel(self) -> None:
     ).pack(side="right", anchor="n")
 
     self._fund_rows = {}
+    self._fund_event_rows = {}
 
     # Üst 3 kompakt KPI kartı: Piyasa değeri · F/K · Temettü
     kpi_row = tk.Frame(dlg, bg=_swm().CARD)
@@ -146,6 +149,33 @@ def open_fundamentals_panel(self) -> None:
         value.pack(side="right", padx=(s(18), 0))
         self._fund_rows[key] = value
 
+    # Opsiyonel takvim satırları: yalnızca veri varsa görünür
+    for key, label in (
+        ("earnings_date", "Sonraki bilanço"),
+        ("ex_dividend_date", "Ex-Div tarihi"),
+    ):
+        sep = tk.Frame(body, bg=_swm().DIVIDER, height=1)
+        row_f = tk.Frame(body, bg=_swm().RAISED)
+        tk.Label(
+            row_f,
+            text=label,
+            bg=_swm().RAISED,
+            fg=_swm().MUTED,
+            font=ui_kit.ui_font(8),
+            anchor="w",
+        ).pack(side="left")
+        value = tk.Label(
+            row_f,
+            text="—",
+            bg=_swm().RAISED,
+            fg=_swm().DIM,
+            font=(mono, 8, "bold"),
+            anchor="e",
+        )
+        value.pack(side="right", padx=(s(18), 0))
+        self._fund_rows[key] = value
+        self._fund_event_rows[key] = (sep, row_f)
+
     foot = tk.Label(
         dlg, text="", bg=_swm().CARD, fg=_swm().DIM, font=self.app.f_foot, anchor="w"
     )
@@ -182,8 +212,17 @@ def fill_fundamentals_panel(self, data: Any) -> None:
     rows = getattr(self, "_fund_rows", {})
     if not rows:
         return
+    event_rows = getattr(self, "_fund_event_rows", {})
+    s = self.s
+
+    def _hide_events() -> None:
+        for sep, row_f in event_rows.values():
+            sep.pack_forget()
+            row_f.pack_forget()
+
     try:
         if not isinstance(data, dict):
+            _hide_events()
             for key, label in rows.items():
                 if key != "status":
                     label.config(text="—", fg=_swm().DIM)
@@ -191,6 +230,10 @@ def fill_fundamentals_panel(self, data: Any) -> None:
                 text="Temel veri alınamadı; Yahoo bu sembol/oturum için veri vermedi.",
                 fg=_swm().RED,
             )
+            dlg = getattr(self, "_fund_dialog", None)
+            if dlg is not None and dlg.winfo_exists():
+                dlg.update_idletasks()
+                dlg.geometry("%dx%d" % (max(s(340), dlg.winfo_reqwidth()), dlg.winfo_reqheight()))
             return
         currency = data.get("currency") or ""
         beta = data.get("beta")
@@ -217,8 +260,39 @@ def fill_fundamentals_panel(self, data: Any) -> None:
             elif key == "beta" and beta is not None:
                 fg = _swm().AMBER if beta >= 1.5 else (_swm().GREEN if beta <= 0.8 else _swm().FG)
             rows[key].config(text=text, fg=fg)
+
+        # Takvim olayları: yalnızca mevcut olduğunda göster
+        _hide_events()
+        earnings_iso = catalysts.format_date_iso(data.get("earnings_date"))
+        if earnings_iso and "earnings_date" in event_rows:
+            eps_val = data.get("earnings_eps")
+            e_txt = (
+                "%s · EPS %.2f" % (earnings_iso, float(eps_val))
+                if isinstance(eps_val, (int, float))
+                else earnings_iso
+            )
+            rows["earnings_date"].config(text=e_txt, fg=_swm().AMBER)
+            sep, row_f = event_rows["earnings_date"]
+            sep.pack(fill="x", padx=s(10))
+            row_f.pack(fill="x", padx=s(10), pady=s(6))
+        elif "earnings_date" in rows:
+            rows["earnings_date"].config(text="—", fg=_swm().DIM)
+
+        ex_div_iso = catalysts.format_date_iso(data.get("ex_dividend_date"))
+        if ex_div_iso and "ex_dividend_date" in event_rows:
+            rows["ex_dividend_date"].config(text=ex_div_iso, fg=_swm().FG)
+            sep, row_f = event_rows["ex_dividend_date"]
+            sep.pack(fill="x", padx=s(10))
+            row_f.pack(fill="x", padx=s(10), pady=s(6))
+        elif "ex_dividend_date" in rows:
+            rows["ex_dividend_date"].config(text="—", fg=_swm().DIM)
+
         rows["status"].config(
             text="Kaynak Yahoo Finance · önbellek 6 saat", fg=_swm().DIM
         )
+        dlg = getattr(self, "_fund_dialog", None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.update_idletasks()
+            dlg.geometry("%dx%d" % (max(s(340), dlg.winfo_reqwidth()), dlg.winfo_reqheight()))
     except tk.TclError:
         pass

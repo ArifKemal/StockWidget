@@ -223,6 +223,7 @@ def hide_window(self: Any) -> None:
         "_undo_toast",
         "_whats_new_dlg",
         "_shortcuts_dlg",
+        "_catalysts_dlg",
     ):
         dlg = getattr(self, attr, None)
         if dlg is None:

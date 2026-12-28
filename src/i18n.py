@@ -614,6 +614,39 @@ _DIRECT: dict[str, str] = {
     "K/Z %": "P/L %",
     "kur yok": "no FX",
     "Baz para birimi": "Base currency",
+    "Yaklaşan olaylar": "Upcoming catalysts",
+    "Yaklaşan olaylar…": "Upcoming catalysts…",
+    "Bilanço ve temettü (Ex-Div) takvimi · yalnızca açıldığında sorgulanır.":
+        "Earnings & ex-dividend calendar · fetched only when opened.",
+    "BU HAFTA": "THIS WEEK",
+    "BU AY": "THIS MONTH",
+    "SONRASI": "LATER",
+    "Sonraki bilanço": "Next earnings",
+    "Ex-Div tarihi": "Ex-Div date",
+    "Bilanço": "Earnings",
+    "Temettü (Ex-Div)": "Dividend (Ex-Div)",
+    "Bugün": "Today",
+    "Yarın": "Tomorrow",
+    "Dün": "Yesterday",
+    "Yaklaşan bilanço veya temettü olayı bulunamadı.":
+        "No upcoming earnings or dividend events found.",
+    "Olaylar sorgulanıyor…": "Fetching events…",
+    "Kaynak Yahoo Finance · önbellek 12 saat":
+        "Source Yahoo Finance · 12-hour cache",
+    "Yahoo hız sınırı (429); önbellekteki veriler gösteriliyor.":
+        "Yahoo rate limit (429); showing cached data.",
+    "Fiyat seviyesi / not çiz…": "Draw price level / note…",
+    "Fiyat seviyesi": "Price level",
+    "Seviyeleri temizle": "Clear levels",
+    "Destek": "Support",
+    "Direnç": "Resistance",
+    "Giriş": "Entry",
+    "Not": "Note",
+    "Etiket": "Label",
+    "Renk": "Color",
+    "Sürükle (çizgi)": "Drag (line)",
+    "Alarm veya fiyat seviyesini dikey sürükle":
+        "Drag alarm or price level vertically",
 }
 
 _PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
@@ -760,6 +793,9 @@ _PATTERNS: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = 
      r"History (\1): crossed \2 times"),
     (re.compile(r"^Geçmiş \((.+)\): bu seviye henüz geçilmedi$"),
      r"History (\1): not crossed yet"),
+    (re.compile(r"^(.+) seviyeleri temizlendi$"), r"\1 levels cleared"),
+    (re.compile(r"^Bilanço (\d+)g$"), r"Earnings \1d"),
+    (re.compile(r"^Ex-Div (\d+)g$"), r"Ex-Div \1d"),
 ]
 
 

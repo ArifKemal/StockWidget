@@ -1,4 +1,5 @@
 """Temel veri (fundamentals) yanıtlarını güvenli iç şemaya çevirir (saf, Tk yok)."""
+import datetime
 import math
 from typing import Any
 
@@ -33,6 +34,56 @@ def _first_dict(*values: Any) -> JsonDict:
     return {}
 
 
+def _date_ts(value: Any) -> float | None:
+    """Yahoo tarih alanından (`{raw, fmt}`, epoch veya ISO `YYYY-MM-DD`) UTC epoch üretir."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, dict):
+        raw = value.get("raw")
+        if raw is not None and not isinstance(raw, bool):
+            ts = _date_ts(raw)
+            if ts is not None:
+                return ts
+        fmt = value.get("fmt")
+        if fmt is not None:
+            return _date_ts(fmt)
+        return None
+    if isinstance(value, (int, float)):
+        num = float(value)
+        if not math.isfinite(num) or num <= 0:
+            return None
+        if num > 1e11:
+            num /= 1000.0
+        return num
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+            try:
+                day = datetime.date.fromisoformat(text[:10])
+                dt = datetime.datetime(
+                    day.year, day.month, day.day, tzinfo=datetime.timezone.utc
+                )
+                return dt.timestamp()
+            except ValueError:
+                pass
+        num_val = _num(text)
+        if num_val is not None and num_val > 0:
+            if num_val > 1e11:
+                num_val /= 1000.0
+            return num_val
+    return None
+
+
+def _next_earnings_date(value: Any) -> float | None:
+    """Tek veya aralık biçimindeki `earningsDate` alanından sonraki tarihi çıkarır."""
+    if isinstance(value, (list, tuple)):
+        dates = [ts for ts in (_date_ts(item) for item in value) if ts is not None]
+        return min(dates) if dates else None
+    return _date_ts(value)
+
+
 def parse_fundamentals(payload: Any, symbol: str = "") -> JsonDict | None:
     """Yahoo quote/quoteSummary benzeri payload'dan temel verileri çıkarır.
 
@@ -43,10 +94,19 @@ def parse_fundamentals(payload: Any, symbol: str = "") -> JsonDict | None:
     if not isinstance(payload, dict):
         return None
     row: JsonDict = {}
+    earnings_date: float | None = None
+    earnings_eps: float | None = None
+    ex_dividend_date: float | None = None
+
     result = ((payload.get("quoteResponse") or {}).get("result")
               if isinstance(payload.get("quoteResponse"), dict) else None)
     if isinstance(result, list) and result and isinstance(result[0], dict):
         row = result[0]
+        earnings_date = _next_earnings_date(
+            row.get("earningsTimestampStart") or row.get("earningsTimestamp")
+        )
+        earnings_eps = _num(row.get("earningsAverage"))
+        ex_dividend_date = _date_ts(row.get("exDividendDate"))
     else:
         result = ((payload.get("quoteSummary") or {}).get("result")
                   if isinstance(payload.get("quoteSummary"), dict) else None)
@@ -57,6 +117,16 @@ def parse_fundamentals(payload: Any, symbol: str = "") -> JsonDict | None:
             fin = _first_dict(root.get("financialData"))
             profile = _first_dict(root.get("assetProfile"))
             price = _first_dict(root.get("price"))
+            cal = _first_dict(root.get("calendarEvents"))
+            cal_earnings = _first_dict(cal.get("earnings"))
+            earnings_date = _next_earnings_date(cal_earnings.get("earningsDate"))
+            earnings_eps = _num(
+                cal_earnings.get("earningsAverage")
+                or cal_earnings.get("epsEstimate")
+            )
+            ex_dividend_date = _date_ts(
+                cal.get("exDividendDate") or summary.get("exDividendDate")
+            )
             row = {
                 "trailingPE": summary.get("trailingPE"),
                 "forwardPE": summary.get("forwardPE"),
@@ -91,9 +161,22 @@ def parse_fundamentals(payload: Any, symbol: str = "") -> JsonDict | None:
         "beta": _num(row.get("beta")),
         "sector": _text(row.get("sector")),
         "industry": _text(row.get("industry")),
+        "earnings_date": earnings_date,
+        "earnings_eps": earnings_eps,
+        "ex_dividend_date": ex_dividend_date,
     }
-    meaningful = any(out.get(key) is not None for key in
-                     ("pe", "forward_pe", "market_cap", "dividend_yield", "beta"))
+    meaningful = any(
+        out.get(key) is not None
+        for key in (
+            "pe",
+            "forward_pe",
+            "market_cap",
+            "dividend_yield",
+            "beta",
+            "earnings_date",
+            "ex_dividend_date",
+        )
+    )
     return out if meaningful else None
 
 

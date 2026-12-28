@@ -11,6 +11,7 @@ import sys
 import tkinter as tk
 from typing import Any, cast
 
+from chart_levels import DEFAULT_LEVEL_COLOR, clean_level_color
 from chart_math import sma, zoom_bounds
 from data_parse import _to_float
 from formatting import fmt_money
@@ -472,6 +473,115 @@ def draw_event_markers(
             break
 
 
+def draw_custom_levels(
+    self: Any,
+    info: dict[str, Any],
+    lo: float,
+    hi: float,
+    rng: float,
+    pad: float,
+    x2: float,
+    y1: float,
+    y2: float,
+) -> None:
+    """Sembole ait kalıcı fiyat seviyelerini ve sağ kenar fiyat etiketlerini çiz."""
+    levels = (self.app.cfg.get("chart_levels") or {}).get(self.symbol) or []
+    if not levels:
+        return
+    sw = _swm()
+    t = sw.THEME
+    cur = info.get("currency") or "USD"
+    p = getattr(self, "_plot", None)
+    raw_lo = p.get("raw_lo", lo) if p else lo
+    raw_hi = p.get("raw_hi", hi) if p else hi
+    if raw_hi <= raw_lo:
+        return
+    hlines = getattr(self, "_hlines", None)
+    if hlines is None:
+        hlines = []
+        self._hlines = hlines
+    s = self.s
+    c = self.canvas
+    font_lbl = ui_kit.ui_font(6, "bold", scalable=False)
+    grip_r = max(2, s(2.5))
+    grip_x = pad + s(3)
+    i18n_mod = getattr(sw, "i18n", None)
+    font_meas = getattr(self.app, "font_name", None)
+    for lvl in levels:
+        if not isinstance(lvl, dict):
+            continue
+        value = _to_float(lvl.get("price"))
+        if value is None or value <= 0 or value < raw_lo or value > raw_hi:
+            continue
+        y = self._chart_y(value)
+        if y is None:
+            y = y2 - (value - raw_lo) / ((raw_hi - raw_lo) or 1.0) * (y2 - y1)
+        color = clean_level_color(lvl.get("color"), DEFAULT_LEVEL_COLOR)
+        raw_label = str(lvl.get("label") or "").strip()
+        disp_label = (
+            i18n_mod.tr(raw_label) if raw_label and i18n_mod is not None else raw_label
+        )
+        price_txt = fmt_money(value, cur)
+        pill_txt = "%s · %s" % (disp_label, price_txt) if disp_label else price_txt
+        lid = str(lvl.get("id") or "")
+        tags = ("chart_level", "level_" + lid) if lid else ("chart_level",)
+        c.create_line(pad, y, x2, y, fill=color, dash=(4, 3), tags=tags)
+        c.create_oval(
+            grip_x - grip_r,
+            y - grip_r,
+            grip_x + grip_r,
+            y + grip_r,
+            fill=color,
+            outline=t.card,
+            width=1,
+            tags=tags + ("level_grip",),
+        )
+        if font_meas is not None:
+            try:
+                tw = int(round(font_meas.measure(pill_txt) * 0.85))
+            except Exception:
+                tw = len(pill_txt) * s(5)
+        else:
+            tw = len(pill_txt) * s(5)
+        pw = max(s(34), min(int(round((x2 - pad) * 0.72)), tw + s(10)))
+        ph = s(12)
+        px2 = x2 - s(2)
+        px1 = max(pad + s(10), px2 - pw)
+        py_mid = max(y1 + ph / 2.0 + 1, min(y2 - ph / 2.0 - 1, float(y)))
+        py1 = py_mid - ph / 2.0
+        py2 = py_mid + ph / 2.0
+        pill_bg = ui_kit.blend_color(color, t.card, 0.82)
+        sw.round_rect(
+            c,
+            px1,
+            py1,
+            px2,
+            py2,
+            s(4),
+            fill=pill_bg,
+            outline=color,
+            tags=tags,
+        )
+        c.create_text(
+            (px1 + px2) / 2.0,
+            py_mid,
+            text=pill_txt,
+            fill=t.fg,
+            font=font_lbl,
+            tags=tags,
+        )
+        hlines.append(
+            {
+                "kind": "level",
+                "id": lid,
+                "y": float(y),
+                "price": float(value),
+                "label": raw_label,
+                "color": color,
+            }
+        )
+
+
 def draw_alarm_lines(
     self: Any,
     info: dict[str, Any],
@@ -490,12 +600,18 @@ def draw_alarm_lines(
     p = getattr(self, "_plot", None)
     raw_lo = p.get("raw_lo", lo) if p else lo
     raw_hi = p.get("raw_hi", hi) if p else hi
+    hlines = getattr(self, "_hlines", None)
+    if hlines is None:
+        hlines = []
+        self._hlines = hlines
     has_top_left = bool(
         getattr(self, "sma_var", None) and self.sma_var.get()
     ) or bool(
         getattr(self, "vwap_var", None) and self.vwap_var.get() and self.tf == "1D"
     )
     top_slot = 1 if has_top_left else 0
+    grip_r = max(2, self.s(2.5))
+    grip_x = pad + self.s(3)
     for kind, label in (("above", "üst alarm"), ("below", "alt alarm")):
         value = _to_float(rules.get(kind))
         if value is None or raw_hi <= raw_lo:
@@ -524,14 +640,35 @@ def draw_alarm_lines(
         y = self._chart_y(value)
         if y is None:
             y = y2 - (value - raw_lo) / ((raw_hi - raw_lo) or 1.0) * (y2 - y1)
-        self.canvas.create_line(pad, y, x2, y, fill=t.amber, dash=(2, 3))
+        tags = ("alarmline", "alarm_" + kind)
+        self.canvas.create_line(pad, y, x2, y, fill=t.amber, dash=(2, 3), tags=tags)
+        self.canvas.create_oval(
+            grip_x - grip_r,
+            y - grip_r,
+            grip_x + grip_r,
+            y + grip_r,
+            fill=t.amber,
+            outline=t.card,
+            width=1,
+            tags=tags + ("alarm_grip",),
+        )
         self.canvas.create_text(
-            pad + self.s(2),
+            pad + self.s(9),
             y - self.s(4),
             text=label,
             anchor="w",
             fill=t.amber,
             font=ui_kit.ui_font(6, "bold", scalable=False),
+            tags=tags,
+        )
+        hlines.append(
+            {
+                "kind": "alarm_" + kind,
+                "y": float(y),
+                "price": float(value),
+                "label": label,
+                "color": t.amber,
+            }
         )
 
 

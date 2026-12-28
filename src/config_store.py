@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Any
 
+from chart_levels import clean_chart_levels
 from data_parse import (_dividend_list, _ohlc_list, _split_list,
                         _to_float)
 from theme_engine import LAYOUT_DEFAULTS, clean_custom_themes
@@ -37,6 +38,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "realized": [],
     "hide_portfolio_amount": False,
     "alarms": {},
+    "chart_levels": {},
     "quiet_enabled": False,
     "quiet_start": 23,
     "quiet_end": 8,
@@ -534,6 +536,10 @@ def redact_config(cfg: JsonDict | None) -> JsonDict:
     safe["symbols_count"] = len(cfg.get("symbols") or [])
     safe["positions_count"] = len(cfg.get("positions") or {})
     safe["alarms_count"] = len(cfg.get("alarms") or {})
+    safe["chart_levels_count"] = sum(
+        len(v) for v in (cfg.get("chart_levels") or {}).values()
+        if isinstance(v, list)
+    )
     safe["groups_count"] = len(set(
         (cfg.get("symbol_groups") or {}).values()))
     return safe
@@ -561,6 +567,7 @@ def normalize_config(raw: JsonDict | None, valid_themes: Any) -> JsonDict:
     cfg["dividends"] = clean_cashflow_entries(cfg.get("dividends"), False)
     cfg["realized"] = clean_cashflow_entries(cfg.get("realized"), True)
     cfg["alarms"] = clean_alarms(cfg.get("alarms"))
+    cfg["chart_levels"] = clean_chart_levels(cfg.get("chart_levels"))
     groups = clean_symbol_groups(cfg.get("symbol_groups"))
     cfg["symbol_groups"] = {s: g for s, g in groups.items()
                             if s in cfg["symbols"]}

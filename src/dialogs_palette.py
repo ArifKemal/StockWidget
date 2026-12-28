@@ -106,6 +106,11 @@ def toggle_command_palette(self) -> tk.Toplevel | None:
         ("Nakit ve hareketler", "nakit temettü realize cashflow", self.open_portfolio_cashflow_editor),
         ("Portföy gizliliği", "gizlilik privacy maskele", self.toggle_portfolio_privacy),
         ("Korelasyon matrisi", "korelasyon matris", self.open_correlation_matrix),
+        (
+            "Yaklaşan olaylar",
+            "yaklaşan olaylar bilanço temettü ex-div takvim catalysts earnings dividend",
+            self.open_catalysts_dialog,
+        ),
         ("Alarmlar", "alarm düzenle", self.open_alarm_editor),
         ("Yenile", "yenile tazele refresh", self.refresh_now),
         ("Mini heatmap", "heatmap ısı haritası", self.toggle_heatmap),
@@ -285,6 +290,7 @@ _SHORTCUT_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         "DETAY VE GRAFİK",
         (
             ("Shift+Sürükle", "Grafikte iki nokta arası getiri ölç"),
+            ("Sürükle (çizgi)", "Alarm veya fiyat seviyesini dikey sürükle"),
             ("Grafiğe tıkla", "Fiyat üzerinde hızlı alarm kur"),
             ("Üzerinde gez", "Crosshair ile OHLC ve tarih oku"),
         ),

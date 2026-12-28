@@ -111,6 +111,9 @@ def _build_menu(self) -> None:
     self.portfolio_menu.add_command(
         label="Korelasyon matrisi…", command=self.open_correlation_matrix
     )
+    self.portfolio_menu.add_command(
+        label="Yaklaşan olaylar…", command=self.open_catalysts_dialog
+    )
     self.portfolio_menu.add_separator()
     self.privacy_var = tk.BooleanVar(value=bool(self.cfg.get("hide_portfolio_amount")))
     self.portfolio_menu.add_checkbutton(

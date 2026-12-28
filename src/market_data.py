@@ -160,7 +160,7 @@ SERIES_CACHE_MAX = 32
 _SERIES_DISK_LOADED = False
 
 FUNDAMENTALS_URL = "https://query1.finance.yahoo.com/v10/finance/quoteSummary/{s}"
-FUNDAMENTALS_MODULES = "price,summaryDetail,defaultKeyStatistics,assetProfile,financialData"
+FUNDAMENTALS_MODULES = "price,summaryDetail,defaultKeyStatistics,assetProfile,financialData,calendarEvents"
 FUNDAMENTALS_TTL = 6 * 60 * 60
 FUNDAMENTALS_FAIL_TTL = 10 * 60
 _FUNDAMENTALS_CACHE: dict[str, tuple[float, JsonDict]] = {}
