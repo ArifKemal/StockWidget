@@ -1,4 +1,0 @@
-requests==2.34.2
-pystray==0.19.5
-pillow==13.0.0
-tzdata==2026.2

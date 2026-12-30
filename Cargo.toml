@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/win32",
+    "crates/app",
+]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+authors = ["Arif Kemal"]
+license = "MIT"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

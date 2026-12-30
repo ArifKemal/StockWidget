@@ -2,12 +2,13 @@
 
 # StockWidget
 
-**Always-on-top Windows desktop stock & portfolio widget.**  
-No API key, no account, no subscription. Turkish & English UI.
+**Native Rust, GPU-accelerated always-on-top Windows desktop stock & portfolio widget.**  
+No API key, no account, no subscription, no WebView/Electron. Turkish & English UI.
 
 [![CI](https://github.com/ArifKemal/StockWidget/actions/workflows/ci.yml/badge.svg)](https://github.com/ArifKemal/StockWidget/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ArifKemal/StockWidget)](https://github.com/ArifKemal/StockWidget/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/ArifKemal/StockWidget)](LICENSE)
+![Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20Direct3D%2011-DE3F24)
 ![Windows 10/11 64-bit](https://img.shields.io/badge/platform-Windows%2010%2F11%2064--bit-0078D6)
 
 [Download Latest `.exe`](https://github.com/ArifKemal/StockWidget/releases/latest) · [Install with Scoop](#install) · [🇹🇷 Türkçe Dokümantasyon](docs/README.tr.md)
@@ -129,20 +130,29 @@ Right-click the card, any row, or the detail chart for all menus, alarms, overla
 </details>
 
 <details>
-<summary><strong>Run from source &amp; development</strong></summary>
+<summary><strong>Build from source &amp; development (Rust)</strong></summary>
+
+Requires Windows 10/11 (x64), Rust MSVC toolchain, and CMake.
 
 ```powershell
-python -m pip install -r requirements-dev.txt
-python src/stock_widget.py
+# Run in release mode
+cargo run --release -p stock-widget
+
+# Run all workspace tests & Clippy checks
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Build Windows installer (Inno Setup 6)
+cargo build --release -p stock-widget
+ISCC.exe packaging\installer.iss
 ```
 
-Run checks from the repository root:
-```powershell
-python -m ruff check .
-python -m mypy
-python -m unittest discover -s tests -t .
-python tools/ui_matrix.py
-```
+Workspace architecture:
+- `crates/core` — Market data (Yahoo Finance / Nasdaq / FX / RSS), SEC EDGAR X-Ray, portfolio & alarm engine, chart math, theme derivation & wallpaper extraction, i18n
+- `crates/win32` — Native Windows integration via [`windows-rs`](https://github.com/microsoft/windows-rs) (DirectComposition/DWM transparency, always-on-top, multi-monitor work area, `Shell_NotifyIconW` tray, `RegisterHotKey`, autostart, single-instance mutex)
+- `crates/app` — GPU-accelerated Direct3D 11 UI & interactive canvas charts powered by [`gpui`](https://github.com/zed-industries/gpui)
+
+> Legacy Python v1.x source is archived on the [`archive/python-v1`](https://github.com/ArifKemal/StockWidget/tree/archive/python-v1) branch.
 
 </details>
 

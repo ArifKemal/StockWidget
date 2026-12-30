@@ -10,33 +10,24 @@ permissions:
   attestations: write
 
 env:
-  PYTHONUTF8: "1"
+  CARGO_TERM_COLOR: always
 
 jobs:
   release:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v6
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.12"
-          cache: pip
+          components: clippy
 
-      - name: Bağımlılıklar
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt ruff==0.13.3 "mypy>=1.10,<2" nuitka zstandard ordered-set cyclonedx-bom==9.0.0
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
 
-      - name: Nuitka önbelleği
-        uses: actions/cache@v4
-        with:
-          path: ~\AppData\Local\Nuitka\Nuitka\Cache
-          key: nuitka-${{ runner.os }}-py312-${{ hashFiles('requirements.txt', 'tools/build_nuitka.py') }}
-          restore-keys: |
-            nuitka-${{ runner.os }}-py312-
-
-      - name: Etiketten sürümü uygula
+      - name: Extract version from tag
         shell: bash
         run: |
           v="${GITHUB_REF_NAME#v}"
@@ -45,56 +36,29 @@ jobs:
             exit 1
           fi
           echo "APP_VERSION=$v" >> "$GITHUB_ENV"
-          python tools/bump_version.py "$v"
 
-      - name: Lint, tip kontrolü ve testler
+      - name: Run tests & clippy
         run: |
-          python -m ruff check .
-          python -m mypy
-          python -m py_compile src/stock_widget.py
-          python -m unittest discover -s tests -t .
+          cargo test --workspace
+          cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Nuitka derleme (onefile + onedir)
-        run: python tools/build_nuitka.py --version "${{ env.APP_VERSION }}"
+      - name: Build release binary
+        run: cargo build --release -p stock-widget
 
-      - name: Tek dosya exe'yi adlandır ve doğrula
+      - name: Package single-file exe & portable ZIP
         shell: pwsh
         run: |
-          Copy-Item dist-onefile\StockWidget.exe "StockWidget-$env:APP_VERSION.exe" -Force
-          $fullExe = (Resolve-Path "StockWidget-$env:APP_VERSION.exe").Path
-          # Penceresiz exe'nin stdout'u PowerShell `&` ile gelmez; cmd /c kullan.
-          $v = (cmd /c "`"$fullExe`" --version 2>&1").Trim()
-          if ($v -ne "StockWidget $env:APP_VERSION") { throw "Sürüm uyuşmuyor: $v" }
-          $p = (cmd /c "`"$fullExe`" --print-exe-path 2>&1").Trim()
-          Write-Host "onefile --print-exe-path -> $p"
-          if ($p.ToLower() -ne $fullExe.ToLower()) {
-            throw "Nuitka onefile gerçek yolu uyuşmuyor: $p != $fullExe"
-          }
+          Copy-Item target\release\stock-widget.exe "StockWidget-$env:APP_VERSION.exe" -Force
+          New-Item -ItemType Directory -Force portable-stage | Out-Null
+          Copy-Item target\release\stock-widget.exe portable-stage\StockWidget.exe -Force
+          Copy-Item README.md, LICENSE -Destination portable-stage -Force
+          if (Test-Path docs) { Copy-Item docs -Destination portable-stage -Recurse -Force }
+          Compress-Archive -Path portable-stage\* -DestinationPath "StockWidget-$env:APP_VERSION-portable.zip" -Force
 
-      - name: Portatif ZIP
-        shell: pwsh
-        run: |
-          Copy-Item README.md, LICENSE -Destination dist\StockWidget -Force
-          Copy-Item docs -Destination dist\StockWidget -Recurse -Force
-          Compress-Archive -Path dist\StockWidget\* `
-            -DestinationPath "StockWidget-$env:APP_VERSION-portable.zip"
-
-      - name: GUI duman testi
-        shell: pwsh
-        run: |
-          # Uygulama SW_SMOKE ile 12 sn sonra kendini kapatır.
-          $env:SW_DATA_DIR = Join-Path $env:RUNNER_TEMP "sw-smoke"
-          $env:SW_SMOKE = "1"
-          New-Item -ItemType Directory -Force $env:SW_DATA_DIR | Out-Null
-          $exe = (Resolve-Path "dist\StockWidget\StockWidget.exe").Path
-          $p = Start-Process -FilePath $exe -PassThru
-          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "GUI smoke zaman aşımı" }
-          if ($p.ExitCode -ne 0) { throw "GUI smoke hata kodu: $($p.ExitCode)" }
-
-      - name: Inno Setup kur
+      - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
-      - name: Kurulum paketi
+      - name: Build Inno Setup installer
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -103,7 +67,7 @@ jobs:
           & $iscc "/DMyAppVersion=$env:APP_VERSION" packaging\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup derlemesi başarısız" }
 
-      - name: SHA256 özetleri
+      - name: Generate SHA256SUMS.txt
         shell: pwsh
         run: |
           $files = @(
@@ -117,38 +81,22 @@ jobs:
           }
           $lines | Set-Content -Encoding ascii SHA256SUMS.txt
 
-      - name: CycloneDX SBOM
-        run: python -m cyclonedx_py requirements requirements.txt --output-format JSON --output-file sbom.json
-
-      - name: Winget ve Scoop manifestleri
-        shell: pwsh
-        run: |
-          $v = $env:APP_VERSION
-          $base = "https://github.com/ArifKemal/StockWidget/releases/download/v$v"
-          $setupHash = (Get-FileHash "Output\StockWidget-$v-setup.exe" -Algorithm SHA256).Hash
-          $portableHash = (Get-FileHash "StockWidget-$v-portable.zip" -Algorithm SHA256).Hash
-          python tools/render_manifests.py --version $v `
-            --setup-url "$base/StockWidget-$v-setup.exe" --setup-sha256 $setupHash `
-            --portable-url "$base/StockWidget-$v-portable.zip" --portable-sha256 $portableHash `
-            --output-dir packaging-out
-          if ($LASTEXITCODE -ne 0) { throw "Manifest üretimi başarısız" }
-
-      - name: Yapı kanıtı — tek dosya exe
+      - name: Build provenance — single-file exe
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: StockWidget-${{ env.APP_VERSION }}.exe
 
-      - name: Yapı kanıtı — portatif ZIP
+      - name: Build provenance — portable ZIP
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: StockWidget-${{ env.APP_VERSION }}-portable.zip
 
-      - name: Yapı kanıtı — kurulum paketi
+      - name: Build provenance — installer
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: Output/StockWidget-${{ env.APP_VERSION }}-setup.exe
 
-      - name: GitHub Release
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           name: StockWidget ${{ env.APP_VERSION }}
@@ -158,27 +106,3 @@ jobs:
             StockWidget-${{ env.APP_VERSION }}-portable.zip
             Output/StockWidget-${{ env.APP_VERSION }}-setup.exe
             SHA256SUMS.txt
-            sbom.json
-            packaging-out/winget/ArifKemal.StockWidget.yaml
-            packaging-out/scoop/stockwidget.json
-
-      - name: Scoop bucket güncelleme
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force bucket | Out-Null
-          Copy-Item packaging-out/scoop/stockwidget.json bucket/stockwidget.json -Force
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add bucket/stockwidget.json
-          if ($LASTEXITCODE -ne 0) { throw "git add başarısız" }
-          git diff --cached --quiet
-          $diffCode = $LASTEXITCODE
-          if ($diffCode -gt 1) { throw "git diff hatası" }
-          if ($diffCode -eq 0) {
-            Write-Host "Bucket zaten güncel"
-          } else {
-            git commit -m "scoop: bucket manifest v$env:APP_VERSION [skip ci]"
-            if ($LASTEXITCODE -ne 0) { throw "git commit başarısız" }
-            git push origin HEAD:main
-            if ($LASTEXITCODE -ne 0) { throw "Bucket push başarısız" }
-          }
