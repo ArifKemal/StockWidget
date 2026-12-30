@@ -2,12 +2,13 @@
 
 # StockWidget
 
-**Windows masaüstünde her zaman üstte kalan hafif hisse & portföy takip widget'ı.**  
-API anahtarı, hesap veya abonelik gerekmez. Türkçe & English arayüz.
+**Native Rust ve GPU hızlandırmalı, Windows masaüstünde her zaman üstte kalan hisse & portföy takip widget'ı.**  
+API anahtarı, hesap, abonelik veya WebView/Electron gerekmez. Türkçe & English arayüz.
 
 [![CI](https://github.com/ArifKemal/StockWidget/actions/workflows/ci.yml/badge.svg)](https://github.com/ArifKemal/StockWidget/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ArifKemal/StockWidget)](https://github.com/ArifKemal/StockWidget/releases/latest)
 [![Lisans: MIT](https://img.shields.io/github/license/ArifKemal/StockWidget)](../LICENSE)
+![Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20Direct3D%2011-DE3F24)
 ![Windows 10/11 64-bit](https://img.shields.io/badge/platform-Windows%2010%2F11%2064--bit-0078D6)
 
 [Son Sürümü İndir (`.exe`)](https://github.com/ArifKemal/StockWidget/releases/latest) · [Scoop ile Kur](#indir--kur) · [🇬🇧 English README](../README.md)
@@ -18,6 +19,7 @@ API anahtarı, hesap veya abonelik gerekmez. Türkçe & English arayüz.
 
 ---
 
+<a id="indir--kur"></a>
 ## İndir / Kur
 
 ### Doğrudan İndirme (Önerilen)
@@ -25,8 +27,8 @@ API anahtarı, hesap veya abonelik gerekmez. Türkçe & English arayüz.
 
 | Dosya | Ne zaman |
 |---|---|
-| **`StockWidget-<sürüm>.exe`** | **Önerilen.** Tek dosya, kurulumsuz, hemen çalışır. |
-| `StockWidget-<sürüm>-setup.exe` | Başlat kısayolu, otomatik başlatma ve kaldırma kaydı istersen. |
+| **`StockWidget-<sürüm>.exe`** | **Önerilen.** Tek native dosya, kurulumsuz, hemen çalışır. |
+| `StockWidget-<sürüm>-setup.exe` | Başlat kısayolu, otomatik başlatma ve Windows kaldırma kaydı istersen. |
 | `StockWidget-<sürüm>-portable.zip` | Tek dosya antivirüs tarafından engellenirse (klasörlü yedek). |
 
 ### Paket Yöneticileri
@@ -41,8 +43,8 @@ scoop install stockwidget
 <details>
 <summary>SmartScreen uyarısı ve taşınabilir veri klasörü (<code>SW_DATA_DIR</code>)</summary>
 
-- **SmartScreen:** Dosyalar kod imzalı değil. *"Windows korumalı bilgisayarınızı korudu"* uyarısında **Ek bilgi → Yine de çalıştır** deyin (kendiniz derlerseniz uyarı çıkmaz; ayrıntı: [imzalama.md](imzalama.md)).
-- **Ayar konumu:** Varsayılan olarak `%APPDATA%\StockWidget` altında tutulur. Exe'nin yanında saklamak için:
+- **SmartScreen:** Dosyalar şu an kod imzalı değil. *"Windows korumalı bilgisayarınızı korudu"* uyarısında **Ek bilgi → Yine de çalıştır** deyin (kendiniz derlerseniz uyarı çıkmaz; ayrıntı: [imzalama.md](imzalama.md)).
+- **Ayar konumu:** Varsayılan olarak `%APPDATA%\StockWidget` altında tutulur (mevcut `v1.x` `config.json` dosyalarıyla %100 uyumlu). Exe'nin yanında saklamak için:
   ```powershell
   $env:SW_DATA_DIR = "$PWD\veri"
   .\StockWidget-<sürüm>.exe
@@ -54,13 +56,13 @@ scoop install stockwidget
 
 ## Öne Çıkan Özellikler
 
-- **Kompakt kart:** Canlı fiyat değişiminde yumuşak yeşil/kırmızı tick parlaması, hacim barlı mini grafikler, `PÖ`/`PS` rozetleri, otomatik gizlenen üst **İzleme Listesi & Grup hızlı sekme şeridi** (`Ctrl+1..9` & `Ctrl+K`), sürükle-bırak sıralama, silmede hover'da duraklayan 5 sn **Geri Al** şeridi ve önbellekten anında açılış.
-- **Zengin detay paneli:** `1G / 1H / 1A / 1Y` 4x anti-aliased çizgi ve mum grafikleri, sürükleyerek yakınlaştırma, **`Shift+Sürükle` aralık ölçümü** (`+$ / % / süre`), **sürüklenebilir grafik alarm çizgileri & kalıcı yatay fiyat seviyeleri/notları** (`Destek / Direnç / Giriş`), log ölçek, `SMA 20`, gün içi `VWAP`, ABD `PÖ`/`PS` bantları, opsiyonel `RSI` & `MACD` panelleri, endeks karşılaştırması, temel veriler ve daraltılabilir haber rayı.
-- **Portföy & dağılım:** Maliyet, hedef fiyat, not, nakit ve temettü/realize K/Z defteri, **birleşik çoklu döviz FX portföy toplamları** (`Ayrı / USD / TRY / EUR`), CSV içe/dışa aktarma, **Çubuk / Pasta / tıklanabilir Finviz tarzı Treemap** (`Günlük % / K/Z %` geçişli) dağılım görünümleri, korelasyon matrisi, tutar gizleme ve doğrulanmış JSON yedekleme/geri yükleme.
-- **Akıllı alarmlar & yaklaşan olaylar:** Fiyat (grafikte canlı sürükleme dahil), günlük değişim, K/Z, `HACIM×`, `RSI` ve `SMA 20` kesişimi alarmları; **geçmiş tetikleme sayısı önizlemesi**, sessiz saat, erteleme, opsiyonel ses ve tepsi bildirimi — ayrıca isteğe bağlı **Yaklaşan Olaylar** takvimi (`Bilanço` & `Temettü / Ex-Div`, 12 sa önbellekli).
-- **SEC EDGAR 5 Saniyelik Röntgen (ABD hisseleri):** API anahtarsız, isteğe bağlı resmi SEC EDGAR analizi (24 sa önbellekli) — nakit/borç, aylık yakım & runway, 1Y seyreltme, 4 çeyrek trendi, 180g `S-3`/`424B*` & 90g `8-K`/`Form 4` sinyalleri, tıklanabilir `sec.gov` linkleri ve Markdown özet kopyalama.
-- **Tema & Düzen Stüdyosu:** Canlı önizlemeli özel tema editörü: **duvar kağıdından / görselden palet çıkarma**, 6 ana renkten 20 token otomatik türetimi (+ 20 token gelişmiş panel), WCAG 2.1 kontrast rozeti, 20'ye kadar kayıtlı özel tema ve JSON kopyala/yapıştır paylaşımı; tam kart düzeni (`Klasik / Minimal / Trader`, satır öğeleri, `240–380 px` genişlik, köşe yuvarlaklığı, rozetler, sistem fontları).
-- **Hızlı & klavye odaklı:** 9 yerleşik tema (**Gece**, **Slate**, **Grafit**, **Açık**, **Kontrast**, **Neon**, **Siber**, **Synth**, **Blade**) + 20'ye kadar özel tema, `Ctrl+K` komut paleti, aranabilir `? / F1` kısayol rehberi, kayan ticker, mini heatmap, makro şerit, çoklu monitör kenar yapışma, tek seferlik *Neler yeni?* kartı ve SHA-256 doğrulamalı tek tıkla güncelleme.
+- **Native Rust & Direct3D 11 (`v2.0.0`):** DWM/DirectComposition saydamlığı, sıfır WebView/Electron yükü, tek örnek (single-instance) kilidi, yerleşik Win32 sistem tepsisi, genel göster/gizle kısayolu (`Ctrl+Alt+S`) ve önbellekten anında açılış.
+- **Kompakt kart:** Canlı fiyatlar, GPU çizimli hacim barlı mini grafikler, `PÖ`/`PS` rozetleri, izleme listesi ve grup filtreleme, makro şerit, satır sıralama, silmede 5 sn **Geri Al** şeridi ve sağ tık menüleri.
+- **Zengin detay paneli:** `1G / 1H / 1A / 1Y` GPU çizimli çizgi ve mum grafikleri, **`Shift+Sürükle` aralık ölçümü** (`+$ / % / süre`), gün içi `VWAP`, opsiyonel `RSI` & `MACD` alt panelleri, temel veriler ve yan yana RSS haber rayı (Google News + Yahoo Finance).
+- **Portföy & dağılım:** Maliyet, hedef fiyat, not, **birleşik çoklu döviz FX portföy toplamları** (`Ayrı / USD / TRY / EUR`), CSV dışa aktarma, **Çubuk / Pasta / Finviz tarzı Treemap** dağılım görünümleri, 30 günlük korelasyon matrisi, gizlilik maskesi (`Ctrl+H`) ve JSON yedek dışa aktarma.
+- **Akıllı alarmlar & yaklaşan olaylar:** Fiyat, günlük değişim, K/Z, `HACIM×`, `RSI` ve `SMA 20` kesişimi alarmları ve alarm geçmişi — ayrıca isteğe bağlı **Yaklaşan Olaylar** takvimi (`Bilanço` & `Temettü / Ex-Div`, 12 sa önbellekli).
+- **SEC EDGAR 5 Saniyelik Röntgen (ABD hisseleri):** API anahtarsız, isteğe bağlı resmi SEC EDGAR analizi (24 sa önbellekli) — nakit/borç, aylık yakım & runway, 1Y seyreltme, 4 çeyrek trendi, 180g `S-3`/`424B*` & 90g `8-K`/`Form 4` insider sinyalleri ve tıklanabilir `sec.gov` linkleri.
+- **Tema & Düzen Stüdyosu:** 9 yerleşik tema (**Gece**, **Slate**, **Grafit**, **Açık**, **Kontrast**, **Neon**, **Siber**, **Synth**, **Blade**) + özel **Windows duvar kağıdından palet çıkarma** (6 ana renkten 20 token otomatik türetimi, WCAG 2.1 kontrast rozeti) ve kart düzeni ayarları (`240–380 px` genişlik, yoğunluk, opaklık, rozet stili, satır öğeleri).
 - **Çoklu piyasa & kibar veri kullanımı:** ABD (erken kapanış + seans dışı), BIST (tatiller + `₺`) ve 7/24 kripto profilleri — döngüde sembol başına tek Yahoo isteği, anahtarsız Nasdaq yedeği (`NQ` rozeti), üstel geri çekilme ve `429 Retry-After` uyumu (5 sembol ≈ günde ~300 istek).
 
 ---
@@ -97,16 +99,16 @@ scoop install stockwidget
 | Kısayol | İşlem |
 |---|---|
 | `Ctrl+Alt+S` | Widget'ı her yerden göster / gizle |
-| `Ctrl+K` | Komut paleti (bulanık eylem, liste/grup, yaklaşan olaylar, tema ve sembol araması) |
-| `Ctrl+1..9` | Hızlı sekme şeridinde izleme listesi / grup değiştir |
-| `?` / `F1` | Gruplanmış ve aranabilir klavye kısayolları rehberi |
+| `Ctrl+K` | Komut paletini aç / kapat (bulanık eylem, modal, tema ve sembol araması) |
+| `Ctrl+F` | Anında sembol / şirket filtresini aç / kapat |
+| `F5` / `Ctrl+R` | Fiyatları hemen yenile |
+| `Ctrl+H` | Gizlilik modunu aç / kapat (portföy tutarlarını maskele) |
+| `F1` | Klavye kısayolları rehberini aç |
+| `↑` / `↓` & `Enter` | Takip listesi satırlarında gezin ve detay panelini aç |
 | `Shift+Sürükle` | Detay grafiğinde iki nokta arası fiyat, `%` ve süre ölçümü |
-| `Ctrl+F` | Anında sembol / şirket filtresi |
-| `Ctrl+H` / `Ctrl+T` | Mini heatmap şeridi / kayan ticker modu |
-| `F5` | Fiyatları hemen yenile |
-| `Esc` | Aramayı, detay panelini veya etkin pencereyi kapat |
+| `Esc` | Kademeli kapat (menü → modal → arama → detay → seçim) |
 
-Sembol, portföy, alarm, grafik katmanı, sıralama ve tüm ayarlar için kartta, satırda veya grafikte sağ tıklaman yeterli.
+Sembol, portföy, alarm, tema ve tüm ayarlar için kartta, satırda veya detay panelinde sağ tıklaman yeterli.
 
 ---
 
@@ -116,33 +118,42 @@ Sembol, portföy, alarm, grafik katmanı, sıralama ve tüm ayarlar için kartta
 ### Veri Kaynağı
 - **Birincil:** `query1.finance.yahoo.com/v8/finance/chart` — fiyat, gün istatistikleri, 1G grafiği ve temettü/bölünme işaretleri (`events=div,splits`) sembol başına **tek istekte** gelir.
 - **Seans dışı:** `includePrePost=true` ve açık `period1`/`period2` penceresiyle ek istek olmadan hesaplanır.
-- **1H / 1A / 1Y, temel veriler & SEC Röntgen:** Yalnızca açıldığında istenir ve önbelleklenir (`1H`: 15 dk, `1A/1Y`: 60 dk, temel veriler: 6 sa, haberler: 30 dk, SEC EDGAR `data.sec.gov` / `www.sec.gov`: 24 sa).
+- **1H / 1A / 1Y, temel veriler, haberler & SEC Röntgen:** Yalnızca açıldığında istenir ve önbelleklenir (`1H`: 15 dk, `1A/1Y`: 60 dk, temel veriler: 6 sa, Google News & Yahoo Finance RSS haberleri: 30 dk, yaklaşan olaylar: 12 sa, SEC EDGAR `data.sec.gov` / `www.sec.gov`: 24 sa).
 - **Otomatik yedek:** Yahoo hatasında (`429` hariç) 1–5 harfli ABD sembollerinde Nasdaq'ın anahtarsız `/info` + `/chart` uçları denenir (`NQ` rozeti; altbilgi gerçek zamanlı/gecikmeli durumunu gösterir).
-- **Yenileme profilleri:** Otomatik (günde ~480 istek bütçesi), Sakin (30 dk), Normal (15 dk), Aktif (5 dk); günlük kullanım sayaçları **Ayarlar → Veri** altında görünür.
+- **Yenileme profilleri:** Otomatik (günde ~480 istek bütçesi), Sakin (30 dk), Normal (15 dk), Aktif (5 dk).
 
 ### Portföy CSV Biçimi
 - İlk beş sütun: `Sembol;Adet;Ortalama;Hedef;Not` (dışa aktarımla aynı).
-- Hesaplanan sütunlar ve `TOPLAM` bölümü yok sayılır; içe aktarma birleştirme modunda çalışır ve mevcut pozisyon güncellemelerinde onay ister.
+- Hesaplanan sütunlar ve `TOPLAM` bölümü yok sayılır; içe aktarma mevcut pozisyonlarla güvenli biçimde birleşir.
 
 > **Uyarı:** Yahoo ve Nasdaq verisi gecikmeli olabilir; seans dışı fiyatlar düşük likidite nedeniyle normal seanstan sapabilir. Yatırım tavsiyesi değildir.
 
 </details>
 
 <details>
-<summary><strong>Kaynaktan çalıştırma ve geliştirme</strong></summary>
+<summary><strong>Kaynaktan derleme ve mimari (Rust)</strong></summary>
+
+Windows 10/11 (64-bit) ve Rust MSVC araç zinciri gerekir.
 
 ```powershell
-python -m pip install -r requirements-dev.txt
-python src/stock_widget.py
+# Release modunda çalıştır
+cargo run --release -p stock-widget
+
+# Tüm workspace testleri ve Clippy denetimleri
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Windows kurulum paketini derle (Inno Setup 6)
+cargo build --release -p stock-widget
+ISCC.exe packaging\installer.iss
 ```
 
-Kök dizinden doğrulama komutları:
-```powershell
-python -m ruff check .
-python -m mypy
-python -m unittest discover -s tests -t .
-python tools/ui_matrix.py
-```
+Workspace mimarisi:
+- `crates/core` — Piyasa verileri (Yahoo Finance / Nasdaq / FX / RSS), SEC EDGAR Röntgen, yaklaşan olaylar, portföy & alarm motoru, grafik matematiği, tema türetimi & duvar kağıdından palet çıkarma, TR/EN yerelleştirme
+- `crates/win32` — [`microsoft/windows-rs`](https://github.com/microsoft/windows-rs) ile native Windows entegrasyonu (DirectComposition/DWM saydamlığı, her zaman üstte, çoklu monitör çalışma alanı, `Shell_NotifyIconW` sistem tepsisi, `RegisterHotKey`, otomatik başlatma, tek örnek kilidi)
+- `crates/app` — [`zed-industries/gpui`](https://github.com/zed-industries/gpui) ve [`longbridge/gpui-kit`](https://github.com/longbridge/gpui-kit) ile GPU hızlandırmalı Direct3D 11 arayüz ve etkileşimli canvas grafikleri
+
+> Eski Python v1.x kaynak kodu [`archive/python-v1`](https://github.com/ArifKemal/StockWidget/tree/archive/python-v1) dalında arşivlenmiştir.
 
 </details>
 
@@ -150,11 +161,11 @@ python tools/ui_matrix.py
 
 ## Gizlilik
 
-StockWidget telemetri, analitik, çökme raporu veya kişisel veri **toplamaz** ve kullanıcı verilerini hiçbir harici sunucuya **göndermez**. Tüm izleme listeleri, portföy pozisyonları, alarmlar, notlar ve tercihler yalnızca yerel `%APPDATA%\StockWidget\` klasöründe saklanır. Ağ istekleri yalnızca halka açık piyasa fiyatları, grafikler, haberler ve temel veriler (Yahoo Finance / Nasdaq), isteğe bağlı SEC Röntgen açıldığında resmi SEC bildirimleri (`data.sec.gov` / `www.sec.gov`) ile yeni GitHub sürümlerini denetlemek (`api.github.com`) için yapılır.
+StockWidget telemetri, analitik, çökme raporu veya kişisel veri **toplamaz** ve kullanıcı verilerini hiçbir harici sunucuya **göndermez**. Tüm izleme listeleri, portföy pozisyonları, alarmlar, notlar ve tercihler yalnızca yerel `%APPDATA%\StockWidget\` klasöründe saklanır. Ağ istekleri yalnızca halka açık piyasa fiyatları, grafikler, temel veriler ve RSS haberleri (Yahoo Finance, Nasdaq, Google News) ile isteğe bağlı SEC Röntgen açıldığında resmi SEC bildirimleri (`data.sec.gov` / `www.sec.gov`) için yapılır.
 
 ## Kod İmzalama
 
-Sürüm çıktıları [GitHub Actions](../.github/workflows/release.yml) üzerinde tekrarlanabilir şekilde, SLSA yapı kanıtı ve CycloneDX SBOM ile üretilir. Ücretsiz açık kaynak Windows kod imzalama için [SignPath Foundation](https://signpath.org/) başvurusu yapılmıştır; onay sonrasında resmi `v*` sürümleri SignPath Foundation sertifikasıyla imzalanacaktır (ayrıntılar: [docs/imzalama.md](imzalama.md)).
+Sürüm çıktıları [GitHub Actions](../.github/workflows/release.yml) üzerinde tekrarlanabilir şekilde, `SHA256SUMS.txt` doğrulama özetleri ve [SLSA yapı kanıtı](https://github.com/ArifKemal/StockWidget/attestations) ile üretilir. Ücretsiz açık kaynak Windows kod imzalama için [SignPath Foundation](https://signpath.org/) başvurusu yapılmıştır; onay sonrasında resmi `v*` sürümleri SignPath Foundation sertifikasıyla imzalanacaktır (ayrıntılar: [imzalama.md](imzalama.md)).
 
 ---
 
