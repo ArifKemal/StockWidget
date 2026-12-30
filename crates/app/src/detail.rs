@@ -184,12 +184,15 @@ pub fn render_detail_panel(
     let sym_sec = sym.to_string();
 
     let detail_main = div()
+        .id("sw-detail-main")
         .w(px(DETAIL_WIDTH))
-        .p(px(12.0))
+        .h_full()
+        .p(px(10.0))
         .flex()
         .flex_col()
-        .gap(px(6.0))
+        .gap(px(4.5))
         .flex_shrink_0()
+        .overflow_y_scroll()
         // Header: Symbol, company name, close button
         .child(
             div()
@@ -589,8 +592,13 @@ pub fn render_detail_panel(
         );
 
     // Build combined shell (Detail + optional collapsible News rail)
+    // Constrain height strictly to the window height so the bottom border and
+    // rounded corners of both Detail and News panels are NEVER clipped.
+    let panel_h = (view.desired_window_height() - 2.0).max(400.0);
     let mut shell = div()
         .id("sw-detail-shell")
+        .h(px(panel_h))
+        .max_h(px(panel_h))
         .bg(view.card_bg())
         .rounded(px(radius))
         .border_1()
@@ -633,6 +641,7 @@ fn render_news_rail(
 
     let mut rail = div()
         .w(px(NEWS_WIDTH))
+        .h_full()
         .p(px(12.0))
         .when(news_on_left, |d| d.border_r_1().border_color(colors.divider))
         .when(!news_on_left, |d| d.border_l_1().border_color(colors.divider))
@@ -709,10 +718,11 @@ fn render_news_rail(
 
     let mut list = div()
         .id("sw-news-list")
+        .flex_1()
+        .min_h_0()
         .flex()
         .flex_col()
         .gap(px(6.0))
-        .max_h(px(390.0))
         .overflow_y_scroll();
 
     if !view.loading_news && items.is_empty() {

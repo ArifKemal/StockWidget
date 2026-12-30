@@ -860,11 +860,11 @@ impl StockWidgetView {
         let card_h = self.estimated_card_height();
         if self.detail_open {
             let detail_min = if self.show_rsi && self.show_macd {
-                630.0
+                646.0
             } else if self.show_rsi || self.show_macd {
-                594.0
+                610.0
             } else {
-                556.0
+                572.0
             };
             card_h.max(detail_min)
         } else {
