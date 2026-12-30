@@ -13,7 +13,7 @@ API anahtarı, hesap, abonelik veya WebView/Electron gerekmez. Türkçe & Englis
 
 [Son Sürümü İndir (`.exe`)](https://github.com/ArifKemal/StockWidget/releases/latest) · [Scoop ile Kur](#indir--kur) · [🇬🇧 English README](../README.md)
 
-<img src="demo.gif" width="880" alt="StockWidget demo: komut paleti, detay paneli, VWAP & mum crosshair, portföy grafiği, dağılım donut, SEC X-Ray, ayarlar ve 9 tema">
+<img src="demo.gif" width="520" alt="StockWidget demo: farklı grafikler, sağ tık menüsü, VWAP ve Shift+Sürükle ölçüm, mum grafiği, temel veriler, SEC Röntgen, portföy treemap, ayarlar ve 9 tema">
 
 </div>
 

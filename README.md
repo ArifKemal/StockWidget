@@ -13,7 +13,7 @@ No API key, no account, no subscription, no WebView/Electron. Turkish & English 
 
 [Download Latest `.exe`](https://github.com/ArifKemal/StockWidget/releases/latest) · [Install with Scoop](#install) · [🇹🇷 Türkçe Dokümantasyon](docs/README.tr.md)
 
-<img src="docs/demo.gif" width="880" alt="StockWidget demo: command palette, detail panel with VWAP & candlestick crosshair, portfolio chart, allocation donut, SEC X-Ray, settings and all 9 themes">
+<img src="docs/demo.gif" width="520" alt="StockWidget demo: 5 distinct charts, right-click menu, detail chart with VWAP & Shift+Drag measurement, candlestick hover, fundamentals, SEC X-Ray, portfolio treemap, settings and 9 themes">
 
 </div>
 
