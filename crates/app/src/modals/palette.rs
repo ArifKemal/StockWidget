@@ -368,7 +368,7 @@ pub fn render_shortcuts_modal(
             ("Ctrl+V", "Paste clipboard into focused modal field"),
             ("Shift+Drag", "Measure range % on detail chart"),
             ("Esc", "Layered close (menu → modal → search → detail)"),
-            ("Ctrl+Alt+Shift+S", "Global show/hide hotkey"),
+            ("Ctrl+Alt+S", "Global show/hide hotkey"),
         ]
     } else {
         &[
@@ -383,7 +383,7 @@ pub fn render_shortcuts_modal(
             ("Ctrl+V", "Panoyu odaklanan alana yapıştır"),
             ("Shift+Sürükle", "Detay grafikte aralık % ölçümü"),
             ("Esc", "Kademeli kapat (menü → modal → arama → detay)"),
-            ("Ctrl+Alt+Shift+S", "Genel göster/gizle kısayolu"),
+            ("Ctrl+Alt+S", "Genel göster/gizle kısayolu"),
         ]
     };
 

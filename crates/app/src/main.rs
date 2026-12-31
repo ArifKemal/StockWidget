@@ -75,7 +75,7 @@ fn main() {
     })
     .ok();
 
-    // Global hotkey Ctrl+Alt+Shift+S (avoids stealing Python widget's Ctrl+Alt+S)
+    // Global hotkey Ctrl+Alt+S (show/hide widget from anywhere)
     let hk_tx = event_tx.clone();
     let hotkey = GlobalHotkey::register_default(move || {
         let _ = hk_tx.send(AppEvent::HotkeyToggle);
