@@ -14,7 +14,7 @@ use stock_widget_core::config::{clean_symbols, now_epoch, Config};
 use stock_widget_core::format::{display_change_pct, display_price, fmt_money};
 use stock_widget_core::{
     tr, CatalystItem, CoreEngine, ExtractedTheme, FundamentalsData, MarketSummary, NewsItem,
-    PortfolioSummary, Quote, ResolveResult, SeriesData, APP_NAME,
+    PortfolioSummary, Quote, ReleaseInfo, ResolveResult, SeriesData, APP_VERSION, APP_NAME,
 };
 use stock_widget_win32::{
     apply_widget_style, begin_window_drag, bring_to_front, get_dpi_scale, get_monitor_work_area,
@@ -87,6 +87,13 @@ pub enum AppEvent {
         target: Option<f64>,
     },
     MarketTick,
+    UpdateCheckFinished {
+        manual: bool,
+        result: Result<Option<ReleaseInfo>, String>,
+    },
+    UpdateDownloadFinished {
+        result: Result<std::path::PathBuf, String>,
+    },
     Tray(TrayEvent),
     HotkeyToggle,
 }
@@ -256,6 +263,13 @@ pub struct StockWidgetView {
     pub loading_news: bool,
     pub toast: Option<(String, Instant)>,
 
+    // In-app auto-updater state
+    pub available_update: Option<ReleaseInfo>,
+    pub update_dismissed: bool,
+    pub update_checking: bool,
+    pub update_downloading: bool,
+    pub update_status: Option<(bool, String)>,
+
     // Detail caches
     pub series_cache: HashMap<String, SeriesData>,
     pub news_cache: HashMap<String, Vec<NewsItem>>,
@@ -352,6 +366,11 @@ impl StockWidgetView {
             loading_series: false,
             loading_news: false,
             toast: None,
+            available_update: None,
+            update_dismissed: false,
+            update_checking: false,
+            update_downloading: false,
+            update_status: None,
             series_cache: HashMap::new(),
             news_cache: HashMap::new(),
             correlations: None,
@@ -396,6 +415,33 @@ impl StockWidgetView {
                 if tx_tick.send(AppEvent::MarketTick).is_err() {
                     break;
                 }
+            }
+        });
+
+        // Background GitHub Releases update checker (6s after startup, then every 6h)
+        let engine_upd = Arc::clone(&self.engine);
+        let tx_upd = self.event_tx.clone();
+        self.tokio_handle.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            loop {
+                let enabled = engine_upd
+                    .config()
+                    .get("auto_check_updates")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                if enabled {
+                    let result = engine_upd.check_for_updates().await;
+                    if tx_upd
+                        .send(AppEvent::UpdateCheckFinished {
+                            manual: false,
+                            result,
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
             }
         });
     }
@@ -595,6 +641,81 @@ impl StockWidgetView {
                 if let Some((_, expires)) = &self.toast {
                     if Instant::now() >= *expires {
                         self.toast = None;
+                    }
+                }
+                cx.notify();
+            }
+            AppEvent::UpdateCheckFinished { manual, result } => {
+                self.update_checking = false;
+                let en = stock_widget_core::is_en(&self.lang());
+                match result {
+                    Ok(Some(info)) => {
+                        let ver = info.version.clone();
+                        self.available_update = Some(info);
+                        self.update_dismissed = false;
+                        self.update_status = Some((
+                            false,
+                            if en {
+                                format!("New version v{ver} is ready to install.")
+                            } else {
+                                format!("Yeni sürüm v{ver} kuruluma hazır.")
+                            },
+                        ));
+                    }
+                    Ok(None) => {
+                        self.available_update = None;
+                        if manual {
+                            self.update_status = Some((
+                                false,
+                                if en {
+                                    format!("You're up to date (v{APP_VERSION}).")
+                                } else {
+                                    format!("Güncel sürümü kullanıyorsunuz (v{APP_VERSION}).")
+                                },
+                            ));
+                        }
+                    }
+                    Err(e) => {
+                        if manual {
+                            self.update_status = Some((true, e));
+                        }
+                    }
+                }
+                cx.notify();
+            }
+            AppEvent::UpdateDownloadFinished { result } => {
+                self.update_downloading = false;
+                let en = stock_widget_core::is_en(&self.lang());
+                match result {
+                    Ok(staged_path) => {
+                        match stock_widget_win32::apply_self_update_and_restart(&staged_path) {
+                            Ok(()) => {
+                                self.quit_app(cx);
+                                std::process::exit(0);
+                            }
+                            Err(e) => {
+                                self.update_status = Some((true, e.clone()));
+                                self.show_toast(
+                                    if en {
+                                        format!("Update failed: {e}")
+                                    } else {
+                                        format!("Güncelleme hatası: {e}")
+                                    },
+                                    cx,
+                                );
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        self.update_status = Some((true, e.clone()));
+                        self.show_toast(
+                            if en {
+                                format!("Download failed: {e}")
+                            } else {
+                                format!("İndirme hatası: {e}")
+                            },
+                            cx,
+                        );
                     }
                 }
                 cx.notify();
@@ -849,6 +970,9 @@ impl StockWidgetView {
             h += 28.0;
         }
         if self.toast.is_some() {
+            h += 30.0;
+        }
+        if self.show_update_banner() {
             h += 30.0;
         }
         h += 30.0; // footer
@@ -1401,6 +1525,67 @@ impl StockWidgetView {
         self.tokio_handle.spawn(async move {
             tokio::time::sleep(Duration::from_secs(3)).await;
             let _ = tx.send(AppEvent::ToastTick);
+        });
+        cx.notify();
+    }
+
+    pub fn show_update_banner(&self) -> bool {
+        self.available_update.is_some() && !self.update_dismissed
+    }
+
+    pub fn dismiss_update_banner(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_dismissed = true;
+        self.sync_window_geometry(window);
+        cx.notify();
+    }
+
+    pub fn trigger_update_check(&mut self, manual: bool, cx: &mut Context<Self>) {
+        if self.update_checking || self.update_downloading {
+            return;
+        }
+        self.update_checking = true;
+        if manual {
+            let en = stock_widget_core::is_en(&self.lang());
+            self.update_status = Some((
+                false,
+                if en {
+                    "Checking GitHub Releases…".to_string()
+                } else {
+                    "GitHub Releases kontrol ediliyor…".to_string()
+                },
+            ));
+        }
+        let engine = Arc::clone(&self.engine);
+        let tx = self.event_tx.clone();
+        self.tokio_handle.spawn(async move {
+            let result = engine.check_for_updates().await;
+            let _ = tx.send(AppEvent::UpdateCheckFinished { manual, result });
+        });
+        cx.notify();
+    }
+
+    pub fn trigger_install_update(&mut self, cx: &mut Context<Self>) {
+        if self.update_downloading {
+            return;
+        }
+        let Some(info) = self.available_update.clone() else {
+            return;
+        };
+        let en = stock_widget_core::is_en(&self.lang());
+        self.update_downloading = true;
+        self.update_status = Some((
+            false,
+            if en {
+                format!("Downloading & verifying v{}…", info.version)
+            } else {
+                format!("v{} indiriliyor ve doğrulanıyor…", info.version)
+            },
+        ));
+        let engine = Arc::clone(&self.engine);
+        let tx = self.event_tx.clone();
+        self.tokio_handle.spawn(async move {
+            let result = engine.download_update(&info).await;
+            let _ = tx.send(AppEvent::UpdateDownloadFinished { result });
         });
         cx.notify();
     }

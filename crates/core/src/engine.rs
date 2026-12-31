@@ -578,6 +578,18 @@ impl CoreEngine {
         fetch_fundamentals_impl(&self.http, &self.market_caches, symbol, force).await
     }
 
+    pub async fn check_for_updates(&self) -> Result<Option<crate::updater::ReleaseInfo>, String> {
+        crate::updater::check_latest_release(&self.http, crate::config::APP_VERSION).await
+    }
+
+    pub async fn download_update(
+        &self,
+        info: &crate::updater::ReleaseInfo,
+    ) -> Result<PathBuf, String> {
+        crate::updater::download_and_verify_update(&self.http, info, &self.data_dir.join("updates"))
+            .await
+    }
+
     pub async fn fetch_sec_xray(&self, symbol: &str, force: bool) -> Value {
         let itype = self
             .quotes

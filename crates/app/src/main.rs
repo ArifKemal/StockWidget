@@ -37,6 +37,9 @@ fn main() {
         .expect("failed to build Tokio runtime");
     let tokio_handle = tokio_rt.handle().clone();
 
+    // Clean up any `.old` binary left over from a previous in-app self-update.
+    stock_widget_win32::cleanup_old_update_binary();
+
     // Load real StockWidget config & snapshot (`%APPDATA%\StockWidget` or `SW_DATA_DIR`)
     let engine = Arc::new(CoreEngine::load_default());
     let cfg = engine.config();

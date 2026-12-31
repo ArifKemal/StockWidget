@@ -16,6 +16,7 @@ pub mod portfolio;
 pub mod quotes;
 pub mod sec_xray;
 pub mod themes;
+pub mod updater;
 
 // Convenience re-exports for GPUI app consumers
 pub use catalysts::{CatalystItem, CatalystRecord};
@@ -44,4 +45,8 @@ pub use themes::{
     all_palettes, builtin_palettes, derive_palette, derive_theme_with_wcag,
     extract_palette_from_image_path, extract_palette_from_wallpaper, theme_order_with_customs,
     CustomThemeEntry, ExtractedTheme, PaletteMap, ThemeDerived, THEME_ORDER, THEME_TOKEN_KEYS,
+};
+pub use updater::{
+    check_latest_release, download_and_verify_update, is_newer_version, parse_semver,
+    parse_sha256sums, ReleaseInfo,
 };

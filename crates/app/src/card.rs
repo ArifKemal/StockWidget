@@ -744,6 +744,92 @@ pub fn render_card(
         );
     }
 
+    // 7b. Optional In-App Update Banner (`30px` tall)
+    if let Some(ref upd) = view.available_update {
+        if !view.update_dismissed {
+            let en = stock_widget_core::is_en(lang);
+            let downloading = view.update_downloading;
+            let ver_label = if downloading {
+                if en {
+                    format!("Updating to v{}…", upd.version)
+                } else {
+                    format!("v{} indiriliyor…", upd.version)
+                }
+            } else if en {
+                format!("↑ v{} available", upd.version)
+            } else {
+                format!("↑ v{} hazır", upd.version)
+            };
+            card = card.child(
+                div()
+                    .h(px(30.0))
+                    .px(px(12.0))
+                    .border_t_1()
+                    .border_color(with_alpha(colors.accent, 0.35))
+                    .bg(with_alpha(colors.accent, 0.12))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(6.0))
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(9.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.fg)
+                            .child(ver_label),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .flex_shrink_0()
+                            .when(!downloading, |el| {
+                                el.child(
+                                    div()
+                                        .id("card-upd-install")
+                                        .px(px(7.0))
+                                        .py(px(2.0))
+                                        .rounded(px(4.0))
+                                        .bg(colors.accent)
+                                        .text_size(px(9.0))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(hsla(0.0, 0.0, 1.0, 1.0))
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(colors.accent_hover))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.trigger_install_update(cx);
+                                        }))
+                                        .child(if en { "Update" } else { "Güncelle" }),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id("card-upd-dismiss")
+                                    .w(px(18.0))
+                                    .h(px(18.0))
+                                    .rounded(px(4.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(9.0))
+                                    .text_color(colors.muted)
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(colors.hover).text_color(colors.fg))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.dismiss_update_banner(window, cx);
+                                    }))
+                                    .child("✕"),
+                            ),
+                    ),
+            );
+        }
+    }
+
     // 8. Footer (`30px` tall): Yahoo Finance + relative update age
     let age_text = if view.refreshing {
         tr(lang, "güncelleniyor…")

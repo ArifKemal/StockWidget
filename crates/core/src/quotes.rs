@@ -611,7 +611,7 @@ pub fn parse_nasdaq_info(payload: &Value, symbol: &str, include_prepost: bool) -
             prev = price;
         }
         let pct = parse_nasdaq_float(node.get("percentageChange"))
-            .unwrap_or_else(|| if prev > 0.0 { (price / prev - 1.0) * 100.0 } else { 0.0 });
+            .unwrap_or(if prev > 0.0 { (price / prev - 1.0) * 100.0 } else { 0.0 });
         Some((price, prev, pct, price - prev))
     };
 

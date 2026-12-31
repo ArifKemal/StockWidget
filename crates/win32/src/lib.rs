@@ -7,7 +7,8 @@ pub mod window;
 
 pub use hotkey::{GlobalHotkey, DEFAULT_HOTKEY_MODIFIERS, DEFAULT_HOTKEY_VK};
 pub use system::{
-    is_autostart_enabled, open_url, set_autostart, SingleInstanceGuard, DEFAULT_MUTEX_NAME,
+    apply_self_update_and_restart, cleanup_old_update_binary, is_autostart_enabled, open_url,
+    set_autostart, SingleInstanceGuard, DEFAULT_MUTEX_NAME,
 };
 pub use tray::{SystemTray, TrayEvent, TrayLabels};
 pub use window::{

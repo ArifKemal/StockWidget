@@ -6,8 +6,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{json, Map, Value};
 use stock_widget_core::config::clean_symbols;
-use stock_widget_core::{is_en, APP_NAME};
-use stock_widget_win32::{apply_widget_style, is_autostart_enabled, set_autostart};
+use stock_widget_core::{is_en, APP_NAME, APP_VERSION};
+use stock_widget_win32::{apply_widget_style, is_autostart_enabled, open_url, set_autostart};
 
 use crate::app::StockWidgetView;
 use crate::modals::{
@@ -260,6 +260,108 @@ pub fn render_settings_modal(
                 this.toggle_config_bool("hide_portfolio_amount", false, cx);
             }),
         ))
+        .child(modal_toggle_row(
+            "set-auto-upd",
+            if en { "Check for updates automatically" } else { "Güncellemeleri otomatik kontrol et" },
+            None,
+            view.cfg_bool("auto_check_updates", true),
+            colors,
+            cx.listener(|this, _, _, cx| {
+                this.toggle_config_bool("auto_check_updates", true, cx);
+            }),
+        ))
+        // Updates
+        .child(modal_section_title(
+            if en { "Updates" } else { "Güncellemeler" },
+            colors,
+        ))
+        .child({
+            let avail = view.available_update.clone();
+            let checking = view.update_checking;
+            let downloading = view.update_downloading;
+            let status_txt = if downloading {
+                if en { "Downloading & verifying…" } else { "İndiriliyor ve doğrulanıyor…" }.to_string()
+            } else if checking {
+                if en { "Checking…" } else { "Kontrol ediliyor…" }.to_string()
+            } else if let Some(ref info) = avail {
+                if en {
+                    format!("v{APP_VERSION} → v{} ready", info.version)
+                } else {
+                    format!("v{APP_VERSION} → v{} hazır", info.version)
+                }
+            } else {
+                format!("StockWidget v{APP_VERSION}")
+            };
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .px(px(10.0))
+                .py(px(7.0))
+                .rounded(px(8.0))
+                .bg(colors.raised)
+                .border_1()
+                .border_color(colors.divider)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(SharedString::from(mono_font.to_string()))
+                        .text_size(px(9.5))
+                        .text_color(if avail.is_some() { colors.green } else { colors.fg })
+                        .truncate()
+                        .child(status_txt),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(5.0))
+                        .child(modal_btn(
+                            "set-upd-check",
+                            if en { "Check now" } else { "Kontrol et" },
+                            colors,
+                            cx.listener(|this, _, _, cx| {
+                                this.trigger_update_check(true, cx);
+                            }),
+                        ))
+                        .when_some(avail, |el, info| {
+                            let url = info.html_url.clone();
+                            el.child(modal_btn(
+                                "set-upd-notes",
+                                if en { "Notes" } else { "Notlar" },
+                                colors,
+                                move |_, _, _| {
+                                    let _ = open_url(&url);
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .id("set-upd-install")
+                                    .px(px(10.0))
+                                    .py(px(5.0))
+                                    .rounded(px(6.0))
+                                    .bg(colors.accent)
+                                    .text_size(px(10.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(hsla(0.0, 0.0, 1.0, 1.0))
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(colors.accent_hover))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.trigger_install_update(cx);
+                                    }))
+                                    .child(if downloading {
+                                        if en { "Updating…" } else { "Güncelleniyor…" }
+                                    } else if en {
+                                        "Update & Restart"
+                                    } else {
+                                        "Güncelle ve Yeniden Başlat"
+                                    }),
+                            )
+                        }),
+                )
+        })
+        .child(modal_status_banner(&view.update_status, colors))
         // Backup JSON
         .child(modal_section_title(
             if en { "Backup & Data" } else { "Yedekleme ve Veri" },

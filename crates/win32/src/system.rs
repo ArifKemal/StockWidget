@@ -241,6 +241,67 @@ pub(crate) fn format_autostart_value(exe_path: &str) -> String {
     }
 }
 
+/// Removes any leftover `*.exe.old` backup created by a previous in-app self-update.
+pub fn cleanup_old_update_binary() {
+    if let Ok(cur) = std::env::current_exe() {
+        let old = old_backup_path(&cur);
+        if old.exists() {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+}
+
+pub(crate) fn old_backup_path(exe_path: &std::path::Path) -> std::path::PathBuf {
+    let mut os = exe_path.as_os_str().to_os_string();
+    os.push(".old");
+    std::path::PathBuf::from(os)
+}
+
+/// Atomically swaps the running Windows executable with `staged_exe` (with
+/// automatic rollback on copy failure) and schedules a detached relaunch of the
+/// updated binary after a ~1s delay so the single-instance mutex is released.
+///
+/// Caller should immediately exit the current process when this returns `Ok(())`.
+pub fn apply_self_update_and_restart(staged_exe: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+
+    if !staged_exe.is_file() {
+        return Err("Staged update executable does not exist".to_string());
+    }
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Cannot resolve current executable path: {e}"))?;
+    let old_exe = old_backup_path(&current_exe);
+
+    if old_exe.exists() {
+        let _ = std::fs::remove_file(&old_exe);
+    }
+
+    // Windows allows renaming a running executable on the same volume.
+    std::fs::rename(&current_exe, &old_exe).map_err(|e| {
+        format!("Cannot move current executable (folder may be read-only): {e}")
+    })?;
+
+    if let Err(copy_err) = std::fs::copy(staged_exe, &current_exe) {
+        // Automatic rollback so the installation is never left broken.
+        let _ = std::fs::rename(&old_exe, &current_exe);
+        return Err(format!("Failed to install updated executable: {copy_err}"));
+    }
+    let _ = std::fs::remove_file(staged_exe);
+
+    // Launch a windowless delayed starter so this process can exit & drop the single-instance mutex.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let exe_str = current_exe.to_string_lossy().replace('"', "");
+    let script = format!("ping -n 2 127.0.0.1 >nul & start \"\" \"{exe_str}\"");
+    std::process::Command::new("cmd.exe")
+        .args(["/C", &script])
+        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .spawn()
+        .map_err(|e| format!("Updated binary installed, but relaunch failed: {e}"))?;
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
