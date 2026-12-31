@@ -329,6 +329,15 @@ pub fn handle_modal_key_down(
                 analytics::save_alarm_form(view, cx);
                 return true;
             }
+            ActiveModal::Groups => {
+                if let Some(sym) = view.selected_symbol.clone() {
+                    let grp = view.modal_state.group_name_input.clone();
+                    if !grp.trim().is_empty() {
+                        settings::assign_symbol_group(view, &sym, Some(&grp), cx);
+                        return true;
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -499,6 +508,8 @@ pub fn render_modal_overlay(
                         .border_color(colors.divider)
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
                                 .text_size(px(12.5))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(colors.fg)

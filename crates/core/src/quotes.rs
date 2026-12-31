@@ -535,6 +535,86 @@ pub fn parse_yahoo_quote(data: &Value, symbol: &str, include_prepost: bool) -> R
     })
 }
 
+/// Minimum intraday bars before an early-session sparkline is considered populated.
+const MIN_INTRADAY_SPARK_BARS: usize = 4;
+
+/// Maximum trailing bars kept from the previous session when stitching an early-session sparkline.
+const EARLY_SESSION_TAIL_BARS: usize = 48;
+
+/// Stitches trailing bars from `prev_session` before `current`'s early-session bars
+/// when `current` has fewer than [`MIN_INTRADAY_SPARK_BARS`] points (e.g., first
+/// minutes of US Pre-Market). Keeps all parallel spark arrays (`spark`, `spark_times`,
+/// `spark_volumes`, `spark_ohlc`) aligned and deduplicates overlapping timestamps.
+pub fn merge_early_session_spark(current: &mut Quote, prev_session: &Quote) {
+    if current.spark.len() >= MIN_INTRADAY_SPARK_BARS || prev_session.spark.len() < 2 {
+        return;
+    }
+    let first_cur_ts = current.spark_times.first().copied();
+    let prev_len = prev_session
+        .spark
+        .len()
+        .min(prev_session.spark_times.len());
+    if prev_len < 2 {
+        return;
+    }
+
+    // Collect previous bars strictly earlier than the first current bar (or all if current is empty)
+    let mut keep_indices: Vec<usize> = (0..prev_len)
+        .filter(|&i| match first_cur_ts {
+            Some(t0) => prev_session.spark_times[i] < t0 - 1.0,
+            None => true,
+        })
+        .collect();
+    if keep_indices.len() > EARLY_SESSION_TAIL_BARS {
+        let drop_n = keep_indices.len() - EARLY_SESSION_TAIL_BARS;
+        keep_indices.drain(0..drop_n);
+    }
+    if keep_indices.is_empty() {
+        return;
+    }
+
+    let mut closes = Vec::with_capacity(keep_indices.len() + current.spark.len());
+    let mut times = Vec::with_capacity(keep_indices.len() + current.spark_times.len());
+    let mut vols = Vec::with_capacity(keep_indices.len() + current.spark_volumes.len());
+    let mut ohlc = Vec::with_capacity(keep_indices.len() + current.spark_ohlc.len());
+
+    let prev_has_vols = prev_session.spark_volumes.len() == prev_session.spark.len();
+    let prev_has_ohlc = prev_session.spark_ohlc.len() == prev_session.spark.len();
+
+    for i in keep_indices {
+        let c = prev_session.spark[i];
+        closes.push(c);
+        times.push(prev_session.spark_times[i]);
+        vols.push(if prev_has_vols { prev_session.spark_volumes[i] } else { 0.0 });
+        ohlc.push(if prev_has_ohlc {
+            prev_session.spark_ohlc[i]
+        } else {
+            [c, c, c, c]
+        });
+    }
+
+    let cur_has_vols = current.spark_volumes.len() == current.spark.len();
+    let cur_has_ohlc = current.spark_ohlc.len() == current.spark.len();
+    for i in 0..current.spark.len() {
+        let c = current.spark[i];
+        closes.push(c);
+        if let Some(&t) = current.spark_times.get(i) {
+            times.push(t);
+        }
+        vols.push(if cur_has_vols { current.spark_volumes[i] } else { 0.0 });
+        ohlc.push(if cur_has_ohlc {
+            current.spark_ohlc[i]
+        } else {
+            [c, c, c, c]
+        });
+    }
+
+    current.spark = closes;
+    current.spark_times = times;
+    current.spark_volumes = vols;
+    current.spark_ohlc = ohlc;
+}
+
 pub async fn fetch_yahoo_quote(
     client: &Client,
     symbol: &str,
@@ -554,7 +634,29 @@ pub async fn fetch_yahoo_quote(
         .json()
         .await
         .map_err(|e| (Some(status), format!("json error: {e}")))?;
-    parse_yahoo_quote(&data, symbol, include_prepost).map_err(|e| (Some(status), e))
+    let mut quote = parse_yahoo_quote(&data, symbol, include_prepost).map_err(|e| (Some(status), e))?;
+
+    // Early-session guard: during the first minutes of a new session (e.g., 04:00 ET Pre-Market)
+    // `range=1d` / today's period has 0–3 bars. Stitch trailing bars from `range=5d&interval=15m`
+    // so sparklines and 1D charts never appear blank or as a 2-point straight line.
+    if quote.spark.len() < MIN_INTRADAY_SPARK_BARS {
+        let encoded = urlencoding::encode(symbol);
+        let prepost = if include_prepost { "true" } else { "false" };
+        let fb_url = format!(
+            "https://query1.finance.yahoo.com/v8/finance/chart/{encoded}?range=5d&interval=15m&includePrePost={prepost}"
+        );
+        if let Ok(fb_resp) = client.get(&fb_url).send().await {
+            if fb_resp.status().is_success() {
+                if let Ok(fb_data) = fb_resp.json::<Value>().await {
+                    if let Ok(fb_quote) = parse_yahoo_quote(&fb_data, symbol, include_prepost) {
+                        merge_early_session_spark(&mut quote, &fb_quote);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(quote)
 }
 
 // --- Nasdaq fallback ---
@@ -1740,5 +1842,41 @@ mod tests {
         caches.put_cached_series_ext("AAPL", "1D", false, s_reg);
         assert_eq!(caches.get_cached_series_ext("AAPL", "1D", true).unwrap().closes.len(), 5);
         assert_eq!(caches.get_cached_series_ext("AAPL", "1D", false).unwrap().closes.len(), 2);
+    }
+
+    #[test]
+    fn merge_early_session_spark_stitches_previous_tail_and_deduplicates() {
+        let mut cur = Quote {
+            spark: vec![101.0, 102.0],
+            spark_times: vec![1000.0, 1300.0],
+            spark_volumes: vec![500.0, 600.0],
+            spark_ohlc: vec![[100.5, 101.5, 100.0, 101.0], [101.0, 102.2, 100.8, 102.0]],
+            ..Default::default()
+        };
+
+        let prev = Quote {
+            spark: vec![98.0, 99.0, 100.0, 101.0],
+            spark_times: vec![400.0, 600.0, 800.0, 1000.0],
+            spark_volumes: vec![100.0, 200.0, 300.0, 500.0],
+            spark_ohlc: vec![
+                [97.5, 98.5, 97.0, 98.0],
+                [98.0, 99.5, 97.8, 99.0],
+                [99.0, 100.5, 98.8, 100.0],
+                [100.5, 101.5, 100.0, 101.0],
+            ],
+            ..Default::default()
+        };
+
+        merge_early_session_spark(&mut cur, &prev);
+        // 3 non-overlapping previous bars + 2 current bars = 5
+        assert_eq!(cur.spark, vec![98.0, 99.0, 100.0, 101.0, 102.0]);
+        assert_eq!(cur.spark_times, vec![400.0, 600.0, 800.0, 1000.0, 1300.0]);
+        assert_eq!(cur.spark_volumes.len(), 5);
+        assert_eq!(cur.spark_ohlc.len(), 5);
+
+        // Already-populated intraday series (>= 4 bars) must remain untouched
+        let before = cur.spark.clone();
+        merge_early_session_spark(&mut cur, &prev);
+        assert_eq!(cur.spark, before);
     }
 }

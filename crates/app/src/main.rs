@@ -1,14 +1,17 @@
 //! Entry point for the native GPU-accelerated StockWidget application.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actions;
 mod app;
 mod card;
 mod chart;
 mod detail;
+mod geometry;
 mod menu;
 mod modals;
 mod sparkline;
 mod theme;
+mod workers;
 
 use std::sync::Arc;
 

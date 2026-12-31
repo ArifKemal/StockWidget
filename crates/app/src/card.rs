@@ -152,13 +152,7 @@ pub fn render_card(
                         "⌕",
                         colors,
                         cx.listener(|this, _, window, cx| {
-                            this.search_open = !this.search_open;
-                            if !this.search_open {
-                                this.search_query.clear();
-                            }
-                            this.kbd_index = None;
-                            this.sync_window_geometry(window);
-                            cx.notify();
+                            this.toggle_quick_search(window, cx);
                         }),
                     ))
                     // Privacy toggle button

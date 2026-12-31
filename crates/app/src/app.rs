@@ -10,16 +10,16 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 use serde_json::{json, Map, Value};
 use stock_widget_core::chart_math::CorrelationResult;
-use stock_widget_core::config::{clean_symbols, now_epoch, Config};
+use stock_widget_core::config::{clean_symbols, Config};
 use stock_widget_core::format::{display_change_pct, display_price, fmt_money};
 use stock_widget_core::{
     tr, CatalystItem, CoreEngine, ExtractedTheme, FundamentalsData, MarketSummary, NewsItem,
-    PortfolioSummary, Quote, ReleaseInfo, ResolveResult, SeriesData, APP_VERSION, APP_NAME,
+    PortfolioSummary, Quote, ReleaseInfo, ResolveResult, SeriesData, APP_NAME, APP_VERSION,
 };
 use stock_widget_win32::{
-    apply_widget_style, begin_window_drag, bring_to_front, get_dpi_scale, get_monitor_work_area,
-    get_window_rect, is_autostart_enabled, is_window_visible, set_always_on_top, set_window_bounds,
-    set_window_opacity, show_window, GlobalHotkey, NativeHwnd, SystemTray, TrayEvent, WinRect,
+    apply_widget_style, get_monitor_work_area, get_window_rect, is_autostart_enabled,
+    set_always_on_top, set_window_opacity, GlobalHotkey, NativeHwnd, SystemTray, TrayEvent,
+    WinRect,
 };
 use tokio::sync::mpsc;
 
@@ -28,9 +28,9 @@ use crate::chart::ChartInteractionState;
 use crate::detail::render_detail_panel;
 use crate::menu::render_context_menu;
 use crate::modals::{
-    analytics, handle_modal_key_down, render_modal_overlay, ActiveModal, ModalField, ModalState,
-    PortfolioTab, MODAL_MIN_H, MODAL_MIN_W,
+    analytics, render_modal_overlay, ActiveModal, ModalField, ModalState, PortfolioTab,
 };
+pub use crate::modals::{MODAL_MIN_H, MODAL_MIN_W};
 use crate::theme::{ThemeColors, FONT_MONO_DEFAULT, FONT_UI_DEFAULT};
 
 pub const DETAIL_WIDTH: f32 = 300.0;
@@ -91,6 +91,7 @@ pub enum AppEvent {
         target: Option<f64>,
     },
     MarketTick,
+    SystemResume,
     UpdateCheckFinished {
         manual: bool,
         result: Result<Option<ReleaseInfo>, String>,
@@ -100,126 +101,6 @@ pub enum AppEvent {
     },
     Tray(TrayEvent),
     HotkeyToggle,
-}
-
-/// Computed screen-space window placement & detail side.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WindowLayoutPlan {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-    pub detail_left: bool,
-}
-
-/// Pure geometry helper computing anchored window bounds and left/right auto-flip.
-///
-/// Keeps the main card anchored at its current screen X position when opening or
-/// closing the detail/news panel, flipping the detail panel to the left of the
-/// card if there is insufficient horizontal space on the right.
-pub fn compute_window_layout(
-    cur_win: WinRect,
-    work_area: Option<WinRect>,
-    card_w_px: i32,
-    extra_w_px: i32,
-    desired_h_px: i32,
-    currently_detail_left: bool,
-) -> WindowLayoutPlan {
-    let card_x = if currently_detail_left && cur_win.width > card_w_px + 2 {
-        cur_win.right() - card_w_px
-    } else {
-        cur_win.x
-    };
-    let card_y = cur_win.y;
-
-    let mut detail_left = false;
-    if extra_w_px > 0 {
-        if let Some(wa) = work_area {
-            let space_right = wa.right() - (card_x + card_w_px);
-            let space_left = card_x - wa.x;
-            if space_right < extra_w_px && (space_left >= extra_w_px || space_left > space_right) {
-                detail_left = true;
-            }
-        }
-    }
-
-    let total_w = card_w_px + extra_w_px;
-    let mut x = if detail_left {
-        card_x - extra_w_px
-    } else {
-        card_x
-    };
-    let mut y = card_y;
-
-    if let Some(wa) = work_area {
-        if x + total_w > wa.right() {
-            x = (wa.right() - total_w).max(wa.x);
-        }
-        if x < wa.x {
-            x = wa.x;
-        }
-        if y + desired_h_px > wa.bottom() {
-            y = (wa.bottom() - desired_h_px).max(wa.y);
-        }
-        if y < wa.y {
-            y = wa.y;
-        }
-    }
-
-    WindowLayoutPlan {
-        x,
-        y,
-        width: total_w.max(120),
-        height: desired_h_px.max(120),
-        detail_left,
-    }
-}
-
-/// Pure geometry helper computing centered, work-area-clamped modal window bounds.
-pub fn compute_modal_window_plan(
-    cur_win: WinRect,
-    work_area: Option<WinRect>,
-    modal_w_px: i32,
-    modal_h_px: i32,
-) -> WindowLayoutPlan {
-    let w = modal_w_px.max(cur_win.width).max(320);
-    let h = modal_h_px.max(cur_win.height).max(320);
-    let mut x = cur_win.x + (cur_win.width - w) / 2;
-    let mut y = cur_win.y + (cur_win.height - h) / 2;
-
-    if let Some(wa) = work_area {
-        let clamped_w = w.min(wa.width.max(320));
-        let clamped_h = h.min(wa.height.max(320));
-        x = cur_win.x + (cur_win.width - clamped_w) / 2;
-        y = cur_win.y + (cur_win.height - clamped_h) / 2;
-        if x + clamped_w > wa.right() {
-            x = wa.right() - clamped_w;
-        }
-        if x < wa.x {
-            x = wa.x;
-        }
-        if y + clamped_h > wa.bottom() {
-            y = wa.bottom() - clamped_h;
-        }
-        if y < wa.y {
-            y = wa.y;
-        }
-        return WindowLayoutPlan {
-            x,
-            y,
-            width: clamped_w,
-            height: clamped_h,
-            detail_left: false,
-        };
-    }
-
-    WindowLayoutPlan {
-        x,
-        y,
-        width: w,
-        height: h,
-        detail_left: false,
-    }
 }
 
 pub type ChartBoundsCell = Rc<RefCell<((f32, f32), (f32, f32))>>;
@@ -396,95 +277,6 @@ impl StockWidgetView {
         // Kick off initial background data refresh + periodic timers on Tokio
         view.start_background_workers();
         view
-    }
-
-    fn start_background_workers(&self) {
-        let engine = Arc::clone(&self.engine);
-        let tx = self.event_tx.clone();
-        self.tokio_handle.spawn(async move {
-            // Immediate initial fetch for quotes, macro strip, FX rates
-            Self::run_refresh_cycle(&engine, &tx).await;
-
-            // Periodic quote refresh respecting core refresh_interval_secs
-            loop {
-                let is_open = engine.is_any_market_active();
-                let secs = engine.refresh_interval_secs(is_open).max(60);
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(secs)) => {}
-                    _ = engine.refresh_notify.notified() => {}
-                }
-                Self::run_refresh_cycle(&engine, &tx).await;
-            }
-        });
-
-        // 30s market-summary clock/phase tick
-        let tx_tick = self.event_tx.clone();
-        self.tokio_handle.spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(30));
-            interval.tick().await; // skip immediate
-            loop {
-                interval.tick().await;
-                if tx_tick.send(AppEvent::MarketTick).is_err() {
-                    break;
-                }
-            }
-        });
-
-        // Background GitHub Releases update checker (6s after startup, then every 6h)
-        let engine_upd = Arc::clone(&self.engine);
-        let tx_upd = self.event_tx.clone();
-        self.tokio_handle.spawn(async move {
-            tokio::time::sleep(Duration::from_secs(6)).await;
-            loop {
-                let enabled = engine_upd
-                    .config()
-                    .get("auto_check_updates")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
-                if enabled {
-                    let result = engine_upd.check_for_updates().await;
-                    if tx_upd
-                        .send(AppEvent::UpdateCheckFinished {
-                            manual: false,
-                            result,
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
-            }
-        });
-    }
-
-    async fn run_refresh_cycle(engine: &CoreEngine, tx: &mpsc::UnboundedSender<AppEvent>) {
-        match engine.refresh_quotes_with_alarms(false).await {
-            Ok((quotes, triggered)) => {
-                let _ = tx.send(AppEvent::QuotesRefreshed {
-                    quotes,
-                    alarms_triggered: triggered.len(),
-                    ts: now_epoch(),
-                });
-            }
-            Err(err) => {
-                let _ = tx.send(AppEvent::RefreshFailed(err));
-            }
-        }
-        if let Ok(macro_q) = engine.fetch_macro_quotes(false).await {
-            let _ = tx.send(AppEvent::MacroRefreshed(macro_q));
-        }
-        let base = engine
-            .config()
-            .get("portfolio_base_currency")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        if !base.is_empty() {
-            let currencies = vec!["USD".to_string(), "EUR".to_string(), "TRY".to_string(), "GBP".to_string()];
-            let fx = engine.fetch_fx_rates(&currencies, &base, false).await;
-            let _ = tx.send(AppEvent::FxRefreshed(fx));
-        }
     }
 
     pub fn handle_event(&mut self, ev: AppEvent, cx: &mut Context<Self>) {
@@ -687,6 +479,26 @@ impl StockWidgetView {
                         self.toast = None;
                     }
                 }
+                // Detect display/monitor topology changes where the window drifted off-screen
+                if let Some(hwnd) = self.hwnd.filter(|h| h.is_valid()) {
+                    if let (Some(r), Some(wa)) =
+                        (get_window_rect(hwnd), get_monitor_work_area(hwnd))
+                    {
+                        if r.x < wa.x
+                            || r.y < wa.y
+                            || r.right() > wa.right()
+                            || r.bottom() > wa.bottom()
+                        {
+                            self.needs_geometry_sync = true;
+                        }
+                    }
+                }
+                cx.notify();
+            }
+            AppEvent::SystemResume => {
+                self.market_summary = self.engine.market_summary();
+                self.needs_geometry_sync = true;
+                self.trigger_refresh(true, cx);
                 cx.notify();
             }
             AppEvent::UpdateCheckFinished { manual, result } => {
@@ -994,166 +806,7 @@ impl StockWidgetView {
         }
     }
 
-    // --- Window sizing & Win32 actions ---
-
-    pub fn estimated_card_height(&self) -> f32 {
-        let is_compact = self.cfg_str("density", "normal") == "compact";
-        let row_h = if is_compact { 40.0 } else { 46.0 };
-        let count = self.visible_symbols().len().clamp(1, 11) as f32;
-        let mut h = 34.0; // header
-        if self.search_open {
-            h += 31.0;
-        }
-        if !self.group_tabs().is_empty() {
-            h += 24.0;
-        }
-        h += count * row_h;
-        if self.cfg_bool("macro_strip", false) {
-            h += 22.0;
-        }
-        if self.cfg_bool("show_portfolio_footer", true) {
-            h += 28.0;
-        }
-        if self.toast.is_some() {
-            h += 30.0;
-        }
-        if self.show_update_banner() {
-            h += 30.0;
-        }
-        h += 30.0; // footer
-        h += 2.0; // borders
-        h
-    }
-
-    pub fn desired_window_height(&self) -> f32 {
-        let mut h = self.estimated_card_height();
-        if self.detail_open {
-            let detail_min = if self.show_rsi && self.show_macd {
-                646.0
-            } else if self.show_rsi || self.show_macd {
-                610.0
-            } else {
-                572.0
-            };
-            h = h.max(detail_min);
-        }
-        if self.context_menu.is_some() {
-            h = h.max(480.0);
-        }
-        h
-    }
-
-    pub fn sync_window_geometry(&mut self, window: &mut Window) {
-        if let Some(modal) = &self.active_modal {
-            let (min_w, min_h) = modal.min_window_size();
-            let target_w = min_w.max(MODAL_MIN_W);
-            let target_h = min_h.max(MODAL_MIN_H);
-            window.resize(size(px(target_w), px(target_h)));
-            if let Some(hwnd) = self.hwnd.filter(|h| h.is_valid()) {
-                let scale = get_dpi_scale(hwnd).max(0.5);
-                let modal_w_px = (target_w * scale).round() as i32;
-                let modal_h_px = (target_h * scale).round() as i32;
-                if let Some(cur_rect) = get_window_rect(hwnd) {
-                    let wa = get_monitor_work_area(hwnd);
-                    let plan = compute_modal_window_plan(cur_rect, wa, modal_w_px, modal_h_px);
-                    set_window_bounds(hwnd, plan.x, plan.y, plan.width, plan.height);
-                }
-            }
-            return;
-        }
-
-        let card_w = self.card_width();
-        let extra_w = if self.detail_open {
-            let news_w = if self.is_news_rail_visible() {
-                NEWS_WIDTH
-            } else {
-                0.0
-            };
-            PANEL_GAP + DETAIL_WIDTH + news_w
-        } else {
-            0.0
-        };
-        let total_w = card_w + extra_w;
-        let desired_h = self.desired_window_height();
-
-        window.resize(size(px(total_w), px(desired_h)));
-        if let Some(hwnd) = self.hwnd.filter(|h| h.is_valid()) {
-            let scale = get_dpi_scale(hwnd).max(0.5);
-            let card_w_px = (card_w * scale).round() as i32;
-            let extra_w_px = (extra_w * scale).round() as i32;
-            let desired_h_px = (desired_h * scale).round() as i32;
-            let anchor_rect = self.pre_modal_rect.take().or_else(|| get_window_rect(hwnd));
-            if let Some(cur_rect) = anchor_rect {
-                let wa = get_monitor_work_area(hwnd);
-                let plan = compute_window_layout(
-                    cur_rect,
-                    wa,
-                    card_w_px,
-                    extra_w_px,
-                    desired_h_px,
-                    self.detail_side_left,
-                );
-                self.detail_side_left = plan.detail_left;
-                set_window_bounds(hwnd, plan.x, plan.y, plan.width, plan.height);
-            }
-        }
-    }
-
-    pub fn begin_drag(&self, window: &Window) {
-        if let Some(hwnd) = self.hwnd.or_else(|| NativeHwnd::from_window_handle(window)) {
-            begin_window_drag(hwnd);
-        }
-    }
-
-    pub fn toggle_visibility(&self) {
-        if let Some(hwnd) = self.hwnd.filter(|h| h.is_valid()) {
-            if is_window_visible(hwnd) {
-                show_window(hwnd, false);
-            } else {
-                bring_to_front(hwnd);
-            }
-        }
-    }
-
-    pub fn hide_to_tray(&self) {
-        if let Some(hwnd) = self.hwnd.filter(|h| h.is_valid()) {
-            show_window(hwnd, false);
-        }
-    }
-
-    pub fn quit_app(&self, cx: &mut App) {
-        self.engine.save_snapshot();
-        cx.quit();
-    }
-
     // --- User actions ---
-
-    pub fn trigger_refresh(&mut self, force: bool, cx: &mut Context<Self>) {
-        if self.refreshing {
-            return;
-        }
-        self.refreshing = true;
-        cx.notify();
-        let engine = Arc::clone(&self.engine);
-        let tx = self.event_tx.clone();
-        self.tokio_handle.spawn(async move {
-            match engine.refresh_quotes_with_alarms(force).await {
-                Ok((quotes, triggered)) => {
-                    let _ = tx.send(AppEvent::QuotesRefreshed {
-                        quotes,
-                        alarms_triggered: triggered.len(),
-                        ts: now_epoch(),
-                    });
-                }
-                Err(err) => {
-                    let _ = tx.send(AppEvent::RefreshFailed(err));
-                }
-            }
-            if let Ok(macro_q) = engine.fetch_macro_quotes(force).await {
-                let _ = tx.send(AppEvent::MacroRefreshed(macro_q));
-            }
-        });
-    }
 
     pub fn toggle_detail_for(&mut self, sym: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.detail_open && self.selected_symbol.as_deref() == Some(sym.as_str()) {
@@ -1271,60 +924,6 @@ impl StockWidgetView {
             }
         }
         cx.notify();
-    }
-
-    fn load_series_for(&mut self, sym: String, tf: String, force: bool, cx: &mut Context<Self>) {
-        if !force
-            && (tf == "1G" || tf == "1D")
-            && self.quotes.get(&sym).is_some_and(|q| q.spark.len() >= 2)
-        {
-            self.loading_series = false;
-            return;
-        }
-        let key = format!("{sym}:{tf}");
-        if !force && self.series_cache.contains_key(&key) {
-            return;
-        }
-        self.loading_series = true;
-        let engine = Arc::clone(&self.engine);
-        let tx = self.event_tx.clone();
-        let extended = self.cfg_bool("extended_hours", true);
-        self.tokio_handle.spawn(async move {
-            let res = engine.fetch_series_with_opts(&sym, &tf, force, extended).await;
-            let _ = tx.send(AppEvent::SeriesLoaded {
-                symbol: sym,
-                tf,
-                result: res,
-            });
-        });
-        cx.notify();
-    }
-
-    pub fn load_news_for(&mut self, sym: String, force: bool, cx: &mut Context<Self>) {
-        if !force && self.news_cache.contains_key(&sym) {
-            return;
-        }
-        self.loading_news = true;
-        let engine = Arc::clone(&self.engine);
-        let tx = self.event_tx.clone();
-        let company_only = self.cfg_bool("news_company_only", false);
-        self.tokio_handle.spawn(async move {
-            let res = engine.fetch_news(&sym, company_only, force).await;
-            let _ = tx.send(AppEvent::NewsLoaded { symbol: sym, result: res });
-        });
-        cx.notify();
-    }
-
-    fn load_correlations_if_needed(&self, _cx: &mut Context<Self>) {
-        if self.correlations.is_some() {
-            return;
-        }
-        let engine = Arc::clone(&self.engine);
-        let tx = self.event_tx.clone();
-        self.tokio_handle.spawn(async move {
-            let corr = engine.compute_correlations(3).await;
-            let _ = tx.send(AppEvent::CorrelationsLoaded(corr));
-        });
     }
 
     pub fn toggle_privacy(&mut self, cx: &mut Context<Self>) {
@@ -1650,184 +1249,6 @@ impl StockWidgetView {
         self.sync_window_geometry(window);
         cx.notify();
     }
-
-    pub fn trigger_update_check(&mut self, manual: bool, cx: &mut Context<Self>) {
-        if self.update_checking || self.update_downloading {
-            return;
-        }
-        self.update_checking = true;
-        if manual {
-            let en = stock_widget_core::is_en(&self.lang());
-            self.update_status = Some((
-                false,
-                if en {
-                    "Checking GitHub Releases…".to_string()
-                } else {
-                    "GitHub Releases kontrol ediliyor…".to_string()
-                },
-            ));
-        }
-        let engine = Arc::clone(&self.engine);
-        let tx = self.event_tx.clone();
-        self.tokio_handle.spawn(async move {
-            let result = engine.check_for_updates().await;
-            let _ = tx.send(AppEvent::UpdateCheckFinished { manual, result });
-        });
-        cx.notify();
-    }
-
-    pub fn trigger_install_update(&mut self, cx: &mut Context<Self>) {
-        if self.update_downloading {
-            return;
-        }
-        let Some(info) = self.available_update.clone() else {
-            return;
-        };
-        let en = stock_widget_core::is_en(&self.lang());
-        self.update_downloading = true;
-        self.update_status = Some((
-            false,
-            if en {
-                format!("Downloading & verifying v{}…", info.version)
-            } else {
-                format!("v{} indiriliyor ve doğrulanıyor…", info.version)
-            },
-        ));
-        let engine = Arc::clone(&self.engine);
-        let tx = self.event_tx.clone();
-        self.tokio_handle.spawn(async move {
-            let result = engine.download_update(&info).await;
-            let _ = tx.send(AppEvent::UpdateDownloadFinished { result });
-        });
-        cx.notify();
-    }
-
-    // --- Keyboard navigation ---
-
-    fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let key = ev.keystroke.key.as_str();
-        let ctrl = ev.keystroke.modifiers.control;
-
-        // Global shortcuts
-        if ctrl && key.eq_ignore_ascii_case("k") {
-            if matches!(self.active_modal, Some(ActiveModal::CommandPalette)) {
-                self.close_modal(window, cx);
-            } else {
-                self.open_modal(ActiveModal::CommandPalette, window, cx);
-            }
-            return;
-        }
-        if key.eq_ignore_ascii_case("f1") {
-            if matches!(self.active_modal, Some(ActiveModal::Shortcuts)) {
-                self.close_modal(window, cx);
-            } else {
-                self.open_modal(ActiveModal::Shortcuts, window, cx);
-            }
-            return;
-        }
-        if ctrl && key.eq_ignore_ascii_case("f") {
-            if self.active_modal.is_some() {
-                self.close_modal(window, cx);
-            }
-            self.search_open = !self.search_open;
-            if !self.search_open {
-                self.search_query.clear();
-            }
-            self.kbd_index = None;
-            self.sync_window_geometry(window);
-            cx.notify();
-            return;
-        }
-        if key.eq_ignore_ascii_case("f5") || (ctrl && key.eq_ignore_ascii_case("r")) {
-            self.trigger_refresh(true, cx);
-            return;
-        }
-        if ctrl && key.eq_ignore_ascii_case("h") {
-            self.toggle_privacy(cx);
-            return;
-        }
-
-        // Escape layered dismiss: menu -> modal -> search -> detail -> clear selection
-        if key.eq_ignore_ascii_case("escape") {
-            if self.context_menu.is_some() {
-                self.close_context_menu(cx);
-            } else if self.active_modal.is_some() {
-                self.close_modal(window, cx);
-            } else if self.search_open {
-                self.search_open = false;
-                self.search_query.clear();
-                self.kbd_index = None;
-                self.sync_window_geometry(window);
-                cx.notify();
-            } else if self.detail_open {
-                self.close_detail(window, cx);
-            } else if self.kbd_index.is_some() || self.selected_symbol.is_some() {
-                self.kbd_index = None;
-                self.selected_symbol = None;
-                cx.notify();
-            }
-            return;
-        }
-
-        // Route all other key events into active modal (text inputs, Tab, Enter, Ctrl+V, Palette nav)
-        if let Some(modal) = self.active_modal.clone() {
-            let _ = handle_modal_key_down(self, &modal, ev, window, cx);
-            return;
-        }
-
-        // Arrow navigation & Enter
-        let visible = self.visible_symbols();
-        if key.eq_ignore_ascii_case("down") && !visible.is_empty() {
-            let next = match self.kbd_index {
-                Some(i) => (i + 1).min(visible.len() - 1),
-                None => 0,
-            };
-            self.kbd_index = Some(next);
-            cx.notify();
-            return;
-        }
-        if key.eq_ignore_ascii_case("up") && !visible.is_empty() {
-            let prev = match self.kbd_index {
-                Some(i) => i.saturating_sub(1),
-                None => visible.len() - 1,
-            };
-            self.kbd_index = Some(prev);
-            cx.notify();
-            return;
-        }
-        if key.eq_ignore_ascii_case("enter") {
-            if let Some(idx) = self.kbd_index {
-                if let Some(sym) = visible.get(idx).cloned() {
-                    self.open_detail(sym, window, cx);
-                    return;
-                }
-            } else if self.search_open {
-                let q = self.search_query.trim().to_string();
-                if let Some(sym) = visible.first().cloned() {
-                    self.open_detail(sym, window, cx);
-                    return;
-                } else if !q.is_empty() {
-                    self.open_quick_preview(q, window, cx);
-                    return;
-                }
-            }
-        }
-
-        // Quick Search inline text capture
-        if self.search_open && !ctrl && !ev.keystroke.modifiers.alt {
-            if key.eq_ignore_ascii_case("backspace") {
-                self.search_query.pop();
-                self.kbd_index = None;
-                cx.notify();
-            } else if let Some(ch) = ev.keystroke.key_char.as_deref() {
-                if !ch.is_empty() && ch.chars().all(|c| !c.is_control()) {
-                    self.search_query.push_str(ch);
-                    self.kbd_index = None;
-                    cx.notify();
-                }
-            }
-        }
-    }
 }
 
 impl Render for StockWidgetView {
@@ -1914,94 +1335,5 @@ impl Render for StockWidgetView {
         }
 
         shell
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[core::prelude::v1::test]
-    fn layout_keeps_card_anchored_right_when_space_available() {
-        let wa = WinRect {
-            x: 0,
-            y: 0,
-            width: 1920,
-            height: 1040,
-        };
-        let cur = WinRect {
-            x: 100,
-            y: 100,
-            width: 300,
-            height: 360,
-        };
-        let plan = compute_window_layout(cur, Some(wa), 300, 648, 484, false);
-        assert!(!plan.detail_left);
-        assert_eq!(plan.x, 100);
-        assert_eq!(plan.y, 100);
-        assert_eq!(plan.width, 948);
-        assert_eq!(plan.height, 484);
-    }
-
-    #[core::prelude::v1::test]
-    fn layout_flips_detail_left_near_right_edge() {
-        let wa = WinRect {
-            x: 0,
-            y: 0,
-            width: 1920,
-            height: 1040,
-        };
-        let cur = WinRect {
-            x: 1580,
-            y: 100,
-            width: 300,
-            height: 360,
-        };
-        let plan = compute_window_layout(cur, Some(wa), 300, 648, 484, false);
-        assert!(plan.detail_left);
-        // Right edge of card remains anchored at 1580 + 300 = 1880
-        assert_eq!(plan.x + plan.width, 1880);
-    }
-
-    #[core::prelude::v1::test]
-    fn layout_restores_card_anchor_when_closing_from_left_mode() {
-        let wa = WinRect {
-            x: 0,
-            y: 0,
-            width: 1920,
-            height: 1040,
-        };
-        let cur = WinRect {
-            x: 932,
-            y: 100,
-            width: 948,
-            height: 484,
-        };
-        let plan = compute_window_layout(cur, Some(wa), 300, 0, 360, true);
-        assert!(!plan.detail_left);
-        assert_eq!(plan.x, 1580);
-        assert_eq!(plan.width, 300);
-    }
-
-    #[core::prelude::v1::test]
-    fn modal_layout_expands_centered_and_clamps_to_work_area() {
-        let wa = WinRect {
-            x: 0,
-            y: 0,
-            width: 1920,
-            height: 1040,
-        };
-        let cur = WinRect {
-            x: 1700,
-            y: 700,
-            width: 300,
-            height: 360,
-        };
-        let plan = compute_modal_window_plan(cur, Some(wa), 540, 520);
-        assert_eq!(plan.width, 540);
-        assert_eq!(plan.height, 520);
-        assert!(plan.x + plan.width <= wa.right());
-        assert!(plan.y + plan.height <= wa.bottom());
-        assert!(plan.x >= wa.x && plan.y >= wa.y);
     }
 }

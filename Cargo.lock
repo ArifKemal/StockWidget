@@ -6542,7 +6542,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stock-widget"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "chrono",
  "gpui-kit",
@@ -6557,7 +6557,7 @@ dependencies = [
 
 [[package]]
 name = "stock-widget-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -6574,7 +6574,7 @@ dependencies = [
 
 [[package]]
 name = "stock-widget-win32"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "raw-window-handle",
  "windows 0.62.2",

@@ -1,5 +1,5 @@
 ﻿; StockWidget - Inno Setup 6 betiği
-; Derleme (kök dizinden): ISCC.exe packaging\installer.iss  (veya /DMyAppVersion=2.0.0)
+; Derleme (kök dizinden): ISCC.exe packaging\installer.iss  (veya /DMyAppVersion=2.1.0)
 ; Çıktı:   Output\StockWidget-<sürüm>-setup.exe
 ;
 ; Kurulum kullanıcı bazlıdır (yönetici gerekmez) ve önceki StockWidget kurulumunu
@@ -7,7 +7,7 @@
 ; Kullanıcı verisi (%APPDATA%\StockWidget) kaldırmada korunur.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.0"
+  #define MyAppVersion "2.1.0"
 #endif
 
 #define MyAppName "StockWidget"
