@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const APP_NAME: &str = "StockWidget";
-pub const APP_VERSION: &str = "1.10.0";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const DEFAULT_SYMBOLS: &[&str] = &["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN"];
 pub const MAX_SYMBOLS: usize = 20;
 pub const MAX_WATCHLISTS: usize = 10;

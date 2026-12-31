@@ -16,6 +16,10 @@ use crate::config::APP_VERSION;
 
 pub const GITHUB_RELEASES_API: &str =
     "https://api.github.com/repos/ArifKemal/StockWidget/releases/latest";
+pub const GITHUB_RELEASES_LATEST_WEB: &str =
+    "https://github.com/ArifKemal/StockWidget/releases/latest";
+pub const GITHUB_RELEASES_DOWNLOAD_BASE: &str =
+    "https://github.com/ArifKemal/StockWidget/releases/download";
 
 /// Minimum expected size (1 MB) for a valid StockWidget native Windows binary.
 const MIN_BINARY_BYTES: usize = 1024 * 1024;
@@ -152,11 +156,68 @@ pub fn parse_release_payload(payload: &Value, current_version: &str) -> Option<R
     })
 }
 
-/// Checks GitHub Releases API for a newer version of StockWidget.
+/// Extracts the release tag from a resolved GitHub release URL such as
+/// `https://github.com/ArifKemal/StockWidget/releases/tag/v2.1.0`.
+pub fn parse_tag_from_release_url(url: &str) -> Option<String> {
+    let idx = url.find("/releases/tag/")?;
+    let rest = &url[idx + "/releases/tag/".len()..];
+    let tag = rest
+        .split(['?', '#', '/'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    if tag.is_empty() {
+        None
+    } else {
+        Some(tag.to_string())
+    }
+}
+
+/// Builds a [`ReleaseInfo`] directly from a resolved release tag using the
+/// deterministic `release.yml` asset naming (`StockWidget-<ver>.exe` + `SHA256SUMS.txt`).
+pub fn release_info_from_tag(tag: &str, html_url: &str, current_version: &str) -> Option<ReleaseInfo> {
+    let version = tag.trim().trim_start_matches(['v', 'V']).to_string();
+    if !is_newer_version(current_version, &version) {
+        return None;
+    }
+    let asset_name = format!("StockWidget-{version}.exe");
+    let download_url = format!("{GITHUB_RELEASES_DOWNLOAD_BASE}/{tag}/{asset_name}");
+    let sha256_url = Some(format!("{GITHUB_RELEASES_DOWNLOAD_BASE}/{tag}/SHA256SUMS.txt"));
+    Some(ReleaseInfo {
+        version,
+        tag: tag.to_string(),
+        asset_name,
+        download_url,
+        sha256_url,
+        html_url: html_url.to_string(),
+        notes: String::new(),
+    })
+}
+
+/// Checks GitHub Releases for a newer version of StockWidget.
+///
+/// Uses the rate-limit-free `github.com/.../releases/latest` redirect first so
+/// users behind shared/CGNAT IPs never hit `api.github.com` 403 rate limits.
+/// Falls back to the GitHub REST API only if the web redirect check fails.
 pub async fn check_latest_release(
     http: &Client,
     current_version: &str,
 ) -> Result<Option<ReleaseInfo>, String> {
+    // 1. Primary: rate-limit-free web redirect (`HEAD` follows 302 -> `/releases/tag/vX.Y.Z`)
+    if let Ok(resp) = http
+        .head(GITHUB_RELEASES_LATEST_WEB)
+        .header("User-Agent", format!("StockWidget/{APP_VERSION}"))
+        .timeout(std::time::Duration::from_secs(12))
+        .send()
+        .await
+    {
+        let final_url = resp.url().as_str().to_string();
+        if let Some(tag) = parse_tag_from_release_url(&final_url) {
+            return Ok(release_info_from_tag(&tag, &final_url, current_version));
+        }
+    }
+
+    // 2. Fallback: GitHub REST API (if web redirect was blocked or didn't resolve a tag)
     let resp = http
         .get(GITHUB_RELEASES_API)
         .header("Accept", "application/vnd.github+json")
@@ -164,15 +225,15 @@ pub async fn check_latest_release(
         .timeout(std::time::Duration::from_secs(12))
         .send()
         .await
-        .map_err(|e| format!("GitHub API request failed: {e}"))?;
+        .map_err(|e| format!("GitHub check failed: {e}"))?;
 
     if !resp.status().is_success() {
-        return Err(format!("GitHub API HTTP {}", resp.status().as_u16()));
+        return Err(format!("GitHub HTTP {}", resp.status().as_u16()));
     }
     let payload: Value = resp
         .json()
         .await
-        .map_err(|e| format!("Invalid GitHub API JSON: {e}"))?;
+        .map_err(|e| format!("Invalid GitHub JSON: {e}"))?;
     Ok(parse_release_payload(&payload, current_version))
 }
 
@@ -315,5 +376,27 @@ a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90  StockWidget-2.
 
         // Same version returns None
         assert!(parse_release_payload(&payload, "2.1.0").is_none());
+    }
+
+    #[test]
+    fn release_url_tag_parser_builds_deterministic_download_urls() {
+        let url = "https://github.com/ArifKemal/StockWidget/releases/tag/v2.1.0";
+        assert_eq!(parse_tag_from_release_url(url).as_deref(), Some("v2.1.0"));
+        assert_eq!(
+            parse_tag_from_release_url("https://github.com/ArifKemal/StockWidget/releases"),
+            None
+        );
+
+        let info = release_info_from_tag("v2.1.0", url, "2.0.0").expect("should detect update");
+        assert_eq!(info.version, "2.1.0");
+        assert_eq!(
+            info.download_url,
+            "https://github.com/ArifKemal/StockWidget/releases/download/v2.1.0/StockWidget-2.1.0.exe"
+        );
+        assert_eq!(
+            info.sha256_url.as_deref(),
+            Some("https://github.com/ArifKemal/StockWidget/releases/download/v2.1.0/SHA256SUMS.txt")
+        );
+        assert!(release_info_from_tag("v1.9.1", url, "2.0.0").is_none());
     }
 }
