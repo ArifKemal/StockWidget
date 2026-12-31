@@ -466,6 +466,36 @@ impl CoreEngine {
         resolve_symbol_impl(&self.http, raw).await
     }
 
+    /// Resolves any symbol or company query and fetches a full live [`Quote`]
+    /// for quick overview without adding it to the persisted watchlist config.
+    pub async fn preview_symbol(&self, raw: &str) -> Result<Quote, String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err("Empty symbol query".to_string());
+        }
+        let resolved = self.resolve_symbol(trimmed).await;
+        let sym = match resolved.symbol.filter(|s| !s.is_empty()) {
+            Some(s) if resolved.ok => s,
+            _ => {
+                return Err(resolved
+                    .error
+                    .unwrap_or_else(|| format!("Symbol not found: {trimmed}")));
+            }
+        };
+        let extended = self
+            .config()
+            .get("extended_hours")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let quote = fetch_quote_with_fallback(&self.http, &sym, extended)
+            .await
+            .map_err(|(_, msg)| msg)?;
+        if let Ok(mut g) = self.quotes.write() {
+            g.insert(sym.clone(), quote.clone());
+        }
+        Ok(quote)
+    }
+
     pub async fn fetch_macro_quotes(&self, force: bool) -> Result<HashMap<String, Quote>, String> {
         let fetched = fetch_macro_quotes_impl(&self.http, &self.market_caches, force).await?;
         if !fetched.is_empty() {

@@ -182,6 +182,8 @@ pub fn render_detail_panel(
 
     let sym_fund = sym.to_string();
     let sym_sec = sym.to_string();
+    let sym_add = sym.to_string();
+    let in_watchlist = view.is_symbol_in_watchlist(sym);
 
     let detail_main = div()
         .id("sw-detail-main")
@@ -193,7 +195,7 @@ pub fn render_detail_panel(
         .gap(px(4.5))
         .flex_shrink_0()
         .overflow_y_scroll()
-        // Header: Symbol, company name, close button
+        // Header: Symbol, company name, optional "+ Watchlist" pill (for quick previews), close button
         .child(
             div()
                 .flex()
@@ -227,6 +229,27 @@ pub fn render_detail_panel(
                         .flex()
                         .items_center()
                         .gap(px(3.0))
+                        .when(!in_watchlist, |d| {
+                            let en = stock_widget_core::is_en(lang);
+                            let s_add = sym_add.clone();
+                            d.child(
+                                div()
+                                    .id("detail-add-watchlist")
+                                    .px(px(7.0))
+                                    .py(px(3.0))
+                                    .rounded(px(5.0))
+                                    .bg(colors.accent)
+                                    .text_size(px(9.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(hsla(0.0, 0.0, 1.0, 1.0))
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(colors.accent_hover))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.add_preview_to_watchlist(s_add.clone(), cx);
+                                    }))
+                                    .child(if en { "+ Watchlist" } else { "+ Takibe Al" }),
+                            )
+                        })
                         .when(!show_news && view.cfg_bool("news_enabled", true), |d| {
                             d.child(
                                 div()

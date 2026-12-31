@@ -70,6 +70,10 @@ pub enum AppEvent {
         raw: String,
         result: Box<ResolveResult>,
     },
+    PreviewLoaded {
+        raw: String,
+        result: Result<Box<Quote>, String>,
+    },
     FundamentalsLoaded {
         symbol: String,
         result: Result<FundamentalsData, String>,
@@ -261,6 +265,7 @@ pub struct StockWidgetView {
     pub refreshing: bool,
     pub loading_series: bool,
     pub loading_news: bool,
+    pub preview_loading: Option<String>,
     pub toast: Option<(String, Instant)>,
 
     // In-app auto-updater state
@@ -365,6 +370,7 @@ impl StockWidgetView {
             refreshing: false,
             loading_series: false,
             loading_news: false,
+            preview_loading: None,
             toast: None,
             available_update: None,
             update_dismissed: false,
@@ -567,6 +573,37 @@ impl StockWidgetView {
                         }
                     });
                     self.modal_state.symbol_status = Some((true, err));
+                }
+                cx.notify();
+            }
+            AppEvent::PreviewLoaded { raw, result } => {
+                self.preview_loading = None;
+                let en = stock_widget_core::is_en(&self.lang());
+                match result {
+                    Ok(quote) => {
+                        let quote = *quote;
+                        let sym = quote.symbol.clone();
+                        self.quotes.insert(sym.clone(), quote);
+                        self.selected_symbol = Some(sym.clone());
+                        self.detail_open = true;
+                        self.detail_tf = "1G".to_string();
+                        self.news_collapsed = false;
+                        self.chart_interaction.reset();
+                        self.search_open = false;
+                        self.search_query.clear();
+                        self.kbd_index = None;
+                        if self.is_news_rail_visible() {
+                            self.load_news_for(sym, false, cx);
+                        }
+                    }
+                    Err(e) => {
+                        let msg = if en {
+                            format!("Preview failed ({raw}): {e}")
+                        } else {
+                            format!("Önizleme başarısız ({raw}): {e}")
+                        };
+                        self.show_toast(msg, cx);
+                    }
                 }
                 cx.notify();
             }
@@ -1143,6 +1180,69 @@ impl StockWidgetView {
         cx.notify();
     }
 
+    pub fn is_symbol_in_watchlist(&self, sym: &str) -> bool {
+        clean_symbols(self.cfg.get("symbols"))
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(sym))
+    }
+
+    pub fn open_quick_preview(&mut self, raw: String, window: &mut Window, cx: &mut Context<Self>) {
+        let trimmed = raw.trim().to_string();
+        if trimmed.is_empty() {
+            return;
+        }
+        let cleaned = stock_widget_core::clean_symbol_input(&trimmed);
+        // If already in the user's watchlist, jump straight to its detail panel.
+        if !cleaned.is_empty() && self.is_symbol_in_watchlist(&cleaned) {
+            self.search_open = false;
+            self.search_query.clear();
+            self.open_detail(cleaned, window, cx);
+            return;
+        }
+        let en = stock_widget_core::is_en(&self.lang());
+        self.preview_loading = Some(trimmed.clone());
+        self.show_toast(
+            if en {
+                format!("Loading overview for {}…", trimmed.to_uppercase())
+            } else {
+                format!("{} önizlemesi yükleniyor…", trimmed.to_uppercase())
+            },
+            cx,
+        );
+        let engine = Arc::clone(&self.engine);
+        let tx = self.event_tx.clone();
+        self.tokio_handle.spawn(async move {
+            let result = engine.preview_symbol(&trimmed).await.map(Box::new);
+            let _ = tx.send(AppEvent::PreviewLoaded {
+                raw: trimmed,
+                result,
+            });
+        });
+        cx.notify();
+    }
+
+    pub fn add_preview_to_watchlist(&mut self, sym: String, cx: &mut Context<Self>) {
+        let mut syms = clean_symbols(self.cfg.get("symbols"));
+        if syms.iter().any(|s| s.eq_ignore_ascii_case(&sym)) {
+            return;
+        }
+        syms.push(sym.clone());
+        let mut p = Map::new();
+        p.insert("symbols".into(), json!(syms));
+        self.apply_config_patch(p);
+        let en = stock_widget_core::is_en(&self.lang());
+        self.show_toast(
+            if en {
+                format!("{sym} added to watchlist ✓")
+            } else {
+                format!("{sym} takip listesine eklendi ✓")
+            },
+            cx,
+        );
+        self.trigger_refresh(false, cx);
+        cx.notify();
+    }
+
     pub fn set_detail_timeframe(&mut self, tf: String, cx: &mut Context<Self>) {
         self.detail_tf = tf.clone();
         self.chart_interaction.reset();
@@ -1690,8 +1790,12 @@ impl StockWidgetView {
                     return;
                 }
             } else if self.search_open {
+                let q = self.search_query.trim().to_string();
                 if let Some(sym) = visible.first().cloned() {
                     self.open_detail(sym, window, cx);
+                    return;
+                } else if !q.is_empty() {
+                    self.open_quick_preview(q, window, cx);
                     return;
                 }
             }

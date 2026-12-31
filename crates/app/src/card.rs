@@ -146,6 +146,21 @@ pub fn render_card(
                             .text_color(colors.muted)
                             .child(ms.clock.clone()),
                     )
+                    // Search / Quick Preview toggle button
+                    .child(header_icon_btn(
+                        "hdr-search",
+                        "⌕",
+                        colors,
+                        cx.listener(|this, _, window, cx| {
+                            this.search_open = !this.search_open;
+                            if !this.search_open {
+                                this.search_query.clear();
+                            }
+                            this.kbd_index = None;
+                            this.sync_window_geometry(window);
+                            cx.notify();
+                        }),
+                    ))
                     // Privacy toggle button
                     .child(header_icon_btn(
                         "hdr-privacy",
@@ -183,9 +198,9 @@ pub fn render_card(
     // 2. Optional Quick Search Bar (`Ctrl+F`)
     if view.search_open {
         let placeholder = if stock_widget_core::is_en(lang) {
-            "Filter symbols… (Esc to close)"
+            "Search or preview symbol… (Enter)"
         } else {
-            "Sembol filtrele… (Esc kapatır)"
+            "Sembol ara veya önizle… (Enter)"
         };
         let has_query = !view.search_query.is_empty();
         card = card.child(
@@ -293,17 +308,82 @@ pub fn render_card(
         .overflow_y_scroll();
 
     if visible_symbols.is_empty() {
-        rows_wrap = rows_wrap.child(
-            div()
-                .py(px(18.0))
-                .px(px(14.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(11.0))
-                .text_color(colors.muted)
-                .child(tr(lang, "Sembol bulunamadı")),
-        );
+        let q_trimmed = view.search_query.trim().to_string();
+        if view.search_open && !q_trimmed.is_empty() {
+            let en = stock_widget_core::is_en(lang);
+            let loading = view.preview_loading.is_some();
+            let q_disp = q_trimmed.to_uppercase();
+            let q_click = q_trimmed.clone();
+            rows_wrap = rows_wrap.child(
+                div()
+                    .p(px(10.0))
+                    .child(
+                        div()
+                            .id("search-preview-btn")
+                            .px(px(10.0))
+                            .py(px(8.0))
+                            .rounded(px(8.0))
+                            .bg(with_alpha(colors.accent, 0.14))
+                            .border_1()
+                            .border_color(with_alpha(colors.accent, 0.45))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(6.0))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(with_alpha(colors.accent, 0.24)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_quick_preview(q_click.clone(), window, cx);
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(colors.fg)
+                                            .truncate()
+                                            .child(if loading {
+                                                if en {
+                                                    format!("Loading {q_disp}…")
+                                                } else {
+                                                    format!("{q_disp} yükleniyor…")
+                                                }
+                                            } else if en {
+                                                format!("Overview: {q_disp} →")
+                                            } else {
+                                                format!("Önizle: {q_disp} →")
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(9.0))
+                                            .text_color(colors.muted)
+                                            .child(if en {
+                                                "Press Enter to inspect without adding"
+                                            } else {
+                                                "Takibe almadan incelemek için Enter"
+                                            }),
+                                    ),
+                            ),
+                    ),
+            );
+        } else {
+            rows_wrap = rows_wrap.child(
+                div()
+                    .py(px(18.0))
+                    .px(px(14.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(11.0))
+                    .text_color(colors.muted)
+                    .child(tr(lang, "Sembol bulunamadı")),
+            );
+        }
     } else {
         let row_h = if is_compact { 40.0 } else { 46.0 };
         let stripe_h = if is_compact { 24.0 } else { 28.0 };

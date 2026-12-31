@@ -12,6 +12,7 @@ use crate::theme::{theme_display_label, with_alpha, ThemeColors};
 #[derive(Debug, Clone)]
 pub enum PaletteAction {
     OpenDetail(String),
+    PreviewSymbol(String),
     OpenModal(ActiveModal),
     SetTheme(String),
     Refresh,
@@ -186,7 +187,30 @@ pub fn filtered_palette_items(
     if !query.trim().is_empty() {
         scored.sort_by_key(|a| std::cmp::Reverse(a.0));
     }
-    scored.into_iter().map(|(_, it)| it).take(30).collect()
+    let mut results: Vec<PaletteItem> = scored.into_iter().map(|(_, it)| it).take(29).collect();
+
+    // Dynamic "Quick Overview" option for any ticker not yet in the watchlist
+    let q_trim = query.trim();
+    if !q_trim.is_empty() && q_trim.len() <= 24 {
+        let already_in_list = clean_symbols(view.cfg.get("symbols"))
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(q_trim));
+        if !already_in_list {
+            let preview_item = PaletteItem {
+                id: format!("preview-{q_trim}"),
+                label: if en {
+                    format!("Quick overview: {} (inspect without adding)", q_trim.to_uppercase())
+                } else {
+                    format!("Hızlı önizleme: {} (takibe almadan incele)", q_trim.to_uppercase())
+                },
+                category: if en { "Preview" } else { "Önizleme" }.into(),
+                shortcut: Some("Enter"),
+                action: PaletteAction::PreviewSymbol(q_trim.to_string()),
+            };
+            results.push(preview_item);
+        }
+    }
+    results
 }
 
 pub fn execute_palette_action(
@@ -199,6 +223,10 @@ pub fn execute_palette_action(
         PaletteAction::OpenDetail(sym) => {
             view.close_modal(window, cx);
             view.open_detail(sym, window, cx);
+        }
+        PaletteAction::PreviewSymbol(raw) => {
+            view.close_modal(window, cx);
+            view.open_quick_preview(raw, window, cx);
         }
         PaletteAction::OpenModal(modal) => {
             view.open_modal(modal, window, cx);
