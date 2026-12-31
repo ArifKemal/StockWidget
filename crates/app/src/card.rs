@@ -35,7 +35,7 @@ pub fn render_card(
     let show_row_pl = view.cfg_bool("show_row_pl", true);
     let show_macro = view.cfg_bool("macro_strip", false);
     let show_pf_footer = view.cfg_bool("show_portfolio_footer", true);
-    let hide_pf_amount = view.cfg_bool("hide_portfolio_amount", false) || view.privacy_mode;
+    let hide_pf_amount = view.privacy_mode;
     let badge_style = view.cfg_str("badge_style", "pill");
     let positions = clean_positions(cfg.get("positions"));
     let alarms = cfg.get("alarms").and_then(Value::as_object);

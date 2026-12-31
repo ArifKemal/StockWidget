@@ -258,6 +258,8 @@ pub fn render_settings_modal(
             colors,
             cx.listener(|this, _, _, cx| {
                 this.toggle_config_bool("hide_portfolio_amount", false, cx);
+                this.privacy_mode = this.cfg_bool("hide_portfolio_amount", false);
+                cx.notify();
             }),
         ))
         .child(modal_toggle_row(

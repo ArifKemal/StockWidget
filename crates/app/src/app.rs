@@ -266,6 +266,7 @@ pub struct StockWidgetView {
     pub loading_series: bool,
     pub loading_news: bool,
     pub preview_loading: Option<String>,
+    pub needs_geometry_sync: bool,
     pub toast: Option<(String, Instant)>,
 
     // In-app auto-updater state
@@ -314,6 +315,10 @@ impl StockWidgetView {
         let show_vwap = cfg.get("chart_vwap").and_then(Value::as_bool).unwrap_or(false);
         let show_rsi = cfg.get("chart_osc_rsi").and_then(Value::as_bool).unwrap_or(false);
         let show_macd = cfg.get("chart_osc_macd").and_then(Value::as_bool).unwrap_or(false);
+        let privacy_mode = cfg
+            .get("hide_portfolio_amount")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let active_group = cfg
             .get("group_filter")
             .and_then(Value::as_str)
@@ -366,11 +371,12 @@ impl StockWidgetView {
             modal_state: ModalState::default(),
             pre_modal_rect: None,
             undo_removed_symbol: None,
-            privacy_mode: false,
+            privacy_mode,
             refreshing: false,
             loading_series: false,
             loading_news: false,
             preview_loading: None,
+            needs_geometry_sync: false,
             toast: None,
             available_update: None,
             update_dismissed: false,
@@ -592,6 +598,7 @@ impl StockWidgetView {
                         self.search_open = false;
                         self.search_query.clear();
                         self.kbd_index = None;
+                        self.needs_geometry_sync = true;
                         if self.is_news_rail_visible() {
                             self.load_news_for(sym, false, cx);
                         }
@@ -698,6 +705,7 @@ impl StockWidgetView {
                                 format!("Yeni sürüm v{ver} kuruluma hazır.")
                             },
                         ));
+                        self.needs_geometry_sync = true;
                     }
                     Ok(None) => {
                         self.available_update = None;
@@ -1018,7 +1026,7 @@ impl StockWidgetView {
     }
 
     pub fn desired_window_height(&self) -> f32 {
-        let card_h = self.estimated_card_height();
+        let mut h = self.estimated_card_height();
         if self.detail_open {
             let detail_min = if self.show_rsi && self.show_macd {
                 646.0
@@ -1027,10 +1035,12 @@ impl StockWidgetView {
             } else {
                 572.0
             };
-            card_h.max(detail_min)
-        } else {
-            card_h
+            h = h.max(detail_min);
         }
+        if self.context_menu.is_some() {
+            h = h.max(480.0);
+        }
+        h
     }
 
     pub fn sync_window_geometry(&mut self, window: &mut Window) {
@@ -1517,11 +1527,13 @@ impl StockWidgetView {
 
     pub fn open_context_menu(&mut self, menu: ContextMenuState, cx: &mut Context<Self>) {
         self.context_menu = Some(menu);
+        self.needs_geometry_sync = true;
         cx.notify();
     }
 
     pub fn close_context_menu(&mut self, cx: &mut Context<Self>) {
         if self.context_menu.take().is_some() {
+            self.needs_geometry_sync = true;
             cx.notify();
         }
     }
@@ -1828,8 +1840,12 @@ impl Render for StockWidgetView {
                 let hide_taskbar = self.cfg_bool("hide_from_taskbar", true);
                 apply_widget_style(native, topmost, hide_taskbar);
                 self.hwnd = Some(native);
+                self.needs_geometry_sync = false;
                 self.sync_window_geometry(window);
             }
+        } else if self.needs_geometry_sync {
+            self.needs_geometry_sync = false;
+            self.sync_window_geometry(window);
         }
 
         let colors = self.colors;

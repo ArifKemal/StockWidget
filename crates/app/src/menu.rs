@@ -22,7 +22,8 @@ pub fn render_context_menu(
     let (win_w, win_h) = win_size;
     let menu_w = 216.0_f32;
     let clamped_x = menu.x.clamp(6.0, (win_w - menu_w - 6.0).max(6.0));
-    let clamped_y = menu.y.clamp(6.0, (win_h - 320.0).max(6.0));
+    let clamped_y = menu.y.clamp(6.0, (win_h - 460.0).max(6.0));
+    let max_menu_h = (win_h - clamped_y - 8.0).max(180.0);
 
     let always_on_top = view.cfg_bool("always_on_top", true);
     let extended_hours = view.cfg_bool("extended_hours", true);
@@ -59,7 +60,7 @@ pub fn render_context_menu(
         .left(px(clamped_x))
         .top(px(clamped_y))
         .w(px(menu_w))
-        .max_h(px((win_h - 16.0).max(220.0)))
+        .max_h(px(max_menu_h))
         .overflow_y_scroll()
         .bg(colors.menu_bg)
         .border_1()
