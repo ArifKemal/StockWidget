@@ -14,7 +14,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
@@ -139,6 +140,27 @@ impl SystemTray {
     #[inline]
     pub fn set_always_on_top(&self, enabled: bool) {
         self.always_on_top.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Shows a native Windows notification balloon/toast attached to the tray icon.
+    pub fn show_notification(&self, title: &str, body: &str) {
+        if !self.hwnd.is_valid() {
+            return;
+        }
+        let mut nid = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: self.hwnd.as_hwnd(),
+            uID: TRAY_ICON_ID,
+            uFlags: NIF_INFO,
+            dwInfoFlags: NIIF_INFO,
+            ..Default::default()
+        };
+        write_wide_buf(&mut nid.szInfoTitle, title);
+        write_wide_buf(&mut nid.szInfo, body);
+        // SAFETY: `nid` is fully initialized with `cbSize` and valid tray `hWnd`/`uID`.
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+        }
     }
 }
 

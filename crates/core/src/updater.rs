@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::config::APP_VERSION;
+use crate::config::{atomic_write_json, now_epoch, to_finite_f64, APP_VERSION};
 
 pub const GITHUB_RELEASES_API: &str =
     "https://api.github.com/repos/ArifKemal/StockWidget/releases/latest";
@@ -20,6 +20,36 @@ pub const GITHUB_RELEASES_LATEST_WEB: &str =
     "https://github.com/ArifKemal/StockWidget/releases/latest";
 pub const GITHUB_RELEASES_DOWNLOAD_BASE: &str =
     "https://github.com/ArifKemal/StockWidget/releases/download";
+
+/// Automatic background check cadence: once every 24 hours.
+pub const UPDATE_CHECK_INTERVAL_SECS: f64 = 24.0 * 3600.0;
+const UPDATE_STATE_FILENAME: &str = "update-check.json";
+
+/// Returns `true` if at least 24 hours have elapsed since the last recorded check
+/// (or if no check has ever been recorded in `data_dir`).
+pub fn should_auto_check_now(data_dir: &Path) -> bool {
+    let path = data_dir.join(UPDATE_STATE_FILENAME);
+    let Ok(text) = fs::read_to_string(path) else {
+        return true;
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&text) else {
+        return true;
+    };
+    let Some(last_ts) = to_finite_f64(val.get("last_check_ts")) else {
+        return true;
+    };
+    (now_epoch() - last_ts) >= UPDATE_CHECK_INTERVAL_SECS
+}
+
+/// Persists the current timestamp as the latest update check time in `data_dir`.
+pub fn record_update_check(data_dir: &Path) {
+    let path = data_dir.join(UPDATE_STATE_FILENAME);
+    let payload = serde_json::json!({
+        "last_check_ts": now_epoch(),
+        "checked_version": APP_VERSION,
+    });
+    let _ = atomic_write_json(&path, &payload, false);
+}
 
 /// Minimum expected size (1 MB) for a valid StockWidget native Windows binary.
 const MIN_BINARY_BYTES: usize = 1024 * 1024;
@@ -398,5 +428,13 @@ a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90  StockWidget-2.
             Some("https://github.com/ArifKemal/StockWidget/releases/download/v2.1.0/SHA256SUMS.txt")
         );
         assert!(release_info_from_tag("v1.9.1", url, "2.0.0").is_none());
+    }
+
+    #[test]
+    fn daily_check_gate_respects_24h_interval() {
+        let dir = crate::config::test_temp_dir();
+        assert!(should_auto_check_now(dir.path()));
+        record_update_check(dir.path());
+        assert!(!should_auto_check_now(dir.path()));
     }
 }

@@ -61,19 +61,23 @@ impl StockWidgetView {
             }
         });
 
-        // Background GitHub Releases update checker (6s after startup, then every 6h)
+        // Background GitHub Releases update checker (3s after startup, then once per 24h)
         let engine_upd = Arc::clone(&self.engine);
         let tx_upd = self.event_tx.clone();
         self.tokio_handle.spawn(async move {
-            tokio::time::sleep(Duration::from_secs(6)).await;
+            tokio::time::sleep(Duration::from_secs(3)).await;
             loop {
                 let enabled = engine_upd
                     .config()
                     .get("auto_check_updates")
                     .and_then(Value::as_bool)
                     .unwrap_or(true);
-                if enabled {
+                if enabled && stock_widget_core::updater::should_auto_check_now(&engine_upd.data_dir)
+                {
                     let result = engine_upd.check_for_updates().await;
+                    if result.is_ok() {
+                        stock_widget_core::updater::record_update_check(&engine_upd.data_dir);
+                    }
                     if tx_upd
                         .send(AppEvent::UpdateCheckFinished {
                             manual: false,
@@ -84,7 +88,7 @@ impl StockWidgetView {
                         break;
                     }
                 }
-                tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+                tokio::time::sleep(Duration::from_secs(3600)).await;
             }
         });
     }

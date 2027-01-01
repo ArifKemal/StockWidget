@@ -507,6 +507,11 @@ impl StockWidgetView {
                 match result {
                     Ok(Some(info)) => {
                         let ver = info.version.clone();
+                        let is_new_notice = self
+                            .available_update
+                            .as_ref()
+                            .map(|prev| prev.version != ver)
+                            .unwrap_or(true);
                         self.available_update = Some(info);
                         self.update_dismissed = false;
                         self.update_status = Some((
@@ -518,6 +523,21 @@ impl StockWidgetView {
                             },
                         ));
                         self.needs_geometry_sync = true;
+                        if is_new_notice && !manual {
+                            if let Some(ref tray) = self.tray {
+                                let title = if en {
+                                    format!("StockWidget v{ver} Available")
+                                } else {
+                                    format!("StockWidget v{ver} Hazır")
+                                };
+                                let body = if en {
+                                    "Click Update on the widget to install automatically."
+                                } else {
+                                    "Otomatik kurmak için widget üzerindeki Güncelle'ye tıklayın."
+                                };
+                                tray.show_notification(&title, body);
+                            }
+                        }
                     }
                     Ok(None) => {
                         self.available_update = None;

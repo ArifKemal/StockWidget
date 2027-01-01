@@ -1,13 +1,13 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Native Rust, GPU-accelerated always-on-top Windows desktop stock & portfolio widget",
   "homepage": "https://github.com/ArifKemal/StockWidget",
   "license": "MIT",
   "notes": "Settings are stored in '%APPDATA%\\StockWidget'.",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/ArifKemal/StockWidget/releases/download/v2.0.0/StockWidget-2.0.0-portable.zip",
-      "hash": "44f64fb66e200cb25284c838e7cb0bb35a828d482d5999a814a96cc38a0f9af4"
+      "url": "https://github.com/ArifKemal/StockWidget/releases/download/v2.1.0/StockWidget-2.1.0-portable.zip",
+      "hash": "959c81a4a7b987efa31c835369e881340160fb580258ed0bac9d7170c7fdad39"
     }
   },
   "shortcuts": [

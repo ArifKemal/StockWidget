@@ -146,6 +146,37 @@ pub fn render_card(
                             .text_color(colors.muted)
                             .child(ms.clock.clone()),
                     )
+                    // Update-available badge button in header (always visible when an update exists)
+                    .when(view.available_update.is_some(), |el| {
+                        el.child(
+                            div()
+                                .id("hdr-update")
+                                .w(px(20.0))
+                                .h(px(20.0))
+                                .rounded(px(5.0))
+                                .bg(with_alpha(colors.green, 0.18))
+                                .border_1()
+                                .border_color(with_alpha(colors.green, 0.55))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(colors.green)
+                                .hover(|s| s.bg(with_alpha(colors.green, 0.30)))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if this.update_dismissed {
+                                        this.update_dismissed = false;
+                                        this.sync_window_geometry(window);
+                                        cx.notify();
+                                    } else {
+                                        this.trigger_install_update(cx);
+                                    }
+                                }))
+                                .child("↑"),
+                        )
+                    })
                     // Search / Quick Preview toggle button
                     .child(header_icon_btn(
                         "hdr-search",
